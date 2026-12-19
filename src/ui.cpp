@@ -7,6 +7,7 @@
 #include <objidl.h>
 #include <gdiplus.h>
 #include <mmsystem.h>
+#include <mciapi.h>
 #include <commctrl.h>
 #include <windowsx.h>
 #include <sstream>
@@ -41,11 +42,14 @@ static std::wstring find_click_sound() {
     auto pos = exe.find_last_of(L"\\/");
     std::wstring dir = pos == std::wstring::npos ? L"" : exe.substr(0, pos);
     std::vector<std::wstring> cands = {
+        dir + L"\\resources\\click.mp3",
+        dir + L"\\click.mp3",
+        L"resources\\click.mp3",
+        L"..\\resources\\click.mp3",
         dir + L"\\resources\\click.wav",
         dir + L"\\click.wav",
         L"resources\\click.wav",
-        L"..\\resources\\click.wav",
-        L"..\\..\\resources\\click.wav"
+        L"..\\resources\\click.wav"
     };
     for (auto& c : cands) {
         DWORD a = GetFileAttributesW(c.c_str());
@@ -56,7 +60,18 @@ static std::wstring find_click_sound() {
 
 static void click() {
     if (g_click_sound.empty()) g_click_sound = find_click_sound();
-    if (!g_click_sound.empty()) {
+    if (g_click_sound.empty()) return;
+
+    bool is_mp3 = g_click_sound.size() >= 4 &&
+        _wcsicmp(g_click_sound.c_str() + g_click_sound.size() - 4, L".mp3") == 0;
+
+    if (is_mp3) {
+        std::wstring mci = L"open \"" + g_click_sound + L"\" type mpegvideo alias click";
+        if (mciSendStringW(mci.c_str(), nullptr, 0, nullptr) == 0) {
+            mciSendStringW(L"play click from 0", nullptr, 0, nullptr);
+            mciSendStringW(L"close click", nullptr, 0, nullptr);
+        }
+    } else {
         PlaySoundW(g_click_sound.c_str(), nullptr, SND_FILENAME | SND_ASYNC | SND_NODEFAULT);
     }
 }
