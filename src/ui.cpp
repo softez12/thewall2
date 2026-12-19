@@ -22,10 +22,9 @@ static int g_field = 0;
 static bool g_logged = false;
 static bool g_reg = false;
 static std::wstring g_status = L"\u0432\u0445\u043e\u0434";
-static std::vector<ChatEntry> g_chats;
+static std::vector<ChatItem> g_chats;
 static ULONG_PTR g_token = 0;
 static float sx[80], sy[80], sv[80], sr[80];
-static int g_hover = -1;
 static std::wstring g_photo_path;
 
 static void click() { PlaySoundW(L"Windows Logon", nullptr, SND_ALIAS | SND_ASYNC); }
@@ -35,7 +34,7 @@ static void init_snow() {
         sx[i] = (float)(rand() % 1000);
         sy[i] = (float)(rand() % 700);
         sv[i] = 0.2f + (rand() % 100) / 180.0f;
-        sr[i] = 1.0f + (rand() % 3);
+        sr[i] = 1.0f + (float)(rand() % 3);
     }
 }
 
@@ -101,7 +100,6 @@ void UI::render(HDC hdc) {
     g.SetSmoothingMode(SmoothingModeAntiAlias);
     g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
 
-    // фон — картинка, если есть, иначе градиент
     if (!g_photo_path.empty()) {
         Image img(g_photo_path.c_str());
         if (img.GetLastStatus() == Ok) {
@@ -117,11 +115,9 @@ void UI::render(HDC hdc) {
         g.FillRectangle(&bg, 0, 0, W, H);
     }
 
-    // мягкое затемнение, чтобы белый текст читался
     SolidBrush dim(Color(90, 8, 14, 30));
     g.FillRectangle(&dim, 0, 0, W, H);
 
-    // падающий снег с мягким свечением
     for (int i = 0; i < 80; i++) {
         sy[i] += sv[i] * 1.4f;
         sx[i] += sinf((float)GetTickCount() / 2000.0f + i) * 0.3f;
@@ -142,7 +138,6 @@ void UI::render(HDC hdc) {
     SolidBrush white(Color(245, 245, 248, 255));
     SolidBrush dimWhite(Color(180, 220, 228, 240));
 
-    // заголовок с тенью
     SolidBrush titleShadow(Color(120, 0, 0, 0));
     g.DrawString(L"The Wall 2.0", -1, &fTitle, PointF(42.0f, 46.0f), &titleShadow);
     LinearGradientBrush titleBrush(PointF(40.0f, 40.0f), PointF(420.0f, 90.0f),
@@ -152,13 +147,9 @@ void UI::render(HDC hdc) {
     std::wstring sub = L"CS2 \u00b7 \u043d\u043e\u0432\u043e\u0433\u043e\u0434\u043d\u0438\u0439 \u043b\u0430\u0443\u043d\u0447\u0435\u0440 \u00b7 The Wall Team";
     g.DrawString(sub.c_str(), -1, &fSub, PointF(44.0f, 104.0f), &dimWhite);
 
-    // стеклянная карточка
     if (!g_logged) {
         int cx = 340, cy = 190, cw = 320, ch = 440;
-        // тень
-        SolidBrush shadow(Color(70, 0, 0, 0));
         rrect(g, Rect(cx + 6, cy + 10, cw, ch), 22, Color(70, 0, 0, 0));
-        // стекло
         rrect(g, Rect(cx, cy, cw, ch), 22, Color(150, 20, 32, 60));
         rrect(g, Rect(cx + 1, cy + 1, cw - 2, ch - 2), 21, Color(110, 40, 60, 110));
         rrect_border(g, Rect(cx, cy, cw, ch), 22, Color(90, 200, 220, 255), 1.4f);
@@ -170,7 +161,6 @@ void UI::render(HDC hdc) {
 
         int fx = cx + 30, fw = cw - 60;
 
-        // поле логина
         bool f0 = g_field == 0;
         rrect(g, Rect(fx, cy + 80, fw, 48), 12,
             f0 ? Color(170, 70, 110, 190) : Color(120, 30, 44, 84));
@@ -180,7 +170,6 @@ void UI::render(HDC hdc) {
         g.DrawString(wu.empty() ? L"\u043b\u043e\u0433\u0438\u043d" : wu.c_str(),
             -1, &fSmall, PointF((float)(fx + 14), (float)(cy + 94)), &white);
 
-        // поле пароля
         bool f1 = g_field == 1;
         rrect(g, Rect(fx, cy + 142, fw, 48), 12,
             f1 ? Color(170, 70, 110, 190) : Color(120, 30, 44, 84));
@@ -190,7 +179,6 @@ void UI::render(HDC hdc) {
         g.DrawString(wp.empty() ? L"\u043f\u0430\u0440\u043e\u043b\u044c" : wp.c_str(),
             -1, &fSmall, PointF((float)(fx + 14), (float)(cy + 156)), &white);
 
-        // кнопка
         LinearGradientBrush bbrush(PointF((float)fx, (float)(cy + 214)),
             PointF((float)(fx + fw), (float)(cy + 266)),
             Color(255, 80, 180, 255), Color(255, 120, 90, 240));
@@ -217,7 +205,6 @@ void UI::render(HDC hdc) {
 
         g.DrawString(g_status.c_str(), -1, &fTiny, PointF((float)(fx + 14), (float)(cy + 370)), &dimWhite);
     } else {
-        // левая панель библиотеки
         rrect(g, Rect(30, 160, 260, 500), 18, Color(150, 20, 32, 60));
         rrect_border(g, Rect(30, 160, 260, 500), 18, Color(90, 200, 220, 255), 1.3f);
         g.DrawString(L"\u0431\u0438\u0431\u043b\u0438\u043e\u0442\u0435\u043a\u0430 \u0447\u0438\u0442\u043e\u0432",
@@ -230,12 +217,10 @@ void UI::render(HDC hdc) {
             g.DrawString(n.c_str(), -1, &fSmall, PointF(64.0f, (float)(y + 15)), &white);
         }
 
-        // кнопка инжекта
         rrect(g, Rect(48, 602, 224, 46), 12, Color(255, 70, 170, 120));
         g.DrawString(L"\u0438\u043d\u0436\u0435\u043a\u0442\u043d\u0443\u0442\u044c \u0432 CS2",
             -1, &fBtn, PointF(80.0f, 614.0f), &white);
 
-        // правая панель
         rrect(g, Rect(320, 160, 640, 500), 18, Color(150, 20, 32, 60));
         rrect_border(g, Rect(320, 160, 640, 500), 18, Color(90, 200, 220, 255), 1.3f);
         g.DrawString(L"\u0432\u044b\u0431\u0435\u0440\u0438 \u0447\u0438\u0442 \u0441\u043b\u0435\u0432\u0430 \u2192",
