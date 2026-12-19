@@ -105,19 +105,21 @@ void Auth::clear_session() { std::remove(session_path().c_str()); }
 std::vector<ChatItem> Auth::get_chats() {
     std::vector<ChatItem> res;
     std::ifstream f(chats_path());
-    std::string name, path, desc;
+    std::string name, path, desc, img;
     while (std::getline(f, name) && std::getline(f, path)) {
         if (!std::getline(f, desc)) desc = "";
-        if (!name.empty()) res.push_back({ name, path, desc });
+        if (!std::getline(f, img)) img = "";
+        if (!name.empty()) res.push_back({ name, path, desc, img });
     }
     return res;
 }
 
-bool Auth::add_chat(const std::string& name, const std::string& filePath, const std::string& desc) {
+bool Auth::add_chat(const std::string& name, const std::string& filePath,
+                    const std::string& desc, const std::string& imagePath) {
     if (name.empty() || filePath.empty()) return false;
     std::ofstream f(chats_path(), std::ios::app);
     if (!f) return false;
-    f << name << "\n" << filePath << "\n" << desc << "\n";
+    f << name << "\n" << filePath << "\n" << desc << "\n" << imagePath << "\n";
     return true;
 }
 
