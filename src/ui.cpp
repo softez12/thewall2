@@ -20,7 +20,7 @@ static std::string g_user, g_pass;
 static int g_field = 0;
 static bool g_logged = false;
 static bool g_reg = false;
-static std::string g_status = "вход";
+static std::wstring g_status = L"\u0432\u0445\u043e\u0434";
 static std::vector<ChatEntry> g_chats;
 static ULONG_PTR g_token = 0;
 static float sx[60], sy[60], sv[60];
@@ -33,6 +33,12 @@ static void init_snow() {
         sy[i] = (float)(rand() % 700);
         sv[i] = 0.3f + (rand() % 100) / 200.0f;
     }
+}
+
+static std::wstring to_ws(const std::string& s) {
+    std::wstring w;
+    for (char c : s) w.push_back((unsigned char)c);
+    return w;
 }
 
 static void rrect(Gdiplus::Graphics& g, Gdiplus::Rect r, int rad, Gdiplus::Color c) {
@@ -50,11 +56,12 @@ static void rrect(Gdiplus::Graphics& g, Gdiplus::Rect r, int rad, Gdiplus::Color
 void UI::render(HDC hdc) {
     using namespace Gdiplus;
 
-    Graphics g(hdc);
+    int W = 1000, H = 700;
+
+    Bitmap buffer(W, H, PixelFormat32bppARGB);
+    Graphics g(&buffer);
     g.SetSmoothingMode(SmoothingModeAntiAlias);
     g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
-
-    int W = 1000, H = 700;
 
     LinearGradientBrush bg(PointF(0.0f, 0.0f), PointF(0.0f, (float)H),
         Color(255, 8, 14, 30), Color(255, 20, 30, 70));
@@ -97,64 +104,77 @@ void UI::render(HDC hdc) {
     LinearGradientBrush tb(PointF(200.0f, 40.0f), PointF(900.0f, 100.0f),
         Color(255, 255, 220, 120), Color(255, 255, 160, 60));
     g.DrawString(L"The Wall 2.0", -1, &fTitle, PointF(200.0f, 40.0f), &tb);
-    g.DrawString(L"новогодний лаунчер · cs2 · внешняя загрузка", -1, &fSub,
-        PointF(205.0f, 100.0f), &white);
+
+    std::wstring sub = L"\u043d\u043e\u0432\u043e\u0433\u043e\u0434\u043d\u0438\u0439 \u043b\u0430\u0443\u043d\u0447\u0435\u0440 \u00b7 cs2 \u00b7 \u0432\u043d\u0435\u0448\u043d\u044f\u044f \u0437\u0430\u0433\u0440\u0443\u0437\u043a\u0430";
+    g.DrawString(sub.c_str(), -1, &fSub, PointF(205.0f, 100.0f), &white);
 
     if (!g_logged) {
         rrect(g, Rect(340, 200, 320, 420), 18, Color(255, 25, 35, 70));
         rrect(g, Rect(342, 202, 316, 416), 16, Color(255, 15, 22, 48));
-        g.DrawString(g_reg ? L"регистрация" : L"вход", -1, &fBtn,
-            PointF(430.0f, 220.0f), &white);
+
+        std::wstring title = g_reg
+            ? L"\u0440\u0435\u0433\u0438\u0441\u0442\u0440\u0430\u0446\u0438\u044f"
+            : L"\u0432\u0445\u043e\u0434";
+        g.DrawString(title.c_str(), -1, &fBtn, PointF(430.0f, 220.0f), &white);
 
         rrect(g, Rect(370, 270, 260, 46), 10,
             g_field == 0 ? Color(255, 60, 80, 140) : Color(255, 30, 40, 80));
-        std::wstring wu(g_user.begin(), g_user.end());
-        g.DrawString(wu.empty() ? L"логин" : wu.c_str(), -1, &fSmall,
-            PointF(385.0f, 285.0f), &white);
+        std::wstring wu = to_ws(g_user);
+        g.DrawString(wu.empty() ? L"\u043b\u043e\u0433\u0438\u043d" : wu.c_str(),
+            -1, &fSmall, PointF(385.0f, 285.0f), &white);
 
         rrect(g, Rect(370, 330, 260, 46), 10,
             g_field == 1 ? Color(255, 60, 80, 140) : Color(255, 30, 40, 80));
         std::wstring wp(g_pass.size(), L'*');
-        g.DrawString(wp.empty() ? L"пароль" : wp.c_str(), -1, &fSmall,
-            PointF(385.0f, 345.0f), &white);
+        g.DrawString(wp.empty() ? L"\u043f\u0430\u0440\u043e\u043b\u044c" : wp.c_str(),
+            -1, &fSmall, PointF(385.0f, 345.0f), &white);
 
         rrect(g, Rect(370, 400, 260, 52), 12, Color(255, 200, 60, 60));
-        g.DrawString(g_reg ? L"создать аккаунт" : L"войти", -1, &fBtn,
-            PointF(420.0f, 415.0f), &white);
+        std::wstring btn = g_reg
+            ? L"\u0441\u043e\u0437\u0434\u0430\u0442\u044c \u0430\u043a\u043a\u0430\u0443\u043d\u0442"
+            : L"\u0432\u043e\u0439\u0442\u0438";
+        g.DrawString(btn.c_str(), -1, &fBtn, PointF(420.0f, 415.0f), &white);
 
-        g.DrawString(g_reg ? L"уже есть аккаунт? войти" : L"нет аккаунта? регистрация",
-            -1, &fSmall, PointF(400.0f, 470.0f), &white);
+        std::wstring sw = g_reg
+            ? L"\u0443\u0436\u0435 \u0435\u0441\u0442\u044c \u0430\u043a\u043a\u0430\u0443\u043d\u0442? \u0432\u043e\u0439\u0442\u0438"
+            : L"\u043d\u0435\u0442 \u0430\u043a\u043a\u0430\u0443\u043d\u0442\u0430? \u0440\u0435\u0433\u0438\u0441\u0442\u0440\u0430\u0446\u0438\u044f";
+        g.DrawString(sw.c_str(), -1, &fSmall, PointF(400.0f, 470.0f), &white);
 
-        std::wstring ws(g_status.begin(), g_status.end());
-        g.DrawString(ws.c_str(), -1, &fSmall, PointF(370.0f, 540.0f), &white);
+        g.DrawString(g_status.c_str(), -1, &fSmall, PointF(370.0f, 540.0f), &white);
     } else {
         rrect(g, Rect(30, 160, 260, 500), 16, Color(255, 22, 30, 60));
-        g.DrawString(L"библиотека читов", -1, &fBtn, PointF(50.0f, 180.0f), &white);
+        g.DrawString(L"\u0431\u0438\u0431\u043b\u0438\u043e\u0442\u0435\u043a\u0430 \u0447\u0438\u0442\u043e\u0432",
+            -1, &fBtn, PointF(50.0f, 180.0f), &white);
 
         for (size_t i = 0; i < g_chats.size() && i < 8; i++) {
             int y = 230 + (int)i * 52;
             rrect(g, Rect(50, y, 220, 44), 8, Color(255, 40, 55, 100));
-            std::wstring n(g_chats[i].name.begin(), g_chats[i].name.end());
+            std::wstring n = to_ws(g_chats[i].name);
             g.DrawString(n.c_str(), -1, &fSmall, PointF(65.0f, (float)(y + 15)), &white);
         }
 
         rrect(g, Rect(50, 620, 220, 46), 10, Color(255, 40, 150, 70));
-        g.DrawString(L"инжектнуть в cs2", -1, &fBtn, PointF(85.0f, 632.0f), &white);
+        g.DrawString(L"\u0438\u043d\u0436\u0435\u043a\u0442\u043d\u0443\u0442\u044c \u0432 cs2",
+            -1, &fBtn, PointF(85.0f, 632.0f), &white);
 
         rrect(g, Rect(320, 160, 640, 500), 16, Color(255, 22, 30, 60));
-        g.DrawString(L"выбери чит слева →", -1, &fBtn, PointF(500.0f, 380.0f), &white);
+        g.DrawString(L"\u0432\u044b\u0431\u0435\u0440\u0438 \u0447\u0438\u0442 \u0441\u043b\u0435\u0432\u0430 \u2192",
+            -1, &fBtn, PointF(500.0f, 380.0f), &white);
 
-        std::wstring ws(g_status.begin(), g_status.end());
-        g.DrawString(ws.c_str(), -1, &fSmall, PointF(340.0f, 620.0f), &white);
+        g.DrawString(g_status.c_str(), -1, &fSmall, PointF(340.0f, 620.0f), &white);
 
         if (Auth::is_admin(g_acc)) {
             rrect(g, Rect(760, 620, 200, 46), 10, Color(255, 200, 160, 60));
-            g.DrawString(L"загрузить чит", -1, &fBtn, PointF(795.0f, 632.0f), &white);
+            g.DrawString(L"\u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u044c \u0447\u0438\u0442",
+                -1, &fBtn, PointF(795.0f, 632.0f), &white);
         }
 
-        std::wstring wn(g_acc.username.begin(), g_acc.username.end());
+        std::wstring wn = to_ws(g_acc.username);
         g.DrawString(wn.c_str(), -1, &fSmall, PointF(820.0f, 20.0f), &white);
     }
+
+    Graphics out(hdc);
+    out.DrawImage(&buffer, 0, 0);
 }
 
 void UI::on_click(int x, int y) {
@@ -165,13 +185,15 @@ void UI::on_click(int x, int y) {
                           : Auth::login(g_user, g_pass);
             if (g_acc.valid) {
                 g_logged = true;
-                g_status = "успешно. добро пожаловать, " + g_acc.username;
+                g_status = L"\u0443\u0441\u043f\u0435\u0448\u043d\u043e. \u0434\u043e\u0431\u0440\u043e \u043f\u043e\u0436\u0430\u043b\u043e\u0432\u0430\u0442\u044c, " + to_ws(g_acc.username);
             } else {
-                g_status = "ошибка авторизации";
+                g_status = L"\u043e\u0448\u0438\u0431\u043a\u0430 \u0430\u0432\u0442\u043e\u0440\u0438\u0437\u0430\u0446\u0438\u0438";
             }
         } else if (x >= 400 && x <= 600 && y >= 460 && y <= 490) {
             g_reg = !g_reg;
-            g_status = g_reg ? "режим регистрации" : "режим входа";
+            g_status = g_reg
+                ? L"\u0440\u0435\u0436\u0438\u043c \u0440\u0435\u0433\u0438\u0441\u0442\u0440\u0430\u0446\u0438\u0438"
+                : L"\u0440\u0435\u0436\u0438\u043c \u0432\u0445\u043e\u0434\u0430";
         } else if (y >= 270 && y <= 316) {
             g_field = 0;
         } else if (y >= 330 && y <= 376) {
@@ -181,12 +203,13 @@ void UI::on_click(int x, int y) {
         if (x >= 50 && x <= 270 && y >= 620 && y <= 666) {
             if (Injector::is_process_running(L"cs2.exe")) {
                 g_status = Injector::inject(L"C:\\TheWall2\\cheat.dll", L"cs2.exe")
-                    ? "инжект выполнен" : "ошибка инжекта";
+                    ? L"\u0438\u043d\u0436\u0435\u043a\u0442 \u0432\u044b\u043f\u043e\u043b\u043d\u0435\u043d"
+                    : L"\u043e\u0448\u0438\u0431\u043a\u0430 \u0438\u043d\u0436\u0435\u043a\u0442\u0430";
             } else {
-                g_status = "cs2 не запущен";
+                g_status = L"cs2 \u043d\u0435 \u0437\u0430\u043f\u0443\u0449\u0435\u043d";
             }
         } else if (x >= 760 && x <= 960 && y >= 620 && y <= 666) {
-            g_status = "диалог загрузки (демо)";
+            g_status = L"\u0434\u0438\u0430\u043b\u043e\u0433 \u0437\u0430\u0433\u0440\u0443\u0437\u043a\u0438 (\u0434\u0435\u043c\u043e)";
         }
     }
     InvalidateRect(g_hwnd, nullptr, FALSE);
