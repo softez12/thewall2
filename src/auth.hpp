@@ -1,16 +1,25 @@
 #pragma once
 #include <string>
-struct Account { std::string username, token; bool valid = false; };
+#include <vector>
+
+struct Account {
+    std::string username;
+    std::string token;
+    bool valid = false;
+};
+
+struct ChatItem {
+    std::string name;
+    std::string filePath;
+};
+
 class Auth {
 public:
- static Account register_account(const std::string&, const std::string&);
- static Account login(const std::string&, const std::string&);
- static bool save_session(const Account&);
- static Account load_session();
- static void clear_session();
- static bool is_admin(const Account&);
- static bool upload_chat(const Account&, const std::string&, const std::string&, const std::string&);
- static constexpr const wchar_t* HOST = L"api.thewall2.example";
- static constexpr const wchar_t* REGISTER_PATH = L"/api/v1/register";
- static constexpr const wchar_t* LOGIN_PATH = L"/api/v1/login";
+    static Account register_local(const std::string& user, const std::string& pass);
+    static Account login_local(const std::string& user, const std::string& pass);
+    static Account load_session();
+    static bool save_session(const Account& acc);
+    static void clear_session();
+    static std::vector<ChatItem> get_chats();
+    static bool add_chat(const std::string& name, const std::string& filePath);
 };
