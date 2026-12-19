@@ -4,6 +4,7 @@
 #include "json.hpp"
 
 #include <windows.h>
+#include <objidl.h>
 #include <gdiplus.h>
 #include <mmsystem.h>
 #include <commctrl.h>
