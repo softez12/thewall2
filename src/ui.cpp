@@ -25,7 +25,7 @@
 static HWND g_hwnd = nullptr;
 static Account g_acc;
 static std::string g_user, g_email, g_pass;
-static int g_field = 0; // 0 user, 1 email, 2 pass
+static int g_field = 0;
 static bool g_logged = false;
 static bool g_reg = false;
 static bool g_admin_panel = false;
@@ -42,25 +42,49 @@ static std::wstring g_click_sound;
 static const wchar_t* YT_URL = L"https://youtube.com/";
 static const wchar_t* VK_URL = L"https://vk.com/";
 
+static bool is_audio_ext(const std::wstring& p) {
+    if (p.size() < 4) return false;
+    std::wstring e = p.substr(p.find_last_of(L'.') + 1);
+    for (auto& c : e) c = (wchar_t)towlower(c);
+    return e == L"mp3" || e == L"wav" || e == L"ogg" || e == L"m4a" ||
+           e == L"wma" || e == L"aac" || e == L"flac";
+}
+
+static std::wstring find_audio_in_dir(const std::wstring& dir) {
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW((dir + L"\\*").c_str(), &fd);
+    if (h == INVALID_HANDLE_VALUE) return L"";
+    std::wstring best;
+    do {
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+        std::wstring name = fd.cFileName;
+        if (is_audio_ext(name)) {
+            best = dir + L"\\" + name;
+            break;
+        }
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+    return best;
+}
+
 static std::wstring find_click_sound() {
     wchar_t p[MAX_PATH];
     GetModuleFileNameW(nullptr, p, MAX_PATH);
     std::wstring exe(p);
     auto pos = exe.find_last_of(L"\\/");
     std::wstring dir = pos == std::wstring::npos ? L"" : exe.substr(0, pos);
-    std::vector<std::wstring> cands = {
-        dir + L"\\resources\\click.mp3",
-        dir + L"\\click.mp3",
-        L"resources\\click.mp3",
-        L"..\\resources\\click.mp3",
-        dir + L"\\resources\\click.wav",
-        dir + L"\\click.wav",
-        L"resources\\click.wav",
-        L"..\\resources\\click.wav"
+
+    std::vector<std::wstring> dirs = {
+        dir + L"\\resources",
+        dir,
+        L"resources",
+        L"..\\resources",
+        L"..\\..\\resources"
     };
-    for (auto& c : cands) {
-        DWORD a = GetFileAttributesW(c.c_str());
-        if (a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY)) return c;
+
+    for (auto& d : dirs) {
+        std::wstring found = find_audio_in_dir(d);
+        if (!found.empty()) return found;
     }
     return L"";
 }
@@ -68,16 +92,18 @@ static std::wstring find_click_sound() {
 static void click() {
     if (g_click_sound.empty()) g_click_sound = find_click_sound();
     if (g_click_sound.empty()) return;
-    bool is_mp3 = g_click_sound.size() >= 4 &&
-        _wcsicmp(g_click_sound.c_str() + g_click_sound.size() - 4, L".mp3") == 0;
-    if (is_mp3) {
+
+    std::wstring ext = g_click_sound.substr(g_click_sound.find_last_of(L'.') + 1);
+    for (auto& c : ext) c = (wchar_t)towlower(c);
+
+    if (ext == L"wav") {
+        PlaySoundW(g_click_sound.c_str(), nullptr, SND_FILENAME | SND_ASYNC | SND_NODEFAULT);
+    } else {
         std::wstring mci = L"open \"" + g_click_sound + L"\" type mpegvideo alias click";
         if (mciSendStringW(mci.c_str(), nullptr, 0, nullptr) == 0) {
             mciSendStringW(L"play click from 0", nullptr, 0, nullptr);
             mciSendStringW(L"close click", nullptr, 0, nullptr);
         }
-    } else {
-        PlaySoundW(g_click_sound.c_str(), nullptr, SND_FILENAME | SND_ASYNC | SND_NODEFAULT);
     }
 }
 
@@ -234,26 +260,22 @@ void UI::render(HDC hdc) {
     g.SetSmoothingMode(SmoothingModeAntiAlias);
     g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
 
-    // фон с мягкими цветными пятнами (как на скрине)
     LinearGradientBrush bg(PointF(0.0f, 0.0f), PointF((float)W, (float)H),
         Color(255, 12, 14, 24), Color(255, 24, 14, 26));
     g.FillRectangle(&bg, 0, 0, W, H);
 
-    // синее пятно слева сверху
     RadialGradientBrush blueSpot(
         PointF(140.0f, 120.0f),
         Color(90, 60, 120, 230), Color(0, 60, 120, 230));
     blueSpot.SetSigma(160.0f);
     g.FillRectangle(&blueSpot, 0, 0, 500, 420);
 
-    // красное пятно справа
     RadialGradientBrush redSpot(
         PointF(820.0f, 520.0f),
         Color(95, 220, 60, 80), Color(0, 220, 60, 80));
     redSpot.SetSigma(180.0f);
     g.FillRectangle(&redSpot, 500, 200, 500, 500);
 
-    // снег
     DWORD t = GetTickCount();
     for (int i = 0; i < 80; ++i) {
         g_snowY[i] += g_snowV[i] * 1.2f;
@@ -263,7 +285,6 @@ void UI::render(HDC hdc) {
         g.FillEllipse(&core, g_snowX[i], g_snowY[i], g_snowR[i] * 2, g_snowR[i] * 2);
     }
 
-    // шапка
     SolidBrush header(Color(120, 255, 255, 255));
     g.FillRectangle(&header, 0, 0, W, 58);
     Pen divider(Color(45, 255, 255, 255), 1.0f);
@@ -277,11 +298,9 @@ void UI::render(HDC hdc) {
     Font fSmall(&ff, 12, FontStyleRegular, UnitPixel);
     Font fLabel(&ff, 10, FontStyleBold, UnitPixel);
 
-    // бренд по центру: "Wall Loader версия 2.0"
     txt_center(g, L"Wall Loader", fBrand, 452.0f, 17.0f, Color(255, 245, 246, 252));
     txt_center(g, L"\u0432\u0435\u0440\u0441\u0438\u044f 2.0", fBrand, 590.0f, 17.0f, Color(255, 232, 91, 101));
 
-    // правые кнопки YT / VK / X
     Rect ytRect(760, 12, 40, 34);
     rrect(g, ytRect, 9, hit_yt(g_mx, g_my) ? Color(190, 200, 40, 50) : Color(60, 255, 255, 255));
     outline(g, ytRect, 9, Color(90, 255, 255, 255), 1.1f);
@@ -299,7 +318,6 @@ void UI::render(HDC hdc) {
     g.DrawLine(&closePen, 956, 24, 966, 34);
     g.DrawLine(&closePen, 966, 24, 956, 34);
 
-    // статус по центру: СОСТОЯНИЕ КЛИЕНТА · Готов
     rrect(g, Rect(W / 2 - 104, 76, 8, 8), 4, Color(255, 235, 75, 85));
     txt(g, L"\u0421\u041e\u0421\u0422\u041e\u042f\u041d\u0418\u0415 \u041a\u041b\u0418\u0415\u041d\u0422\u0410",
         fLabel, (float)(W / 2 - 88), 73.0f, Color(255, 175, 180, 200));
@@ -507,13 +525,11 @@ void UI::on_click(int x, int y) {
         int cx = 1000 / 2 - cw / 2, cy = 216;
         int fx = cx + 30, fw = cw - 60;
 
-        // поле логина
         if (x >= fx && x <= fx + fw && y >= cy + 86 && y <= cy + 130) g_field = 0;
         else if (g_reg && x >= fx && x <= fx + fw && y >= cy + 172 && y <= cy + 216) g_field = 1;
         else if ((g_reg && x >= fx && x <= fx + fw && y >= cy + 258 && y <= cy + 302) ||
                  (!g_reg && x >= fx && x <= fx + fw && y >= cy + 172 && y <= cy + 216)) g_field = 2;
 
-        // кнопка войти
         int btnY = g_reg ? cy + 258 + 78 : cy + 172 + 78;
         if (x >= fx && x <= fx + fw && y >= btnY && y <= btnY + 46) {
             click();
@@ -529,7 +545,6 @@ void UI::on_click(int x, int y) {
                     : L"\u043d\u0435\u0432\u0435\u0440\u043d\u044b\u0439 \u043b\u043e\u0433\u0438\u043d \u0438\u043b\u0438 \u043f\u0430\u0440\u043e\u043b\u044c";
             }
         }
-        // ссылка переключения
         else if (x >= cx && x <= cx + cw && y >= cy + ch - 58 && y <= cy + ch - 18) {
             click();
             g_reg = !g_reg;
