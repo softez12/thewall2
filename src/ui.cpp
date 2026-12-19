@@ -16,6 +16,9 @@
 #include <ctime>
 #include <vector>
 #include <cmath>
+#include <thread>
+#include <atomic>
+#include <mutex>
 
 #pragma comment(lib, "gdiplus.lib")
 #pragma comment(lib, "winmm.lib")
@@ -38,9 +41,18 @@ static std::string g_admin_email_input, g_chat_name_input, g_chat_path_input,
 static int g_admin_field = -1;
 static ULONG_PTR g_token = 0;
 static int g_mx = -1, g_my = -1;
-static float g_snowX[80], g_snowY[80], g_snowV[80], g_snowR[80];
+static float g_snowX[40], g_snowY[40], g_snowV[40], g_snowR[40];
 static std::wstring g_click_sound;
 static std::wstring g_bg_path;
+
+// кэш статичного фона
+static Gdiplus::Bitmap* g_bg_cache = nullptr;
+static int g_bg_cache_w = 0, g_bg_cache_h = 0;
+
+// инжект в потоке
+static std::atomic<bool> g_inject_busy{ false };
+static std::mutex g_status_mutex;
+static std::wstring g_pending_status;
 
 static const wchar_t* YT_URL = L"https://youtube.com/";
 static const wchar_t* VK_URL = L"https://vk.com/";
@@ -113,11 +125,13 @@ static void click() {
     if (ext == L"wav") {
         PlaySoundW(g_click_sound.c_str(), nullptr, SND_FILENAME | SND_ASYNC | SND_NODEFAULT);
     } else {
-        std::wstring mci = L"open \"" + g_click_sound + L"\" type mpegvideo alias click";
-        if (mciSendStringW(mci.c_str(), nullptr, 0, nullptr) == 0) {
-            mciSendStringW(L"play click from 0", nullptr, 0, nullptr);
-            mciSendStringW(L"close click", nullptr, 0, nullptr);
-        }
+        std::thread([] {
+            std::wstring mci = L"open \"" + g_click_sound + L"\" type mpegvideo alias click";
+            if (mciSendStringW(mci.c_str(), nullptr, 0, nullptr) == 0) {
+                mciSendStringW(L"play click from 0", nullptr, 0, nullptr);
+                mciSendStringW(L"close click", nullptr, 0, nullptr);
+            }
+        }).detach();
     }
 }
 
@@ -128,7 +142,7 @@ static std::wstring to_ws(const std::string& s) {
 }
 
 static void init_snow() {
-    for (int i = 0; i < 80; i++) {
+    for (int i = 0; i < 40; i++) {
         g_snowX[i] = (float)(rand() % 1000);
         g_snowY[i] = (float)(rand() % 700);
         g_snowV[i] = 0.15f + (rand() % 100) / 300.0f;
@@ -169,7 +183,7 @@ static void soft_shadow(Gdiplus::Graphics& g, Gdiplus::Rect r, int rad, int blur
 
 static void glass_card(Gdiplus::Graphics& g, Gdiplus::Rect r, int rad, bool hi = false) {
     using namespace Gdiplus;
-    soft_shadow(g, r, rad, hi ? 22 : 14, Color(hi ? 90 : 65, 0, 0, 0));
+    soft_shadow(g, r, rad, hi ? 18 : 12, Color(hi ? 90 : 65, 0, 0, 0));
     LinearGradientBrush body(
         PointF((float)r.X, (float)r.Y),
         PointF((float)r.X, (float)(r.Y + r.Height)),
@@ -199,9 +213,9 @@ static void glow_button(Gdiplus::Graphics& g, Gdiplus::Rect r, int rad,
                         Gdiplus::Color c1, Gdiplus::Color c2, bool hover) {
     using namespace Gdiplus;
     if (hover) {
-        for (int i = 14; i >= 1; --i)
+        for (int i = 10; i >= 1; --i)
             rrect(g, Rect(r.X - i, r.Y - i, r.Width + i * 2, r.Height + i * 2),
-                rad + i, Color(3 + (14 - i) * 2, 230, 70, 85));
+                rad + i, Color(3 + (10 - i) * 2, 230, 70, 85));
     }
     GraphicsPath p;
     rrect_path(p, r, rad);
@@ -261,25 +275,43 @@ static void open_url(const wchar_t* url) {
     ShellExecuteW(nullptr, L"open", url, nullptr, nullptr, SW_SHOWNORMAL);
 }
 
-void UI::render(HDC hdc) {
-    using namespace Gdiplus;
+// Инжект в отдельном потоке
+static void inject_async(const std::wstring& dll) {
+    if (g_inject_busy.exchange(true)) return;
+    std::thread([dll] {
+        InjectResult r = Injector::inject(L"cs2.exe", dll);
+        std::wstring msg;
+        if (r.ok) msg = L"\u0438\u043d\u0436\u0435\u043a\u0442 \u0432\u044b\u043f\u043e\u043b\u043d\u0435\u043d";
+        else msg = L"\u043e\u0448\u0438\u0431\u043a\u0430: " + to_ws(r.error);
+        {
+            std::lock_guard<std::mutex> lk(g_status_mutex);
+            g_pending_status = msg;
+        }
+        g_inject_busy.store(false);
+        if (g_hwnd) PostMessageW(g_hwnd, WM_APP + 1, 0, 0);
+    }).detach();
+}
 
-    const int W = 1000, H = 700;
-    Bitmap buffer(W, H, PixelFormat32bppPARGB);
-    Graphics g(&buffer);
+// Кэш статичного фона
+static void build_bg_cache(int W, int H) {
+    using namespace Gdiplus;
+    if (g_bg_cache && g_bg_cache_w == W && g_bg_cache_h == H) return;
+    if (g_bg_cache) { delete g_bg_cache; g_bg_cache = nullptr; }
+
+    g_bg_cache = new Bitmap(W, H, PixelFormat32bppPARGB);
+    Graphics g(g_bg_cache);
     g.Clear(Color(255, 10, 12, 20));
     g.SetSmoothingMode(SmoothingModeAntiAlias);
-    g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
 
-    bool drew_bg = false;
+    bool drew = false;
     if (!g_bg_path.empty()) {
         Image img(g_bg_path.c_str());
         if (img.GetLastStatus() == Ok) {
             g.DrawImage(&img, 0, 0, W, H);
-            drew_bg = true;
+            drew = true;
         }
     }
-    if (!drew_bg) {
+    if (!drew) {
         LinearGradientBrush bg(PointF(0.0f, 0.0f), PointF((float)W, (float)H),
             Color(255, 10, 14, 30), Color(255, 28, 12, 26));
         g.FillRectangle(&bg, 0, 0, W, H);
@@ -311,8 +343,36 @@ void UI::render(HDC hdc) {
         g.FillPath(&pg, &rp);
     }
 
+    g_bg_cache_w = W;
+    g_bg_cache_h = H;
+}
+
+void UI::render(HDC hdc) {
+    using namespace Gdiplus;
+
+    // забрать статус из потока инжекта
+    {
+        std::lock_guard<std::mutex> lk(g_status_mutex);
+        if (!g_pending_status.empty()) {
+            g_status = g_pending_status;
+            g_pending_status.clear();
+        }
+    }
+
+    const int W = 1000, H = 700;
+    build_bg_cache(W, H);
+
+    Bitmap buffer(W, H, PixelFormat32bppPARGB);
+    Graphics g(&buffer);
+    g.SetSmoothingMode(SmoothingModeAntiAlias);
+    g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
+
+    // рисуем кэш фона
+    g.DrawImage(g_bg_cache, 0, 0, W, H);
+
+    // снег поверх
     DWORD t = GetTickCount();
-    for (int i = 0; i < 80; ++i) {
+    for (int i = 0; i < 40; ++i) {
         g_snowY[i] += g_snowV[i] * 1.2f;
         g_snowX[i] += sinf((float)t / 2500.0f + i * 0.6f) * 0.25f;
         if (g_snowY[i] > H) { g_snowY[i] = -4; g_snowX[i] = (float)(rand() % W); }
@@ -336,7 +396,6 @@ void UI::render(HDC hdc) {
     Font fSmall(&ff, 12, FontStyleRegular, UnitPixel);
     Font fLabel(&ff, 10, FontStyleBold, UnitPixel);
 
-    // Возвращённый заголовок: The Wall Loader + версия 2.0
     txt_center(g, L"The Wall Loader", fBrand, 448.0f, 17.0f, Color(255, 245, 246, 252));
     txt_center(g, L"\u0432\u0435\u0440\u0441\u0438\u044f 2.0", fBrand, 610.0f, 17.0f, Color(255, 235, 90, 102));
 
@@ -432,7 +491,6 @@ void UI::render(HDC hdc) {
 
         txt_center(g, g_status.c_str(), fSmall, (float)W / 2, (float)(cy + ch + 20), Color(255, 240, 140, 146));
     } else if (g_admin_panel) {
-        // === АДМИН-ПАНЕЛЬ (пересобрана) ===
         txt_center(g, L"Admin Panel", fTitle, (float)W / 2, 86.0f, Color(255, 248, 249, 253));
         txt_center(g, L"\u0423\u043f\u0440\u0430\u0432\u043b\u0435\u043d\u0438\u0435 \u0430\u0434\u043c\u0438\u043d\u0430\u043c\u0438 \u0438 \u0431\u0438\u0431\u043b\u0438\u043e\u0442\u0435\u043a\u043e\u0439",
             fSub, (float)W / 2, 122.0f, Color(255, 190, 195, 215));
@@ -441,7 +499,6 @@ void UI::render(HDC hdc) {
         int startX = (W - totalW) / 2;
         int topY = 146, colH = 460;
 
-        // ЛЕВАЯ КОЛОНКА — АДМИНЫ
         int lx0 = startX;
         glass_card(g, Rect(lx0, topY, leftW, colH), 16);
         txt(g, L"ADMINS", fLabel, (float)(lx0 + 20), (float)(topY + 18), Color(255, 185, 190, 208));
@@ -466,14 +523,12 @@ void UI::render(HDC hdc) {
             txt(g, u.c_str(), fSmall, (float)lx, (float)(topY + 158 + (int)i * 24), Color(255, 240, 243, 251));
         }
 
-        // ПРАВАЯ КОЛОНКА — ДОБАВЛЕНИЕ ЧИТА
         int rx = startX + leftW + gap;
         glass_card(g, Rect(rx, topY, rightW, colH), 16);
         txt(g, L"ADD CHEAT TO LIBRARY", fLabel, (float)(rx + 20), (float)(topY + 18), Color(255, 185, 190, 208));
 
         int rfx = rx + 20, rfw = rightW - 40;
 
-        // NAME
         txt(g, L"NAME", fLabel, (float)rfx, (float)(topY + 44), Color(255, 185, 190, 208));
         rrect(g, Rect(rfx, topY + 60, rfw, 34), 9, Color(32, 255, 255, 255));
         outline(g, Rect(rfx, topY + 60, rfw, 34), 9,
@@ -482,7 +537,6 @@ void UI::render(HDC hdc) {
         txt(g, cn.empty() ? L"Cheat name" : cn.c_str(), fSmall, (float)(rfx + 14), (float)(topY + 69),
             cn.empty() ? Color(255, 170, 175, 195) : Color(255, 248, 249, 253));
 
-        // PATH
         txt(g, L"DLL PATH", fLabel, (float)rfx, (float)(topY + 102), Color(255, 185, 190, 208));
         rrect(g, Rect(rfx, topY + 118, rfw, 34), 9, Color(32, 255, 255, 255));
         outline(g, Rect(rfx, topY + 118, rfw, 34), 9,
@@ -491,7 +545,6 @@ void UI::render(HDC hdc) {
         txt(g, cp.empty() ? L"C:\\TheWall2\\cheat.dll" : cp.c_str(), fSmall, (float)(rfx + 14), (float)(topY + 127),
             cp.empty() ? Color(255, 170, 175, 195) : Color(255, 248, 249, 253));
 
-        // DESCRIPTION
         txt(g, L"DESCRIPTION", fLabel, (float)rfx, (float)(topY + 160), Color(255, 185, 190, 208));
         rrect(g, Rect(rfx, topY + 176, rfw, 40), 9, Color(32, 255, 255, 255));
         outline(g, Rect(rfx, topY + 176, rfw, 40), 9,
@@ -500,7 +553,6 @@ void UI::render(HDC hdc) {
         txt(g, cd.empty() ? L"Cheat description" : cd.c_str(), fSmall, (float)(rfx + 14), (float)(topY + 185),
             cd.empty() ? Color(255, 170, 175, 195) : Color(255, 248, 249, 253));
 
-        // SCREENSHOT
         txt(g, L"SCREENSHOT PATH", fLabel, (float)rfx, (float)(topY + 224), Color(255, 185, 190, 208));
         rrect(g, Rect(rfx, topY + 240, rfw, 34), 9, Color(32, 255, 255, 255));
         outline(g, Rect(rfx, topY + 240, rfw, 34), 9,
@@ -509,12 +561,10 @@ void UI::render(HDC hdc) {
         txt(g, ci.empty() ? L"C:\\TheWall2\\screen.png" : ci.c_str(), fSmall, (float)(rfx + 14), (float)(topY + 249),
             ci.empty() ? Color(255, 170, 175, 195) : Color(255, 248, 249, 253));
 
-        // ADD TO LIBRARY
         Rect ab(rfx, topY + 288, rfw, 40);
         glow_button(g, ab, 10, Color(255, 235, 75, 88), Color(255, 165, 40, 55), hit(g_mx, g_my, ab));
         txt_center(g, L"ADD TO LIBRARY", fBtn, (float)(ab.X + ab.Width / 2), (float)(ab.Y + 11), Color(255, 255, 255, 255));
 
-        // LIBRARY LIST
         rrect(g, Rect(rfx, topY + 342, rfw, 1), 1, Color(45, 255, 255, 255));
         txt(g, L"LIBRARY", fLabel, (float)rfx, (float)(topY + 354), Color(255, 185, 190, 208));
         for (size_t i = 0; i < g_chats.size() && i < 4; i++) {
@@ -522,7 +572,6 @@ void UI::render(HDC hdc) {
             txt(g, n.c_str(), fSmall, (float)rfx, (float)(topY + 374 + (int)i * 22), Color(255, 240, 243, 251));
         }
 
-        // BACK
         Rect back(W / 2 - 70, 630, 140, 42);
         glow_button(g, back, 10, Color(75, 255, 255, 255), Color(45, 255, 255, 255), hit(g_mx, g_my, back));
         txt_center(g, L"BACK", fBtn, (float)(back.X + back.Width / 2), (float)(back.Y + 13), Color(255, 248, 249, 253));
@@ -717,9 +766,7 @@ void UI::on_click(int x, int y) {
         if (x >= cx + 30 && x <= cx + 270 && y >= cy + ch - 66 && y <= cy + ch - 22) {
             click();
             std::wstring dll = to_ws(g_chats[g_selected_chat].filePath);
-            InjectResult r = Injector::inject(L"cs2.exe", dll);
-            if (r.ok) g_status = L"\u0438\u043d\u0436\u0435\u043a\u0442 \u0432\u044b\u043f\u043e\u043b\u043d\u0435\u043d";
-            else g_status = L"\u043e\u0448\u0438\u0431\u043a\u0430: " + to_ws(r.error);
+            inject_async(dll);
         } else if (x >= cx + cw - 190 && x <= cx + cw - 30 && y >= cy + ch - 66 && y <= cy + ch - 22) {
             click();
             g_chat_view = false;
@@ -729,9 +776,7 @@ void UI::on_click(int x, int y) {
             click();
             if (g_selected_chat >= 0 && g_selected_chat < (int)g_chats.size()) {
                 std::wstring dll = to_ws(g_chats[g_selected_chat].filePath);
-                InjectResult r = Injector::inject(L"cs2.exe", dll);
-                if (r.ok) g_status = L"\u0438\u043d\u0436\u0435\u043a\u0442 \u0432\u044b\u043f\u043e\u043b\u043d\u0435\u043d";
-                else g_status = L"\u043e\u0448\u0438\u0431\u043a\u0430: " + to_ws(r.error);
+                inject_async(dll);
             } else {
                 g_status = L"\u0432\u044b\u0431\u0435\u0440\u0438 \u0447\u0438\u0442 \u0441\u043b\u0435\u0432\u0430";
             }
@@ -802,12 +847,28 @@ LRESULT CALLBACK UI::WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) 
         }
         return HTCLIENT;
     }
-    case WM_MOUSEMOVE:
-        g_mx = LOWORD(lParam);
-        g_my = HIWORD(lParam);
+    case WM_MOUSEMOVE: {
+        int nx = LOWORD(lParam), ny = HIWORD(lParam);
+        int old_hover = 0;
+        if (hit_yt(g_mx, g_my)) old_hover = 1;
+        else if (hit_vk(g_mx, g_my)) old_hover = 2;
+        else if (g_logged && hit_logout(g_mx, g_my)) old_hover = 3;
+        else if (hit_close(g_mx, g_my)) old_hover = 4;
+
+        int new_hover = 0;
+        if (hit_yt(nx, ny)) new_hover = 1;
+        else if (hit_vk(nx, ny)) new_hover = 2;
+        else if (g_logged && hit_logout(nx, ny)) new_hover = 3;
+        else if (hit_close(nx, ny)) new_hover = 4;
+
+        g_mx = nx; g_my = ny;
+        if (old_hover != new_hover) InvalidateRect(hWnd, nullptr, FALSE);
+        break;
+    }
+    case WM_TIMER:
         InvalidateRect(hWnd, nullptr, FALSE);
         break;
-    case WM_TIMER:
+    case WM_APP + 1:
         InvalidateRect(hWnd, nullptr, FALSE);
         break;
     case WM_ERASEBKGND:
@@ -892,6 +953,8 @@ int UI::run(HINSTANCE hInst, int nCmdShow) {
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
+
+    if (g_bg_cache) { delete g_bg_cache; g_bg_cache = nullptr; }
 
     GdiplusShutdown(g_token);
     return (int)msg.wParam;
