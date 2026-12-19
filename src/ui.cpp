@@ -52,8 +52,8 @@ static std::atomic<bool> g_inject_busy{ false };
 static std::mutex g_status_mutex;
 static std::wstring g_pending_status;
 
-static const wchar_t* YT_URL = L"https://youtube.com/";
-static const wchar_t* VK_URL = L"https://vk.com/";
+static const wchar_t* YT_URL = L"https://www.youtube.com/@The_Wall_Community-Offical";
+static const wchar_t* VK_URL = L"https://vk.ru/club244311821";
 
 static bool is_audio_ext(const std::wstring& p) {
     if (p.size() < 4) return false;
