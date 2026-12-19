@@ -352,4 +352,244 @@ void UI::render(HDC hdc) {
         txt(g, L"Workspace", fBtn, 350.0f, 190.0f, Color(255, 235, 236, 242));
         if (g_selected_chat >= 0 && g_selected_chat < (int)g_chats.size()) {
             std::wstring sn = to_ws(g_chats[g_selected_chat].name);
-            std::wstring sp = to_ws(g_chats[g_selected_chat
+            std::wstring sp = to_ws(g_chats[g_selected_chat].filePath);
+            txt(g, sn.c_str(), fBtn, 350.0f, 230.0f, Color(255, 220, 67, 78));
+            txt(g, sp.c_str(), fSmall, 350.0f, 260.0f, Color(255, 160, 163, 175));
+        } else {
+            txt(g, L"Your content will appear here", fSub, 350.0f, 222.0f, Color(255, 126, 129, 143));
+        }
+        rrect(g, Rect(350, 300, 580, 1), 1, Color(255, 45, 46, 57));
+
+        txt(g, g_status.c_str(), fSmall, 340.0f, 620.0f, Color(255, 213, 112, 119));
+
+        if (g_acc.is_admin) {
+            Rect ap(760, 620, 200, 46);
+            glow_button(g, ap, 10, Color(255, 70, 62, 52), Color(255, 50, 46, 40), hit(g_mx, g_my, ap));
+            outline(g, ap, 10, Color(255, 145, 112, 63), 1.1f);
+            txt(g, L"ADMIN PANEL", fBtn, 805.0f, 634.0f, Color(255, 231, 190, 117));
+        }
+
+        std::wstring wn = to_ws(g_acc.username);
+        txt(g, wn.c_str(), fSmall, 740.0f, 21.0f, Color(255, 181, 183, 194));
+
+        Rect lo(870, 12, 62, 34);
+        glow_button(g, lo, 9, Color(255, 60, 30, 36), Color(255, 42, 24, 28), hit(g_mx, g_my, lo));
+        outline(g, lo, 9, Color(255, 190, 60, 72), 1.2f);
+        txt(g, L"\u0412\u042b\u0419\u0422\u0418", fLabel, 882.0f, 23.0f, Color(255, 238, 165, 170));
+    }
+
+    Graphics out(hdc);
+    out.DrawImage(&buffer, 0, 0);
+}
+
+void UI::on_click(int x, int y) {
+    if (hit_close(x, y)) {
+        click();
+        DestroyWindow(g_hwnd);
+        return;
+    }
+
+    if (!g_logged) {
+        if (x >= 370 && x <= 630 && y >= 560 && y <= 606) {
+            click();
+            g_acc = g_reg ? Auth::register_account(g_user, g_email, g_pass)
+                          : Auth::login(g_user, g_pass);
+            if (g_acc.valid) {
+                g_logged = true;
+                g_chats = Auth::get_chats();
+                g_status = L"\u0443\u0441\u043f\u0435\u0448\u043d\u043e. \u0434\u043e\u0431\u0440\u043e \u043f\u043e\u0436\u0430\u043b\u043e\u0432\u0430\u0442\u044c, " + to_ws(g_acc.username);
+            } else {
+                g_status = g_reg
+                    ? L"\u0442\u0430\u043a\u043e\u0439 \u043f\u043e\u043b\u044c\u0437\u043e\u0432\u0430\u0442\u0435\u043b\u044c \u0443\u0436\u0435 \u0435\u0441\u0442\u044c \u0438\u043b\u0438 \u043f\u0443\u0441\u0442\u043e"
+                    : L"\u043d\u0435\u0432\u0435\u0440\u043d\u044b\u0439 \u043b\u043e\u0433\u0438\u043d \u0438\u043b\u0438 \u043f\u0430\u0440\u043e\u043b\u044c";
+            }
+        } else if (x >= 400 && x <= 640 && y >= 612 && y <= 640) {
+            click();
+            g_reg = !g_reg;
+            g_field = 0;
+            g_status = g_reg
+                ? L"\u0440\u0435\u0436\u0438\u043c \u0440\u0435\u0433\u0438\u0441\u0442\u0440\u0430\u0446\u0438\u0438"
+                : L"\u0440\u0435\u0436\u0438\u043c \u0432\u0445\u043e\u0434\u0430";
+        } else if (y >= 280 && y <= 322) {
+            g_field = 0;
+        } else if (g_reg && y >= 356 && y <= 398) {
+            g_field = 1;
+        } else if ((g_reg && y >= 432 && y <= 474) || (!g_reg && y >= 356 && y <= 398)) {
+            g_field = 2;
+        }
+    } else if (g_admin_panel) {
+        if (x >= 30 && x <= 190 && y >= 620 && y <= 662) {
+            click();
+            g_admin_panel = false;
+        } else if (x >= 50 && x <= 350 && y >= 232 && y <= 272) {
+            g_admin_field = 0;
+        } else if (x >= 510 && x <= 940 && y >= 232 && y <= 272) {
+            g_admin_field = 1;
+        } else if (x >= 510 && x <= 940 && y >= 302 && y <= 342) {
+            g_admin_field = 2;
+        } else if (x >= 360 && x <= 450 && y >= 232 && y <= 272) {
+            click();
+            if (Auth::set_admin_by_email(g_acc, g_admin_email_input, true)) {
+                g_status = L"\u0430\u0434\u043c\u0438\u043d \u0432\u044b\u0434\u0430\u043d";
+            } else {
+                g_status = L"\u043f\u043e\u043b\u044c\u0437\u043e\u0432\u0430\u0442\u0435\u043b\u044c \u0441 \u0442\u0430\u043a\u043e\u0439 \u043f\u043e\u0447\u0442\u043e\u0439 \u043d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d";
+            }
+        } else if (x >= 510 && x <= 940 && y >= 360 && y <= 404) {
+            click();
+            if (Auth::add_chat(g_chat_name_input, g_chat_path_input)) {
+                g_chats = Auth::get_chats();
+                g_status = L"\u0447\u0438\u0442 \u0434\u043e\u0431\u0430\u0432\u043b\u0435\u043d \u0432 \u0431\u0438\u0431\u043b\u0438\u043e\u0442\u0435\u043a\u0443";
+            } else {
+                g_status = L"\u0437\u0430\u043f\u043e\u043b\u043d\u0438 \u043d\u0430\u0437\u0432\u0430\u043d\u0438\u0435 \u0438 \u043f\u0443\u0442\u044c";
+            }
+        }
+    } else {
+        if (hit_logout(x, y)) {
+            click();
+            logout();
+        } else if (x >= 50 && x <= 270 && y >= 620 && y <= 666) {
+            click();
+            if (g_selected_chat >= 0 && g_selected_chat < (int)g_chats.size()) {
+                std::wstring dll = to_ws(g_chats[g_selected_chat].filePath);
+                InjectResult r = Injector::inject(L"cs2.exe", dll);
+                if (r.ok) g_status = L"\u0438\u043d\u0436\u0435\u043a\u0442 \u0432\u044b\u043f\u043e\u043b\u043d\u0435\u043d";
+                else g_status = L"\u043e\u0448\u0438\u0431\u043a\u0430: " + to_ws(r.error);
+            } else {
+                g_status = L"\u0432\u044b\u0431\u0435\u0440\u0438 \u0447\u0438\u0442 \u0441\u043b\u0435\u0432\u0430";
+            }
+        } else if (x >= 760 && x <= 960 && y >= 620 && y <= 666 && g_acc.is_admin) {
+            click();
+            g_admin_panel = true;
+            g_admin_field = -1;
+            g_status.clear();
+        } else if (x >= 50 && x <= 270 && y >= 230 && y <= 620) {
+            int idx = (y - 230) / 52;
+            if (idx >= 0 && idx < (int)g_chats.size()) {
+                click();
+                g_selected_chat = idx;
+            }
+        }
+    }
+    InvalidateRect(g_hwnd, nullptr, FALSE);
+}
+
+void UI::on_key(wchar_t ch) {
+    if (!g_logged) {
+        auto append = [&](std::string& b) {
+            if (ch == VK_BACK) { if (!b.empty()) b.pop_back(); }
+            else if (ch >= 32 && ch < 127) { if (b.size() < 64) b.push_back((char)ch); }
+        };
+        if (ch == VK_RETURN) {
+            on_click(500, 580);
+        } else if (ch == VK_TAB) {
+            if (g_reg) g_field = (g_field + 1) % 3;
+            else g_field = (g_field == 0) ? 2 : 0;
+        } else {
+            if (g_field == 0) append(g_user);
+            else if (g_field == 1 && g_reg) append(g_email);
+            else if (g_field == 2) append(g_pass);
+        }
+    } else if (g_admin_panel) {
+        auto append = [&](std::string& b) {
+            if (ch == VK_BACK) { if (!b.empty()) b.pop_back(); }
+            else if (ch >= 32 && ch < 127) { if (b.size() < 200) b.push_back((char)ch); }
+        };
+        if (g_admin_field == 0) append(g_admin_email_input);
+        else if (g_admin_field == 1) append(g_chat_name_input);
+        else if (g_admin_field == 2) append(g_chat_path_input);
+    } else if (ch == VK_ESCAPE) {
+        logout();
+    }
+    InvalidateRect(g_hwnd, nullptr, FALSE);
+}
+
+LRESULT CALLBACK UI::WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    switch (msg) {
+    case WM_CREATE:
+        SetTimer(hWnd, 1, 33, nullptr);
+        break;
+    case WM_NCHITTEST: {
+        POINT pt{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
+        ScreenToClient(hWnd, &pt);
+        if (pt.y >= 0 && pt.y < 58) {
+            if (hit_close(pt.x, pt.y) || hit_logout(pt.x, pt.y))
+                return HTCLIENT;
+            return HTCAPTION;
+        }
+        return HTCLIENT;
+    }
+    case WM_MOUSEMOVE:
+        g_mx = LOWORD(lParam);
+        g_my = HIWORD(lParam);
+        InvalidateRect(hWnd, nullptr, FALSE);
+        break;
+    case WM_TIMER:
+        InvalidateRect(hWnd, nullptr, FALSE);
+        break;
+    case WM_ERASEBKGND:
+        return 1;
+    case WM_PAINT: {
+        PAINTSTRUCT ps;
+        HDC hdc = BeginPaint(hWnd, &ps);
+        UI::render(hdc);
+        EndPaint(hWnd, &ps);
+        break;
+    }
+    case WM_LBUTTONDOWN:
+        UI::on_click(LOWORD(lParam), HIWORD(lParam));
+        break;
+    case WM_CHAR:
+        UI::on_key((wchar_t)wParam);
+        break;
+    case WM_DESTROY:
+        KillTimer(hWnd, 1);
+        PostQuitMessage(0);
+        break;
+    default:
+        return DefWindowProcW(hWnd, msg, wParam, lParam);
+    }
+    return 0;
+}
+
+int UI::run(HINSTANCE hInst, int nCmdShow) {
+    using namespace Gdiplus;
+    GdiplusStartupInput gsi;
+    GdiplusStartup(&g_token, &gsi, nullptr);
+
+    srand((unsigned)time(nullptr));
+    init_snow();
+
+    g_acc = Auth::load_session();
+    if (g_acc.valid) {
+        g_logged = true;
+        g_chats = Auth::get_chats();
+    }
+
+    WNDCLASSW wc{};
+    wc.lpfnWndProc = UI::WndProc;
+    wc.hInstance = hInst;
+    wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
+    wc.lpszClassName = L"TheWall2Class";
+    wc.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
+    wc.hbrBackground = nullptr;
+    RegisterClassW(&wc);
+
+    g_hwnd = CreateWindowExW(WS_EX_APPWINDOW, L"TheWall2Class", L"The Wall Loader 2.0 version",
+        WS_POPUP | WS_MINIMIZEBOX,
+        CW_USEDEFAULT, CW_USEDEFAULT, 1000, 700,
+        nullptr, nullptr, hInst, nullptr);
+
+    if (g_hwnd) {
+        ShowWindow(g_hwnd, nCmdShow);
+        UpdateWindow(g_hwnd);
+    }
+
+    MSG msg;
+    while (GetMessageW(&msg, nullptr, 0, 0)) {
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+    }
+
+    GdiplusShutdown(g_token);
+    return (int)msg.wParam;
+}
