@@ -22,4 +22,5 @@ public:
     static void clear_session();
     static std::vector<ChatItem> get_chats();
     static bool add_chat(const std::string& name, const std::string& filePath);
+    static bool is_admin(const Account& acc);
 };
