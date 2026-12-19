@@ -19,12 +19,16 @@
 
 static HWND g_hwnd = nullptr;
 static Account g_acc;
-static std::string g_user, g_pass;
-static int g_field = 0;
+static std::string g_user, g_email, g_pass;
+static int g_field = 0; // 0 user, 1 email, 2 pass
 static bool g_logged = false;
 static bool g_reg = false;
+static bool g_admin_panel = false;
 static std::wstring g_status = L"";
 static std::vector<ChatItem> g_chats;
+static int g_selected_chat = -1;
+static std::string g_admin_email_input, g_chat_name_input, g_chat_path_input;
+static int g_admin_field = -1; // 0 email, 1 chat name, 2 chat path
 static ULONG_PTR g_token = 0;
 
 static void click() { PlaySoundW(L"SystemNotification", nullptr, SND_ALIAS | SND_ASYNC); }
@@ -68,10 +72,13 @@ static void txt(Gdiplus::Graphics& g, const wchar_t* value, Gdiplus::Font& f,
 static void logout() {
     Auth::clear_session();
     g_logged = false;
+    g_admin_panel = false;
     g_user.clear();
+    g_email.clear();
     g_pass.clear();
     g_acc = Account{};
     g_chats.clear();
+    g_selected_chat = -1;
     g_field = 0;
     g_status = L"\u0432\u044b \u0432\u044b\u0448\u043b\u0438 \u0438\u0437 \u0430\u043a\u043a\u0430\u0443\u043d\u0442\u0430";
 }
@@ -128,40 +135,112 @@ void UI::render(HDC hdc) {
     txt(g, L"Ready", fSmall, 146.0f, 75.0f, Color(255, 220, 222, 230));
 
     if (!g_logged) {
-        txt(g, L"Welcome back", fTitle, 370.0f, 145.0f, Color(255, 241, 242, 247));
-        txt(g, L"Sign in to continue to your workspace", fSub, 372.0f, 184.0f, Color(255, 133, 136, 150));
+        txt(g, L"Welcome back", fTitle, 370.0f, 125.0f, Color(255, 241, 242, 247));
+        txt(g, L"Sign in to continue to your workspace", fSub, 372.0f, 164.0f, Color(255, 133, 136, 150));
 
-        rrect(g, Rect(340, 220, 320, 400), 18, Color(255, 22, 23, 31));
-        outline(g, Rect(340, 220, 320, 400), 18, Color(255, 43, 44, 55));
-        txt(g, g_reg ? L"Create account" : L"Sign in", fBtn, 370.0f, 244.0f, Color(255, 238, 239, 245));
-        txt(g, L"USERNAME", fLabel, 370.0f, 281.0f, Color(255, 132, 135, 149));
+        rrect(g, Rect(340, 200, 320, 460), 18, Color(255, 22, 23, 31));
+        outline(g, Rect(340, 200, 320, 460), 18, Color(255, 43, 44, 55));
+        txt(g, g_reg ? L"Create account" : L"Sign in", fBtn, 370.0f, 224.0f, Color(255, 238, 239, 245));
 
-        rrect(g, Rect(370, 300, 260, 46), 10,
+        int fy = 262;
+        txt(g, L"USERNAME", fLabel, 370.0f, (float)fy, Color(255, 132, 135, 149));
+        rrect(g, Rect(370, fy + 18, 260, 42), 10,
             g_field == 0 ? Color(255, 42, 34, 43) : Color(255, 29, 30, 39));
-        outline(g, Rect(370, 300, 260, 46), 10,
+        outline(g, Rect(370, fy + 18, 260, 42), 10,
             g_field == 0 ? Color(255, 197, 62, 75) : Color(255, 53, 54, 65));
         std::wstring wu = to_ws(g_user);
-        txt(g, wu.empty() ? L"Enter username" : wu.c_str(), fSmall, 386.0f, 315.0f,
+        txt(g, wu.empty() ? L"Enter username" : wu.c_str(), fSmall, 386.0f, (float)(fy + 32),
             wu.empty() ? Color(255, 104, 107, 120) : Color(255, 231, 232, 239));
 
-        txt(g, L"PASSWORD", fLabel, 370.0f, 357.0f, Color(255, 132, 135, 149));
-        rrect(g, Rect(370, 376, 260, 46), 10,
-            g_field == 1 ? Color(255, 42, 34, 43) : Color(255, 29, 30, 39));
-        outline(g, Rect(370, 376, 260, 46), 10,
-            g_field == 1 ? Color(255, 197, 62, 75) : Color(255, 53, 54, 65));
+        fy = 338;
+        if (g_reg) {
+            txt(g, L"EMAIL", fLabel, 370.0f, (float)fy, Color(255, 132, 135, 149));
+            rrect(g, Rect(370, fy + 18, 260, 42), 10,
+                g_field == 1 ? Color(255, 42, 34, 43) : Color(255, 29, 30, 39));
+            outline(g, Rect(370, fy + 18, 260, 42), 10,
+                g_field == 1 ? Color(255, 197, 62, 75) : Color(255, 53, 54, 65));
+            std::wstring we = to_ws(g_email);
+            txt(g, we.empty() ? L"Enter email" : we.c_str(), fSmall, 386.0f, (float)(fy + 32),
+                we.empty() ? Color(255, 104, 107, 120) : Color(255, 231, 232, 239));
+            fy += 76;
+        }
+
+        txt(g, L"PASSWORD", fLabel, 370.0f, (float)fy, Color(255, 132, 135, 149));
+        rrect(g, Rect(370, fy + 18, 260, 42), 10,
+            g_field == 2 ? Color(255, 42, 34, 43) : Color(255, 29, 30, 39));
+        outline(g, Rect(370, fy + 18, 260, 42), 10,
+            g_field == 2 ? Color(255, 197, 62, 75) : Color(255, 53, 54, 65));
         std::wstring wp(g_pass.size(), L'*');
-        txt(g, g_pass.empty() ? L"Enter password" : wp.c_str(), fSmall, 386.0f, 391.0f,
+        txt(g, g_pass.empty() ? L"Enter password" : wp.c_str(), fSmall, 386.0f, (float)(fy + 32),
             g_pass.empty() ? Color(255, 104, 107, 120) : Color(255, 231, 232, 239));
 
-        rrect(g, Rect(370, 444, 260, 48), 11, Color(255, 190, 49, 62));
-        rrect(g, Rect(370, 444, 260, 2), 1, Color(255, 231, 91, 101));
-        txt(g, g_reg ? L"CREATE ACCOUNT" : L"SIGN IN", fBtn, 455.0f, 459.0f, Color(255, 255, 255, 255));
+        rrect(g, Rect(370, 560, 260, 46), 11, Color(255, 190, 49, 62));
+        rrect(g, Rect(370, 560, 260, 2), 1, Color(255, 231, 91, 101));
+        txt(g, g_reg ? L"CREATE ACCOUNT" : L"SIGN IN", fBtn, 455.0f, 573.0f, Color(255, 255, 255, 255));
 
         txt(g, g_reg ? L"Already have an account? Sign in" : L"Don't have an account? Register",
-            fSmall, 400.0f, 510.0f, Color(255, 151, 153, 165));
+            fSmall, 400.0f, 616.0f, Color(255, 151, 153, 165));
 
-        txt(g, g_status.c_str(), fSmall, 370.0f, 560.0f, Color(255, 213, 112, 119));
-        txt(g, L"Your session is protected", fSmall, 412.0f, 590.0f, Color(255, 91, 94, 107));
+        txt(g, g_status.c_str(), fSmall, 370.0f, 640.0f, Color(255, 213, 112, 119));
+    } else if (g_admin_panel) {
+        txt(g, L"Admin Panel", fTitle, 30.0f, 91.0f, Color(255, 241, 242, 247));
+        txt(g, L"Manage admins and library", fSub, 32.0f, 130.0f, Color(255, 132, 135, 149));
+
+        rrect(g, Rect(30, 160, 440, 500), 16, Color(255, 21, 22, 30));
+        outline(g, Rect(30, 160, 440, 500), 16, Color(255, 43, 44, 54));
+        txt(g, L"ADMINS", fLabel, 50.0f, 181.0f, Color(255, 130, 133, 146));
+
+        txt(g, L"EMAIL", fLabel, 50.0f, 215.0f, Color(255, 130, 133, 146));
+        rrect(g, Rect(50, 232, 300, 40), 9, Color(255, 29, 30, 39));
+        outline(g, Rect(50, 232, 300, 40), 9, Color(255, 53, 54, 65));
+        std::wstring we = to_ws(g_admin_email_input);
+        txt(g, we.empty() ? L"user@mail.com" : we.c_str(), fSmall, 64.0f, 244.0f,
+            we.empty() ? Color(255, 104, 107, 120) : Color(255, 231, 232, 239));
+
+        rrect(g, Rect(360, 232, 90, 40), 9, Color(255, 190, 49, 62));
+        txt(g, L"GIVE", fLabel, 382.0f, 245.0f, Color(255, 255, 255, 255));
+
+        rrect(g, Rect(50, 290, 400, 1), 1, Color(255, 45, 46, 57));
+
+        txt(g, L"USERS", fLabel, 50.0f, 310.0f, Color(255, 130, 133, 146));
+        auto users = Auth::list_users();
+        for (size_t i = 0; i < users.size() && i < 8; i++) {
+            std::wstring u = to_ws(users[i]);
+            txt(g, u.c_str(), fSmall, 50.0f, (float)(334 + (int)i * 26), Color(255, 222, 223, 231));
+        }
+
+        rrect(g, Rect(490, 160, 470, 500), 16, Color(255, 21, 22, 30));
+        outline(g, Rect(490, 160, 470, 500), 16, Color(255, 43, 44, 54));
+        txt(g, L"ADD CHEAT TO LIBRARY", fLabel, 510.0f, 181.0f, Color(255, 130, 133, 146));
+
+        txt(g, L"NAME", fLabel, 510.0f, 215.0f, Color(255, 130, 133, 146));
+        rrect(g, Rect(510, 232, 430, 40), 9, Color(255, 29, 30, 39));
+        outline(g, Rect(510, 232, 430, 40), 9, Color(255, 53, 54, 65));
+        std::wstring cn = to_ws(g_chat_name_input);
+        txt(g, cn.empty() ? L"Cheat name" : cn.c_str(), fSmall, 524.0f, 244.0f,
+            cn.empty() ? Color(255, 104, 107, 120) : Color(255, 231, 232, 239));
+
+        txt(g, L"DLL PATH", fLabel, 510.0f, 285.0f, Color(255, 130, 133, 146));
+        rrect(g, Rect(510, 302, 430, 40), 9, Color(255, 29, 30, 39));
+        outline(g, Rect(510, 302, 430, 40), 9, Color(255, 53, 54, 65));
+        std::wstring cp = to_ws(g_chat_path_input);
+        txt(g, cp.empty() ? L"C:\\TheWall2\\cheat.dll" : cp.c_str(), fSmall, 524.0f, 314.0f,
+            cp.empty() ? Color(255, 104, 107, 120) : Color(255, 231, 232, 239));
+
+        rrect(g, Rect(510, 360, 430, 44), 10, Color(255, 190, 49, 62));
+        txt(g, L"ADD TO LIBRARY", fBtn, 630.0f, 373.0f, Color(255, 255, 255, 255));
+
+        rrect(g, Rect(510, 425, 430, 1), 1, Color(255, 45, 46, 57));
+        txt(g, L"LIBRARY", fLabel, 510.0f, 445.0f, Color(255, 130, 133, 146));
+        for (size_t i = 0; i < g_chats.size() && i < 6; i++) {
+            std::wstring n = to_ws(g_chats[i].name);
+            txt(g, n.c_str(), fSmall, 510.0f, (float)(470 + (int)i * 26), Color(255, 222, 223, 231));
+        }
+
+        rrect(g, Rect(30, 620, 160, 42), 10, Color(255, 42, 44, 56));
+        txt(g, L"BACK", fBtn, 80.0f, 632.0f, Color(255, 238, 239, 245));
+
+        txt(g, g_status.c_str(), fSmall, 210.0f, 634.0f, Color(255, 213, 112, 119));
     } else {
         txt(g, L"Dashboard", fTitle, 30.0f, 91.0f, Color(255, 241, 242, 247));
         txt(g, L"Your workspace", fSub, 32.0f, 130.0f, Color(255, 132, 135, 149));
@@ -175,7 +254,10 @@ void UI::render(HDC hdc) {
         } else {
             for (size_t i = 0; i < g_chats.size() && i < 7; i++) {
                 int y = 230 + (int)i * 52;
-                rrect(g, Rect(50, y, 220, 44), 9, Color(255, 30, 31, 41));
+                bool sel = ((int)i == g_selected_chat);
+                rrect(g, Rect(50, y, 220, 44), 9,
+                    sel ? Color(255, 70, 32, 40) : Color(255, 30, 31, 41));
+                if (sel) outline(g, Rect(50, y, 220, 44), 9, Color(255, 197, 62, 75));
                 std::wstring n = to_ws(g_chats[i].name);
                 txt(g, n.c_str(), fSmall, 65.0f, (float)(y + 15), Color(255, 222, 223, 231));
             }
@@ -187,12 +269,19 @@ void UI::render(HDC hdc) {
         rrect(g, Rect(320, 160, 640, 500), 16, Color(255, 21, 22, 30));
         outline(g, Rect(320, 160, 640, 500), 16, Color(255, 43, 44, 54));
         txt(g, L"Workspace", fBtn, 350.0f, 190.0f, Color(255, 235, 236, 242));
-        txt(g, L"Your content will appear here", fSub, 350.0f, 222.0f, Color(255, 126, 129, 143));
-        rrect(g, Rect(350, 280, 580, 1), 1, Color(255, 45, 46, 57));
+        if (g_selected_chat >= 0 && g_selected_chat < (int)g_chats.size()) {
+            std::wstring sn = to_ws(g_chats[g_selected_chat].name);
+            std::wstring sp = to_ws(g_chats[g_selected_chat].filePath);
+            txt(g, sn.c_str(), fBtn, 350.0f, 230.0f, Color(255, 220, 67, 78));
+            txt(g, sp.c_str(), fSmall, 350.0f, 260.0f, Color(255, 160, 163, 175));
+        } else {
+            txt(g, L"Your content will appear here", fSub, 350.0f, 222.0f, Color(255, 126, 129, 143));
+        }
+        rrect(g, Rect(350, 300, 580, 1), 1, Color(255, 45, 46, 57));
 
         txt(g, g_status.c_str(), fSmall, 340.0f, 620.0f, Color(255, 213, 112, 119));
 
-        if (Auth::is_admin(g_acc)) {
+        if (g_acc.is_admin) {
             rrect(g, Rect(760, 620, 200, 46), 10, Color(255, 50, 48, 42));
             outline(g, Rect(760, 620, 200, 46), 10, Color(255, 145, 112, 63));
             txt(g, L"ADMIN PANEL", fBtn, 805.0f, 634.0f, Color(255, 231, 190, 117));
@@ -218,151 +307,37 @@ void UI::on_click(int x, int y) {
     }
 
     if (!g_logged) {
-        if (x >= 370 && x <= 630 && y >= 444 && y <= 492) {
+        if (x >= 370 && x <= 630 && y >= 560 && y <= 606) {
             click();
-            g_acc = g_reg ? Auth::register_local(g_user, g_pass)
-                          : Auth::login_local(g_user, g_pass);
+            g_acc = g_reg ? Auth::register_account(g_user, g_email, g_pass)
+                          : Auth::login(g_user, g_pass);
             if (g_acc.valid) {
                 g_logged = true;
                 g_chats = Auth::get_chats();
                 g_status = L"\u0443\u0441\u043f\u0435\u0448\u043d\u043e. \u0434\u043e\u0431\u0440\u043e \u043f\u043e\u0436\u0430\u043b\u043e\u0432\u0430\u0442\u044c, " + to_ws(g_acc.username);
             } else {
                 g_status = g_reg
-                    ? L"\u0442\u0430\u043a\u043e\u0439 \u0430\u043a\u043a\u0430\u0443\u043d\u0442 \u0443\u0436\u0435 \u0435\u0441\u0442\u044c \u0438\u043b\u0438 \u043f\u0443\u0441\u0442\u043e"
+                    ? L"\u0442\u0430\u043a\u043e\u0439 \u043f\u043e\u043b\u044c\u0437\u043e\u0432\u0430\u0442\u0435\u043b\u044c \u0443\u0436\u0435 \u0435\u0441\u0442\u044c \u0438\u043b\u0438 \u043f\u0443\u0441\u0442\u043e"
                     : L"\u043d\u0435\u0432\u0435\u0440\u043d\u044b\u0439 \u043b\u043e\u0433\u0438\u043d \u0438\u043b\u0438 \u043f\u0430\u0440\u043e\u043b\u044c";
             }
-        } else if (x >= 400 && x <= 600 && y >= 500 && y <= 535) {
+        } else if (x >= 400 && x <= 640 && y >= 612 && y <= 640) {
             click();
             g_reg = !g_reg;
+            g_field = 0;
             g_status = g_reg
                 ? L"\u0440\u0435\u0436\u0438\u043c \u0440\u0435\u0433\u0438\u0441\u0442\u0440\u0430\u0446\u0438\u0438"
                 : L"\u0440\u0435\u0436\u0438\u043c \u0432\u0445\u043e\u0434\u0430";
-        } else if (y >= 300 && y <= 346) {
+        } else if (y >= 280 && y <= 322) {
             g_field = 0;
-        } else if (y >= 376 && y <= 422) {
+        } else if (g_reg && y >= 356 && y <= 398) {
             g_field = 1;
+        } else if ((g_reg && y >= 432 && y <= 474) || (!g_reg && y >= 356 && y <= 398)) {
+            g_field = 2;
         }
-    } else {
-        if (hit_logout(x, y)) {
+    } else if (g_admin_panel) {
+        if (x >= 30 && x <= 190 && y >= 620 && y <= 662) {
             click();
-            logout();
-        } else if (x >= 50 && x <= 270 && y >= 620 && y <= 666) {
-            click();
-            if (Injector::is_process_running(L"cs2.exe")) {
-                g_status = Injector::inject(L"C:\\TheWall2\\cheat.dll", L"cs2.exe")
-                    ? L"\u0438\u043d\u0436\u0435\u043a\u0442 \u0432\u044b\u043f\u043e\u043b\u043d\u0435\u043d"
-                    : L"\u043e\u0448\u0438\u0431\u043a\u0430 \u0438\u043d\u0436\u0435\u043a\u0442\u0430";
-            } else {
-                g_status = L"cs2 \u043d\u0435 \u0437\u0430\u043f\u0443\u0449\u0435\u043d";
-            }
-        } else if (x >= 760 && x <= 960 && y >= 620 && y <= 666 && Auth::is_admin(g_acc)) {
-            click();
-            g_status = L"\u0430\u0434\u043c\u0438\u043d-\u043f\u0430\u043d\u0435\u043b\u044c (\u0434\u0435\u043c\u043e)";
-        }
-    }
-    InvalidateRect(g_hwnd, nullptr, FALSE);
-}
-
-void UI::on_key(wchar_t ch) {
-    if (!g_logged) {
-        if (ch == VK_BACK) {
-            auto& b = g_field == 0 ? g_user : g_pass;
-            if (!b.empty()) b.pop_back();
-        } else if (ch == VK_RETURN) {
-            on_click(500, 468);
-        } else if (ch == VK_TAB) {
-            g_field = 1 - g_field;
-        } else if (ch >= 32 && ch < 127) {
-            auto& b = g_field == 0 ? g_user : g_pass;
-            if (b.size() < 32) b.push_back((char)ch);
-        }
-    } else if (ch == VK_ESCAPE) {
-        logout();
-    }
-    InvalidateRect(g_hwnd, nullptr, FALSE);
-}
-
-LRESULT CALLBACK UI::WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
-    switch (msg) {
-    case WM_CREATE:
-        SetTimer(hWnd, 1, 33, nullptr);
-        break;
-    case WM_NCHITTEST: {
-        POINT pt{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
-        ScreenToClient(hWnd, &pt);
-        if (pt.y >= 0 && pt.y < 58) {
-            if (hit_close(pt.x, pt.y) || hit_logout(pt.x, pt.y))
-                return HTCLIENT;
-            return HTCAPTION;
-        }
-        return HTCLIENT;
-    }
-    case WM_TIMER:
-        InvalidateRect(hWnd, nullptr, FALSE);
-        break;
-    case WM_ERASEBKGND:
-        return 1;
-    case WM_PAINT: {
-        PAINTSTRUCT ps;
-        HDC hdc = BeginPaint(hWnd, &ps);
-        UI::render(hdc);
-        EndPaint(hWnd, &ps);
-        break;
-    }
-    case WM_LBUTTONDOWN:
-        UI::on_click(LOWORD(lParam), HIWORD(lParam));
-        break;
-    case WM_CHAR:
-        UI::on_key((wchar_t)wParam);
-        break;
-    case WM_DESTROY:
-        KillTimer(hWnd, 1);
-        PostQuitMessage(0);
-        break;
-    default:
-        return DefWindowProcW(hWnd, msg, wParam, lParam);
-    }
-    return 0;
-}
-
-int UI::run(HINSTANCE hInst, int nCmdShow) {
-    using namespace Gdiplus;
-    GdiplusStartupInput gsi;
-    GdiplusStartup(&g_token, &gsi, nullptr);
-
-    srand((unsigned)time(nullptr));
-
-    g_acc = Auth::load_session();
-    if (g_acc.valid) {
-        g_logged = true;
-        g_chats = Auth::get_chats();
-    }
-
-    WNDCLASSW wc{};
-    wc.lpfnWndProc = UI::WndProc;
-    wc.hInstance = hInst;
-    wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
-    wc.lpszClassName = L"TheWall2Class";
-    wc.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
-    wc.hbrBackground = nullptr;
-    RegisterClassW(&wc);
-
-    g_hwnd = CreateWindowExW(WS_EX_APPWINDOW, L"TheWall2Class", L"The Wall 2.0",
-        WS_POPUP | WS_MINIMIZEBOX,
-        CW_USEDEFAULT, CW_USEDEFAULT, 1000, 700,
-        nullptr, nullptr, hInst, nullptr);
-
-    if (g_hwnd) {
-        ShowWindow(g_hwnd, nCmdShow);
-        UpdateWindow(g_hwnd);
-    }
-
-    MSG msg;
-    while (GetMessageW(&msg, nullptr, 0, 0)) {
-        TranslateMessage(&msg);
-        DispatchMessageW(&msg);
-    }
-
-    GdiplusShutdown(g_token);
-    return (int)msg.wParam;
-}
+            g_admin_panel = false;
+        } else if (x >= 50 && x <= 350 && y >= 232 && y <= 272) {
+            g_admin_field = 0;
+        } else if (x >= 510 && x <= 940 && y >= 
