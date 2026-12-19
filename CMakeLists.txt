@@ -30,13 +30,22 @@ if(MSVC)
     target_compile_options(TheWall2 PRIVATE /MT)
 endif()
 
-add_custom_command(TARGET TheWall2 POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E make_directory
-        "$<TARGET_FILE_DIR:TheWall2>/resources"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "${CMAKE_SOURCE_DIR}/resources/bg.png"
-        "$<TARGET_FILE_DIR:TheWall2>/resources/bg.png"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "${CMAKE_SOURCE_DIR}/resources/click.wav"
-        "$<TARGET_FILE_DIR:TheWall2>/resources/click.wav"
-)
+if(EXISTS "${CMAKE_SOURCE_DIR}/resources/bg.png")
+    add_custom_command(TARGET TheWall2 POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory
+            "$<TARGET_FILE_DIR:TheWall2>/resources"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CMAKE_SOURCE_DIR}/resources/bg.png"
+            "$<TARGET_FILE_DIR:TheWall2>/resources/bg.png"
+    )
+endif()
+
+if(EXISTS "${CMAKE_SOURCE_DIR}/resources/click.wav")
+    add_custom_command(TARGET TheWall2 POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory
+            "$<TARGET_FILE_DIR:TheWall2>/resources"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CMAKE_SOURCE_DIR}/resources/click.wav"
+            "$<TARGET_FILE_DIR:TheWall2>/resources/click.wav"
+    )
+endif()
