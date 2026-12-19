@@ -34,7 +34,7 @@ Account Auth::register_local(const std::string& u, const std::string& p) {
         std::string line;
         while (std::getline(in, line)) {
             if (line.size() > u.size() + 1 && line.substr(0, u.size()) == u && line[u.size()] == ':')
-                return a; // уже есть
+                return a;
         }
     }
     {
@@ -103,4 +103,8 @@ bool Auth::add_chat(const std::string& name, const std::string& filePath) {
     if (!f) return false;
     f << name << "\n" << filePath << "\n";
     return true;
+}
+
+bool Auth::is_admin(const Account& a) {
+    return a.valid && a.username == "admin";
 }
