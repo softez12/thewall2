@@ -38,10 +38,10 @@ static void init_snow() {
 static void rrect(Gdiplus::Graphics& g, Gdiplus::Rect r, int rad, Gdiplus::Color c) {
     Gdiplus::GraphicsPath p;
     int d = rad * 2;
-    p.AddArc(r.X, r.Y, d, d, 180, 90);
-    p.AddArc(r.X + r.Width - d, r.Y, d, d, 270, 90);
-    p.AddArc(r.X + r.Width - d, r.Y + r.Height - d, d, d, 0, 90);
-    p.AddArc(r.X, r.Y + r.Height - d, d, d, 90, 90);
+    p.AddArc(r.X, r.Y, d, d, 180.0f, 90.0f);
+    p.AddArc(r.X + r.Width - d, r.Y, d, d, 270.0f, 90.0f);
+    p.AddArc(r.X + r.Width - d, r.Y + r.Height - d, d, d, 0.0f, 90.0f);
+    p.AddArc(r.X, r.Y + r.Height - d, d, d, 90.0f, 90.0f);
     p.CloseFigure();
     Gdiplus::SolidBrush b(c);
     g.FillPath(&b, &p);
@@ -78,10 +78,20 @@ void UI::render(HDC hdc) {
     SolidBrush gold(Color(255, 255, 200, 80));
     SolidBrush green(Color(255, 40, 150, 70));
 
-    Point tree[] = {{70,90},{110,30},{150,90},{130,90},{170,150},{50,150},{90,90}};
+    PointF tree[] = {
+        PointF(70.0f, 90.0f), PointF(110.0f, 30.0f), PointF(150.0f, 90.0f),
+        PointF(130.0f, 90.0f), PointF(170.0f, 150.0f), PointF(50.0f, 150.0f),
+        PointF(90.0f, 90.0f)
+    };
     g.FillPolygon(&green, tree, 7);
     g.FillRectangle(&red, 92, 150, 16, 18);
-    Point star[] = {110,15,115,30,130,30,118,40,123,55,110,45,97,55,102,40,90,30,105,30};
+
+    PointF star[] = {
+        PointF(110.0f, 15.0f), PointF(115.0f, 30.0f), PointF(130.0f, 30.0f),
+        PointF(118.0f, 40.0f), PointF(123.0f, 55.0f), PointF(110.0f, 45.0f),
+        PointF(97.0f, 55.0f), PointF(102.0f, 40.0f), PointF(90.0f, 30.0f),
+        PointF(105.0f, 30.0f)
+    };
     g.FillPolygon(&gold, star, 10);
 
     LinearGradientBrush tb(PointF(200.0f, 40.0f), PointF(900.0f, 100.0f),
@@ -93,21 +103,24 @@ void UI::render(HDC hdc) {
     if (!g_logged) {
         rrect(g, Rect(340, 200, 320, 420), 18, Color(255, 25, 35, 70));
         rrect(g, Rect(342, 202, 316, 416), 16, Color(255, 15, 22, 48));
-        g.DrawString(g_reg ? L"регистрация" : L"вход", -1, &fBtn, PointF(430.0f, 220.0f), &white);
+        g.DrawString(g_reg ? L"регистрация" : L"вход", -1, &fBtn,
+            PointF(430.0f, 220.0f), &white);
 
         rrect(g, Rect(370, 270, 260, 46), 10,
             g_field == 0 ? Color(255, 60, 80, 140) : Color(255, 30, 40, 80));
         std::wstring wu(g_user.begin(), g_user.end());
-        g.DrawString(wu.empty() ? L"логин" : wu.c_str(), -1, &fSmall, PointF(385.0f, 285.0f), &white);
+        g.DrawString(wu.empty() ? L"логин" : wu.c_str(), -1, &fSmall,
+            PointF(385.0f, 285.0f), &white);
 
         rrect(g, Rect(370, 330, 260, 46), 10,
             g_field == 1 ? Color(255, 60, 80, 140) : Color(255, 30, 40, 80));
         std::wstring wp(g_pass.size(), L'*');
-        std::wstring wpw(g_pass.begin(), g_pass.end());
-        g.DrawString(wpw.empty() ? L"пароль" : wp.c_str(), -1, &fSmall, PointF(385.0f, 345.0f), &white);
+        g.DrawString(wp.empty() ? L"пароль" : wp.c_str(), -1, &fSmall,
+            PointF(385.0f, 345.0f), &white);
 
         rrect(g, Rect(370, 400, 260, 52), 12, Color(255, 200, 60, 60));
-        g.DrawString(g_reg ? L"создать аккаунт" : L"войти", -1, &fBtn, PointF(420.0f, 415.0f), &white);
+        g.DrawString(g_reg ? L"создать аккаунт" : L"войти", -1, &fBtn,
+            PointF(420.0f, 415.0f), &white);
 
         g.DrawString(g_reg ? L"уже есть аккаунт? войти" : L"нет аккаунта? регистрация",
             -1, &fSmall, PointF(400.0f, 470.0f), &white);
@@ -117,11 +130,14 @@ void UI::render(HDC hdc) {
     } else {
         rrect(g, Rect(30, 160, 260, 500), 16, Color(255, 22, 30, 60));
         g.DrawString(L"библиотека читов", -1, &fBtn, PointF(50.0f, 180.0f), &white);
+
         for (size_t i = 0; i < g_chats.size() && i < 8; i++) {
-            rrect(g, Rect(50, 230 + (int)i * 52, 220, 44), 8, Color(255, 40, 55, 100));
+            int y = 230 + (int)i * 52;
+            rrect(g, Rect(50, y, 220, 44), 8, Color(255, 40, 55, 100));
             std::wstring n(g_chats[i].name.begin(), g_chats[i].name.end());
-            g.DrawString(n.c_str(), -1, &fSmall, PointF(65.0f, (float)(245 + (int)i * 52)), &white);
+            g.DrawString(n.c_str(), -1, &fSmall, PointF(65.0f, (float)(y + 15)), &white);
         }
+
         rrect(g, Rect(50, 620, 220, 46), 10, Color(255, 40, 150, 70));
         g.DrawString(L"инжектнуть в cs2", -1, &fBtn, PointF(85.0f, 632.0f), &white);
 
