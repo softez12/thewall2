@@ -100,25 +100,24 @@ Account Auth::load_session() {
     return a;
 }
 
-void Auth::clear_session() {
-    std::remove(session_path().c_str());
-}
+void Auth::clear_session() { std::remove(session_path().c_str()); }
 
 std::vector<ChatItem> Auth::get_chats() {
     std::vector<ChatItem> res;
     std::ifstream f(chats_path());
-    std::string name, path;
+    std::string name, path, desc;
     while (std::getline(f, name) && std::getline(f, path)) {
-        if (!name.empty()) res.push_back({ name, path });
+        if (!std::getline(f, desc)) desc = "";
+        if (!name.empty()) res.push_back({ name, path, desc });
     }
     return res;
 }
 
-bool Auth::add_chat(const std::string& name, const std::string& filePath) {
+bool Auth::add_chat(const std::string& name, const std::string& filePath, const std::string& desc) {
     if (name.empty() || filePath.empty()) return false;
     std::ofstream f(chats_path(), std::ios::app);
     if (!f) return false;
-    f << name << "\n" << filePath << "\n";
+    f << name << "\n" << filePath << "\n" << desc << "\n";
     return true;
 }
 
@@ -147,9 +146,7 @@ bool Auth::set_admin_by_email(const Account& actor, const std::string& email, bo
         lines.push_back(rebuilt);
     }
     in.close();
-
     if (!changed) return false;
-
     std::ofstream out(accounts_path(), std::ios::trunc);
     for (auto& l : lines) out << l << "\n";
     return true;
