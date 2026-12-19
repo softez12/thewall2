@@ -92,17 +92,14 @@ static void rrect_border(Gdiplus::Graphics& g, Gdiplus::Rect r, int rad, Gdiplus
     g.DrawPath(&pen, &p);
 }
 
-// тёмное морозное стекло
 static void dark_glass(Gdiplus::Graphics& g, Gdiplus::Rect r, int rad) {
     using namespace Gdiplus;
 
-    // мягкая тень / внешнее свечение
     for (int i = 14; i >= 1; i--) {
         Gdiplus::Rect o(r.X - i, r.Y - i, r.Width + i * 2, r.Height + i * 2);
         rrect(g, o, rad + i, Color(3 + i / 2, 0, 0, 0));
     }
 
-    // тело — глубокое тёмно-синее, полупрозрачное
     LinearGradientBrush body(
         PointF((float)r.X, (float)r.Y),
         PointF((float)r.X, (float)(r.Y + r.Height)),
@@ -118,7 +115,6 @@ static void dark_glass(Gdiplus::Graphics& g, Gdiplus::Rect r, int rad) {
     p.CloseFigure();
     g.FillPath(&body, &p);
 
-    // верхний светлый блик
     LinearGradientBrush top(
         PointF((float)r.X, (float)r.Y),
         PointF((float)r.X, (float)(r.Y + 70)),
@@ -131,10 +127,20 @@ static void dark_glass(Gdiplus::Graphics& g, Gdiplus::Rect r, int rad) {
     tp.CloseFigure();
     g.FillPath(&top, &tp);
 
-    // тонкая холодная граница
     rrect_border(g, r, rad, Color(95, 150, 210, 255), 1.3f);
     rrect_border(g, Gdiplus::Rect(r.X + 1, r.Y + 1, r.Width - 2, r.Height - 2),
         rad, Color(35, 255, 255, 255), 1.0f);
+}
+
+static void logout() {
+    Auth::clear_session();
+    g_logged = false;
+    g_user.clear();
+    g_pass.clear();
+    g_acc = Account{};
+    g_chats.clear();
+    g_field = 0;
+    g_status = L"\u0432\u044b \u0432\u044b\u0448\u043b\u0438";
 }
 
 void UI::render(HDC hdc) {
@@ -160,11 +166,9 @@ void UI::render(HDC hdc) {
         g.FillRectangle(&bg, 0, 0, W, H);
     }
 
-    // тёмная дымка, чтобы текст читался
     SolidBrush haze(Color(95, 6, 10, 24));
     g.FillRectangle(&haze, 0, 0, W, H);
 
-    // снег
     for (int i = 0; i < 80; i++) {
         sy[i] += sv[i] * 1.4f;
         sx[i] += sinf((float)GetTickCount() / 2000.0f + i) * 0.3f;
@@ -186,7 +190,6 @@ void UI::render(HDC hdc) {
     SolidBrush dimText(Color(190, 205, 225, 245));
     SolidBrush accent(Color(130, 200, 240, 255));
 
-    // заголовок
     SolidBrush titleShadow(Color(140, 0, 0, 0));
     g.DrawString(L"The Wall 2.0", -1, &fTitle, PointF(42.0f, 46.0f), &titleShadow);
     LinearGradientBrush titleBrush(PointF(40.0f, 40.0f), PointF(430.0f, 92.0f),
@@ -267,7 +270,7 @@ void UI::render(HDC hdc) {
         GraphicsPath ip;
         int idd = 24;
         ip.AddArc(ix, iy, idd, 24, 180, 90);
-        ip.AddArc(ix + iw - idd, iy, 24, 24, 270, 90);
+        ip.AddArc(ix + iw - idd, iy, idd, 24, 270, 90);
         ip.AddArc(ix + iw - 24, iy + ih - 24, 24, 24, 0, 90);
         ip.AddArc(ix, iy + ih - 24, 24, 24, 90, 90);
         ip.CloseFigure();
@@ -284,8 +287,15 @@ void UI::render(HDC hdc) {
             -1, &fBtn, PointF(500.0f, 380.0f), &whiteText);
         g.DrawString(g_status.c_str(), -1, &fTiny, PointF(336.0f, 636.0f), &accent);
 
+        // ник
         std::wstring wn = to_ws(g_acc.username);
-        g.DrawString(wn.c_str(), -1, &fSmall, PointF(820.0f, 20.0f), &whiteText);
+        g.DrawString(wn.c_str(), -1, &fSmall, PointF(780.0f, 22.0f), &whiteText);
+
+        // кнопка выхода
+        int lx = 890, ly = 14, lw = 90, lh = 34;
+        rrect(g, Rect(lx, ly, lw, lh), 9, Color(180, 50, 30, 40));
+        rrect_border(g, Rect(lx, ly, lw, lh), 9, Color(180, 230, 120, 130), 1.1f);
+        g.DrawString(L"\u0432\u044b\u0439\u0442\u0438", -1, &fSmall, PointF((float)(lx + 20), (float)(ly + 8)), &whiteText);
     }
 
     Graphics out(hdc);
@@ -318,7 +328,10 @@ void UI::on_click(int x, int y) {
             g_field = 1;
         }
     } else {
-        if (x >= 48 && x <= 272 && y >= 602 && y <= 648) {
+        // выход
+        if (x >= 890 && x <= 980 && y >= 14 && y <= 48) {
+            logout();
+        } else if (x >= 48 && x <= 272 && y >= 602 && y <= 648) {
             if (Injector::is_process_running(L"cs2.exe")) {
                 g_status = Injector::inject(L"C:\\TheWall2\\cheat.dll", L"cs2.exe")
                     ? L"\u0438\u043d\u0436\u0435\u043a\u0442 \u0432\u044b\u043f\u043e\u043b\u043d\u0435\u043d"
@@ -344,6 +357,8 @@ void UI::on_key(wchar_t ch) {
             auto& b = g_field == 0 ? g_user : g_pass;
             if (b.size() < 32) b.push_back((char)ch);
         }
+    } else if (ch == VK_ESCAPE) {
+        logout();
     }
     InvalidateRect(g_hwnd, nullptr, FALSE);
 }
