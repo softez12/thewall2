@@ -44,7 +44,9 @@ static const wchar_t* VK_URL = L"https://vk.com/";
 
 static bool is_audio_ext(const std::wstring& p) {
     if (p.size() < 4) return false;
-    std::wstring e = p.substr(p.find_last_of(L'.') + 1);
+    size_t dot = p.find_last_of(L'.');
+    if (dot == std::wstring::npos) return false;
+    std::wstring e = p.substr(dot + 1);
     for (auto& c : e) c = (wchar_t)towlower(c);
     return e == L"mp3" || e == L"wav" || e == L"ogg" || e == L"m4a" ||
            e == L"wma" || e == L"aac" || e == L"flac";
@@ -58,10 +60,7 @@ static std::wstring find_audio_in_dir(const std::wstring& dir) {
     do {
         if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
         std::wstring name = fd.cFileName;
-        if (is_audio_ext(name)) {
-            best = dir + L"\\" + name;
-            break;
-        }
+        if (is_audio_ext(name)) { best = dir + L"\\" + name; break; }
     } while (FindNextFileW(h, &fd));
     FindClose(h);
     return best;
@@ -73,15 +72,9 @@ static std::wstring find_click_sound() {
     std::wstring exe(p);
     auto pos = exe.find_last_of(L"\\/");
     std::wstring dir = pos == std::wstring::npos ? L"" : exe.substr(0, pos);
-
     std::vector<std::wstring> dirs = {
-        dir + L"\\resources",
-        dir,
-        L"resources",
-        L"..\\resources",
-        L"..\\..\\resources"
+        dir + L"\\resources", dir, L"resources", L"..\\resources", L"..\\..\\resources"
     };
-
     for (auto& d : dirs) {
         std::wstring found = find_audio_in_dir(d);
         if (!found.empty()) return found;
@@ -92,10 +85,8 @@ static std::wstring find_click_sound() {
 static void click() {
     if (g_click_sound.empty()) g_click_sound = find_click_sound();
     if (g_click_sound.empty()) return;
-
     std::wstring ext = g_click_sound.substr(g_click_sound.find_last_of(L'.') + 1);
     for (auto& c : ext) c = (wchar_t)towlower(c);
-
     if (ext == L"wav") {
         PlaySoundW(g_click_sound.c_str(), nullptr, SND_FILENAME | SND_ASYNC | SND_NODEFAULT);
     } else {
@@ -156,7 +147,6 @@ static void soft_shadow(Gdiplus::Graphics& g, Gdiplus::Rect r, int rad, int blur
 static void glass_card(Gdiplus::Graphics& g, Gdiplus::Rect r, int rad, bool hi = false) {
     using namespace Gdiplus;
     soft_shadow(g, r, rad, hi ? 20 : 14, Color(hi ? 100 : 75, 0, 0, 0));
-
     LinearGradientBrush body(
         PointF((float)r.X, (float)r.Y),
         PointF((float)r.X, (float)(r.Y + r.Height)),
@@ -165,7 +155,6 @@ static void glass_card(Gdiplus::Graphics& g, Gdiplus::Rect r, int rad, bool hi =
     GraphicsPath p;
     rrect_path(p, r, rad);
     g.FillPath(&body, &p);
-
     LinearGradientBrush top(
         PointF((float)r.X, (float)r.Y),
         PointF((float)r.X, (float)(r.Y + 60)),
@@ -178,7 +167,6 @@ static void glass_card(Gdiplus::Graphics& g, Gdiplus::Rect r, int rad, bool hi =
     tp.AddLine(r.X + r.Width, r.Y + 44, r.X, r.Y + 44);
     tp.CloseFigure();
     g.FillPath(&top, &tp);
-
     outline(g, r, rad, Color(hi ? 140 : 95, 255, 255, 255), 1.25f);
     outline(g, Rect(r.X + 1, r.Y + 1, r.Width - 2, r.Height - 2), rad,
         Color(45, 255, 255, 255), 1.0f);
@@ -198,13 +186,11 @@ static void glow_button(Gdiplus::Graphics& g, Gdiplus::Rect r, int rad,
         PointF((float)r.X, (float)r.Y),
         PointF((float)(r.X + r.Width), (float)(r.Y + r.Height)), c1, c2);
     g.FillPath(&br, &p);
-
     LinearGradientBrush hl(
         PointF((float)r.X, (float)r.Y),
         PointF((float)r.X, (float)(r.Y + r.Height / 2)),
         Color(75, 255, 255, 255), Color(0, 255, 255, 255));
     g.FillPath(&hl, &p);
-
     Pen pen(Color(hover ? 240 : 210, 255, 255, 255), 1.2f);
     g.DrawPath(&pen, &p);
 }
@@ -264,18 +250,33 @@ void UI::render(HDC hdc) {
         Color(255, 12, 14, 24), Color(255, 24, 14, 26));
     g.FillRectangle(&bg, 0, 0, W, H);
 
-    RadialGradientBrush blueSpot(
-        PointF(140.0f, 120.0f),
-        Color(90, 60, 120, 230), Color(0, 60, 120, 230));
-    blueSpot.SetSigma(160.0f);
-    g.FillRectangle(&blueSpot, 0, 0, 500, 420);
+    // синее пятно слева сверху
+    {
+        GraphicsPath bp;
+        bp.AddEllipse(40, 20, 360, 300);
+        PathGradientBrush pg(&bp);
+        pg.SetCenterPoint(PointF(220.0f, 170.0f));
+        pg.SetCenterColor(Color(120, 60, 120, 230));
+        Color surround[] = { Color(0, 60, 120, 230) };
+        int cnt = 1;
+        pg.SetSurroundColors(surround, &cnt);
+        g.FillPath(&pg, &bp);
+    }
 
-    RadialGradientBrush redSpot(
-        PointF(820.0f, 520.0f),
-        Color(95, 220, 60, 80), Color(0, 220, 60, 80));
-    redSpot.SetSigma(180.0f);
-    g.FillRectangle(&redSpot, 500, 200, 500, 500);
+    // красное пятно справа снизу
+    {
+        GraphicsPath rp;
+        rp.AddEllipse(680, 380, 320, 300);
+        PathGradientBrush pg(&rp);
+        pg.SetCenterPoint(PointF(840.0f, 530.0f));
+        pg.SetCenterColor(Color(120, 220, 60, 80));
+        Color surround[] = { Color(0, 220, 60, 80) };
+        int cnt = 1;
+        pg.SetSurroundColors(surround, &cnt);
+        g.FillPath(&pg, &rp);
+    }
 
+    // снег
     DWORD t = GetTickCount();
     for (int i = 0; i < 80; ++i) {
         g_snowY[i] += g_snowV[i] * 1.2f;
@@ -285,6 +286,7 @@ void UI::render(HDC hdc) {
         g.FillEllipse(&core, g_snowX[i], g_snowY[i], g_snowR[i] * 2, g_snowR[i] * 2);
     }
 
+    // шапка
     SolidBrush header(Color(120, 255, 255, 255));
     g.FillRectangle(&header, 0, 0, W, 58);
     Pen divider(Color(45, 255, 255, 255), 1.0f);
