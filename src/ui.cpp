@@ -76,6 +76,14 @@ static void logout() {
     g_status = L"\u0432\u044b \u0432\u044b\u0448\u043b\u0438 \u0438\u0437 \u0430\u043a\u043a\u0430\u0443\u043d\u0442\u0430";
 }
 
+static bool hit_logout(int x, int y) {
+    return x >= 870 && x <= 946 && y >= 8 && y <= 52;
+}
+
+static bool hit_close(int x, int y) {
+    return x >= 940 && x <= 986 && y >= 8 && y <= 52;
+}
+
 void UI::render(HDC hdc) {
     using namespace Gdiplus;
 
@@ -191,11 +199,11 @@ void UI::render(HDC hdc) {
         }
 
         std::wstring wn = to_ws(g_acc.username);
-        txt(g, wn.c_str(), fSmall, 760.0f, 21.0f, Color(255, 181, 183, 194));
+        txt(g, wn.c_str(), fSmall, 740.0f, 21.0f, Color(255, 181, 183, 194));
 
-        rrect(g, Rect(884, 12, 50, 34), 9, Color(255, 31, 32, 40));
-        outline(g, Rect(884, 12, 50, 34), 9, Color(255, 70, 72, 86));
-        txt(g, L"\u0412\u042b\u0419\u0422\u0418", fLabel, 896.0f, 23.0f, Color(255, 205, 207, 216));
+        rrect(g, Rect(870, 12, 62, 34), 9, Color(255, 44, 26, 30));
+        outline(g, Rect(870, 12, 62, 34), 9, Color(255, 190, 60, 72), 1.2f);
+        txt(g, L"\u0412\u042b\u0419\u0422\u0418", fLabel, 882.0f, 23.0f, Color(255, 238, 165, 170));
     }
 
     Graphics out(hdc);
@@ -203,7 +211,7 @@ void UI::render(HDC hdc) {
 }
 
 void UI::on_click(int x, int y) {
-    if (x >= 940 && x <= 982 && y >= 8 && y <= 50) {
+    if (hit_close(x, y)) {
         click();
         DestroyWindow(g_hwnd);
         return;
@@ -235,7 +243,7 @@ void UI::on_click(int x, int y) {
             g_field = 1;
         }
     } else {
-        if (x >= 884 && x <= 934 && y >= 12 && y <= 46) {
+        if (hit_logout(x, y)) {
             click();
             logout();
         } else if (x >= 50 && x <= 270 && y >= 620 && y <= 666) {
@@ -282,8 +290,11 @@ LRESULT CALLBACK UI::WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) 
     case WM_NCHITTEST: {
         POINT pt{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
         ScreenToClient(hWnd, &pt);
-        if (pt.y >= 0 && pt.y < 58 && pt.x < 936)
+        if (pt.y >= 0 && pt.y < 58) {
+            if (hit_close(pt.x, pt.y) || hit_logout(pt.x, pt.y))
+                return HTCLIENT;
             return HTCAPTION;
+        }
         return HTCLIENT;
     }
     case WM_TIMER:
