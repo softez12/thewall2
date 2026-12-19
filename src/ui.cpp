@@ -92,14 +92,23 @@ static void rrect_border(Gdiplus::Graphics& g, Gdiplus::Rect r, int rad, Gdiplus
     g.DrawPath(&pen, &p);
 }
 
-static void glass_panel(Gdiplus::Graphics& g, Gdiplus::Rect r, int rad) {
+// мягкое белое морозное стекло
+static void frost_glass(Gdiplus::Graphics& g, Gdiplus::Rect r, int rad) {
     using namespace Gdiplus;
-    // мягкая тень
-    SolidBrush shadow(Color(60, 0, 0, 0));
-    rrect(g, Rect(r.X + 8, r.Y + 12, r.Width, r.Height), rad, Color(60, 0, 0, 0));
-    // тело стекла
-    LinearGradientBrush body(PointF((float)r.X, (float)r.Y), PointF((float)r.X, (float)(r.Y + r.Height)),
-        Color(120, 30, 50, 90), Color(95, 10, 20, 50));
+
+    // внешнее белое свечение
+    for (int i = 12; i >= 1; i--) {
+        Gdiplus::Rect o(r.X - i, r.Y - i, r.Width + i * 2, r.Height + i * 2);
+        rrect(g, o, rad + i, Color(4 + i, 255, 255, 255));
+    }
+
+    // тело — почти белое, полупрозрачное
+    LinearGradientBrush body(
+        PointF((float)r.X, (float)r.Y),
+        PointF((float)r.X, (float)(r.Y + r.Height)),
+        Color(190, 255, 255, 255),
+        Color(140, 235, 245, 255));
+
     GraphicsPath p;
     int d = rad * 2;
     p.AddArc(r.X, r.Y, d, d, 180.0f, 90.0f);
@@ -108,17 +117,22 @@ static void glass_panel(Gdiplus::Graphics& g, Gdiplus::Rect r, int rad) {
     p.AddArc(r.X, r.Y + r.Height - d, d, d, 90.0f, 90.0f);
     p.CloseFigure();
     g.FillPath(&body, &p);
-    // верхний блик
-    LinearGradientBrush top(PointF((float)r.X, (float)r.Y), PointF((float)r.X, (float)(r.Y + 60)),
-        Color(90, 255, 255, 255), Color(0, 255, 255, 255));
-    GraphicsPath topPath;
-    topPath.AddArc(r.X, r.Y, d, d, 180.0f, 90.0f);
-    topPath.AddArc(r.X + r.Width - d, r.Y, d, d, 270.0f, 90.0f);
-    topPath.AddLine(r.X + r.Width, r.Y + 40, r.X, r.Y + 40);
-    topPath.CloseFigure();
-    g.FillPath(&top, &topPath);
-    // граница
-    rrect_border(g, r, rad, Color(110, 220, 240, 255), 1.3f);
+
+    // верхний белый блик
+    LinearGradientBrush top(
+        PointF((float)r.X, (float)r.Y),
+        PointF((float)r.X, (float)(r.Y + 70)),
+        Color(140, 255, 255, 255),
+        Color(0, 255, 255, 255));
+    GraphicsPath tp;
+    tp.AddArc(r.X, r.Y, d, d, 180.0f, 90.0f);
+    tp.AddArc(r.X + r.Width - d, r.Y, d, d, 270.0f, 90.0f);
+    tp.AddLine(r.X + r.Width, r.Y + 50, r.X, r.Y + 50);
+    tp.CloseFigure();
+    g.FillPath(&top, &tp);
+
+    // тонкая белая граница
+    rrect_border(g, r, rad, Color(230, 255, 255, 255), 1.6f);
 }
 
 void UI::render(HDC hdc) {
@@ -135,26 +149,27 @@ void UI::render(HDC hdc) {
         if (img.GetLastStatus() == Ok) g.DrawImage(&img, 0, 0, W, H);
         else {
             LinearGradientBrush bg(PointF(0, 0), PointF(0, (float)H),
-                Color(255, 18, 26, 48), Color(255, 40, 60, 110));
+                Color(255, 210, 225, 240), Color(255, 160, 190, 230));
             g.FillRectangle(&bg, 0, 0, W, H);
         }
     } else {
         LinearGradientBrush bg(PointF(0, 0), PointF(0, (float)H),
-            Color(255, 18, 26, 48), Color(255, 40, 60, 110));
+            Color(255, 210, 225, 240), Color(255, 160, 190, 230));
         g.FillRectangle(&bg, 0, 0, W, H);
     }
 
-    SolidBrush dim(Color(80, 8, 14, 30));
-    g.FillRectangle(&dim, 0, 0, W, H);
+    // лёгкая белая дымка
+    SolidBrush haze(Color(35, 255, 255, 255));
+    g.FillRectangle(&haze, 0, 0, W, H);
 
     // снег
     for (int i = 0; i < 80; i++) {
         sy[i] += sv[i] * 1.4f;
         sx[i] += sinf((float)GetTickCount() / 2000.0f + i) * 0.3f;
         if (sy[i] > H) { sy[i] = -5; sx[i] = (float)(rand() % W); }
-        SolidBrush glow(Color(50, 255, 255, 255));
+        SolidBrush glow(Color(70, 255, 255, 255));
         g.FillEllipse(&glow, sx[i] - sr[i], sy[i] - sr[i], sr[i] * 2.6f, sr[i] * 2.6f);
-        SolidBrush core(Color(230, 255, 255, 255));
+        SolidBrush core(Color(240, 255, 255, 255));
         g.FillEllipse(&core, sx[i], sy[i], sr[i], sr[i]);
     }
 
@@ -165,48 +180,49 @@ void UI::render(HDC hdc) {
     Font fSmall(&ff, 14, FontStyleRegular, UnitPixel);
     Font fTiny(&ff, 12, FontStyleRegular, UnitPixel);
 
-    SolidBrush white(Color(245, 245, 248, 255));
-    SolidBrush dimWhite(Color(190, 225, 232, 242));
+    SolidBrush darkText(Color(235, 40, 60, 95));
+    SolidBrush midText(Color(200, 70, 95, 130));
+    SolidBrush whiteText(Color(255, 255, 255, 255));
 
-    SolidBrush titleShadow(Color(110, 0, 0, 0));
-    g.DrawString(L"The Wall 2.0", -1, &fTitle, PointF(42.0f, 46.0f), &titleShadow);
+    // заголовок — тёмный, читается на светлом
+    SolidBrush titleShadow(Color(60, 255, 255, 255));
+    g.DrawString(L"The Wall 2.0", -1, &fTitle, PointF(42.0f, 48.0f), &titleShadow);
     LinearGradientBrush titleBrush(PointF(40.0f, 40.0f), PointF(430.0f, 92.0f),
-        Color(255, 255, 252, 238), Color(255, 170, 215, 255));
+        Color(255, 30, 50, 90), Color(255, 70, 120, 170));
     g.DrawString(L"The Wall 2.0", -1, &fTitle, PointF(40.0f, 44.0f), &titleBrush);
 
     std::wstring sub = L"CS2 \u00b7 \u043d\u043e\u0432\u043e\u0433\u043e\u0434\u043d\u0438\u0439 \u043b\u0430\u0443\u043d\u0447\u0435\u0440 \u00b7 The Wall Team";
-    g.DrawString(sub.c_str(), -1, &fSub, PointF(44.0f, 106.0f), &dimWhite);
+    g.DrawString(sub.c_str(), -1, &fSub, PointF(44.0f, 106.0f), &midText);
 
     if (!g_logged) {
         int cx = 330, cy = 180, cw = 340, ch = 460;
-        glass_panel(g, Rect(cx, cy, cw, ch), 22);
+        frost_glass(g, Rect(cx, cy, cw, ch), 22);
 
         std::wstring title = g_reg
             ? L"\u0440\u0435\u0433\u0438\u0441\u0442\u0440\u0430\u0446\u0438\u044f"
             : L"\u0432\u0445\u043e\u0434";
-        g.DrawString(title.c_str(), -1, &fBtn, PointF((float)(cx + 96), (float)(cy + 28)), &white);
+        g.DrawString(title.c_str(), -1, &fBtn, PointF((float)(cx + 96), (float)(cy + 28)), &darkText);
 
         int fx = cx + 30, fw = cw - 60;
 
         bool f0 = g_field == 0;
         rrect(g, Rect(fx, cy + 90, fw, 48), 12,
-            f0 ? Color(180, 80, 130, 220) : Color(110, 30, 48, 92));
+            f0 ? Color(230, 255, 255, 255) : Color(170, 255, 255, 255));
         rrect_border(g, Rect(fx, cy + 90, fw, 48), 12,
-            f0 ? Color(255, 170, 230, 255) : Color(70, 160, 205, 255), f0 ? 1.8f : 1.0f);
+            f0 ? Color(255, 120, 170, 230) : Color(160, 160, 200, 235), f0 ? 2.0f : 1.0f);
         std::wstring wu = to_ws(g_user);
         g.DrawString(wu.empty() ? L"\u043b\u043e\u0433\u0438\u043d" : wu.c_str(),
-            -1, &fSmall, PointF((float)(fx + 16), (float)(cy + 104)), &white);
+            -1, &fSmall, PointF((float)(fx + 16), (float)(cy + 104)), &midText);
 
         bool f1 = g_field == 1;
         rrect(g, Rect(fx, cy + 152, fw, 48), 12,
-            f1 ? Color(180, 80, 130, 220) : Color(110, 30, 48, 92));
+            f1 ? Color(230, 255, 255, 255) : Color(170, 255, 255, 255));
         rrect_border(g, Rect(fx, cy + 152, fw, 48), 12,
-            f1 ? Color(255, 170, 230, 255) : Color(70, 160, 205, 255), f1 ? 1.8f : 1.0f);
+            f1 ? Color(255, 120, 170, 230) : Color(160, 160, 200, 235), f1 ? 2.0f : 1.0f);
         std::wstring wp(g_pass.size(), L'\u2022');
         g.DrawString(wp.empty() ? L"\u043f\u0430\u0440\u043e\u043b\u044c" : wp.c_str(),
-            -1, &fSmall, PointF((float)(fx + 16), (float)(cy + 166)), &white);
+            -1, &fSmall, PointF((float)(fx + 16), (float)(cy + 166)), &midText);
 
-        // кнопка с градиентом
         int bx = fx, by = cy + 224, bw = fw, bh = 52;
         GraphicsPath bp;
         int bd = 28;
@@ -216,36 +232,35 @@ void UI::render(HDC hdc) {
         bp.AddArc(bx, by + bh - bd, bd, bd, 90, 90);
         bp.CloseFigure();
         LinearGradientBrush bbrush(PointF((float)bx, (float)by), PointF((float)(bx + bw), (float)(by + bh)),
-            Color(255, 100, 190, 255), Color(255, 150, 90, 245));
+            Color(255, 120, 185, 255), Color(255, 150, 130, 245));
         g.FillPath(&bbrush, &bp);
-        Gdiplus::Pen bpen(Color(160, 255, 255, 255), 1.2f);
+        Gdiplus::Pen bpen(Color(220, 255, 255, 255), 1.4f);
         g.DrawPath(&bpen, &bp);
 
         std::wstring btn = g_reg
             ? L"\u0441\u043e\u0437\u0434\u0430\u0442\u044c \u0430\u043a\u043a\u0430\u0443\u043d\u0442"
             : L"\u0432\u043e\u0439\u0442\u0438";
-        g.DrawString(btn.c_str(), -1, &fBtn, PointF((float)(fx + 30), (float)(cy + 238)), &white);
+        g.DrawString(btn.c_str(), -1, &fBtn, PointF((float)(fx + 30), (float)(cy + 238)), &whiteText);
 
         std::wstring sw = g_reg
             ? L"\u0443\u0436\u0435 \u0435\u0441\u0442\u044c \u0430\u043a\u043a\u0430\u0443\u043d\u0442? \u0432\u043e\u0439\u0442\u0438"
             : L"\u043d\u0435\u0442 \u0430\u043a\u043a\u0430\u0443\u043d\u0442\u0430? \u0440\u0435\u0433\u0438\u0441\u0442\u0440\u0430\u0446\u0438\u044f";
-        g.DrawString(sw.c_str(), -1, &fSmall, PointF((float)(fx + 44), (float)(cy + 296)), &dimWhite);
+        g.DrawString(sw.c_str(), -1, &fSmall, PointF((float)(fx + 44), (float)(cy + 296)), &midText);
 
-        g.DrawString(g_status.c_str(), -1, &fTiny, PointF((float)(fx + 16), (float)(cy + 390)), &dimWhite);
+        g.DrawString(g_status.c_str(), -1, &fTiny, PointF((float)(fx + 16), (float)(cy + 390)), &midText);
     } else {
-        glass_panel(g, Rect(30, 160, 260, 500), 18);
+        frost_glass(g, Rect(30, 160, 260, 500), 18);
         g.DrawString(L"\u0431\u0438\u0431\u043b\u0438\u043e\u0442\u0435\u043a\u0430 \u0447\u0438\u0442\u043e\u0432",
-            -1, &fBtn, PointF(50.0f, 180.0f), &white);
+            -1, &fBtn, PointF(50.0f, 180.0f), &darkText);
 
         for (size_t i = 0; i < g_chats.size() && i < 7; i++) {
             int y = 232 + (int)i * 54;
-            rrect(g, Rect(48, y, 224, 46), 10, Color(110, 40, 65, 120));
-            rrect_border(g, Rect(48, y, 224, 46), 10, Color(60, 180, 220, 255), 1.0f);
+            rrect(g, Rect(48, y, 224, 46), 10, Color(210, 255, 255, 255));
+            rrect_border(g, Rect(48, y, 224, 46), 10, Color(170, 180, 210, 245), 1.0f);
             std::wstring n = to_ws(g_chats[i].name);
-            g.DrawString(n.c_str(), -1, &fSmall, PointF(64.0f, (float)(y + 15)), &white);
+            g.DrawString(n.c_str(), -1, &fSmall, PointF(64.0f, (float)(y + 15)), &darkText);
         }
 
-        // кнопка инжекта
         int ix = 48, iy = 602, iw = 224, ih = 46;
         GraphicsPath ip;
         int idd = 24;
@@ -255,20 +270,20 @@ void UI::render(HDC hdc) {
         ip.AddArc(ix, iy + ih - 24, 24, 24, 90, 90);
         ip.CloseFigure();
         LinearGradientBrush ibr(PointF((float)ix, (float)iy), PointF((float)(ix + iw), (float)(iy + ih)),
-            Color(255, 80, 200, 140), Color(255, 40, 150, 100));
+            Color(255, 120, 210, 160), Color(255, 70, 170, 120));
         g.FillPath(&ibr, &ip);
-        Gdiplus::Pen ipen(Color(140, 255, 255, 255), 1.1f);
+        Gdiplus::Pen ipen(Color(220, 255, 255, 255), 1.3f);
         g.DrawPath(&ipen, &ip);
         g.DrawString(L"\u0438\u043d\u0436\u0435\u043a\u0442\u043d\u0443\u0442\u044c \u0432 CS2",
-            -1, &fBtn, PointF(84.0f, 614.0f), &white);
+            -1, &fBtn, PointF(84.0f, 614.0f), &whiteText);
 
-        glass_panel(g, Rect(320, 160, 640, 500), 18);
+        frost_glass(g, Rect(320, 160, 640, 500), 18);
         g.DrawString(L"\u0432\u044b\u0431\u0435\u0440\u0438 \u0447\u0438\u0442 \u0441\u043b\u0435\u0432\u0430 \u2192",
-            -1, &fBtn, PointF(500.0f, 380.0f), &white);
-        g.DrawString(g_status.c_str(), -1, &fTiny, PointF(336.0f, 636.0f), &dimWhite);
+            -1, &fBtn, PointF(500.0f, 380.0f), &darkText);
+        g.DrawString(g_status.c_str(), -1, &fTiny, PointF(336.0f, 636.0f), &midText);
 
         std::wstring wn = to_ws(g_acc.username);
-        g.DrawString(wn.c_str(), -1, &fSmall, PointF(820.0f, 20.0f), &white);
+        g.DrawString(wn.c_str(), -1, &fSmall, PointF(820.0f, 20.0f), &darkText);
     }
 
     Graphics out(hdc);
