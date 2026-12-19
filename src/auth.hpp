@@ -1,29 +1,34 @@
-bool Auth::remove_chat(const std::string& name) {
-    if (name.empty()) return false;
-    std::ifstream in(chats_path());
-    if (!in) return false;
+#pragma once
+#include <string>
+#include <vector>
 
-    std::vector<ChatItem> items;
-    std::string n, p, d, i;
-    while (std::getline(in, n) && std::getline(in, p)) {
-        if (!std::getline(in, d)) d = "";
-        if (!std::getline(in, i)) i = "";
-        if (!n.empty()) items.push_back({ n, p, d, i });
-    }
-    in.close();
+struct Account {
+    std::string username;
+    std::string email;
+    bool is_admin = false;
+    bool valid = false;
+};
 
-    std::vector<ChatItem> kept;
-    bool removed = false;
-    for (auto& it : items) {
-        if (it.name == name) { removed = true; continue; }
-        kept.push_back(it);
-    }
-    if (!removed) return false;
+struct ChatItem {
+    std::string name;
+    std::string filePath;
+    std::string desc;
+    std::string imagePath;
+};
 
-    std::ofstream out(chats_path(), std::ios::trunc);
-    if (!out) return false;
-    for (auto& it : kept) {
-        out << it.name << "\n" << it.filePath << "\n" << it.desc << "\n" << it.imagePath << "\n";
-    }
-    return true;
-}
+class Auth {
+public:
+    static Account register_account(const std::string& user, const std::string& email, const std::string& pass);
+    static Account login(const std::string& user, const std::string& pass);
+    static Account load_session();
+    static bool save_session(const Account& acc);
+    static void clear_session();
+
+    static std::vector<ChatItem> get_chats();
+    static bool add_chat(const std::string& name, const std::string& filePath,
+                         const std::string& desc = "", const std::string& imagePath = "");
+    static bool remove_chat(const std::string& name);
+
+    static bool set_admin_by_email(const Account& actor, const std::string& email, bool admin);
+    static std::vector<std::string> list_users();
+};
