@@ -45,11 +45,9 @@ static float g_snowX[40], g_snowY[40], g_snowV[40], g_snowR[40];
 static std::wstring g_click_sound;
 static std::wstring g_bg_path;
 
-// кэш статичного фона
 static Gdiplus::Bitmap* g_bg_cache = nullptr;
 static int g_bg_cache_w = 0, g_bg_cache_h = 0;
 
-// инжект в потоке
 static std::atomic<bool> g_inject_busy{ false };
 static std::mutex g_status_mutex;
 static std::wstring g_pending_status;
@@ -119,12 +117,14 @@ static std::wstring find_bg() {
 
 static void click() {
     if (g_click_sound.empty()) g_click_sound = find_click_sound();
-    if (g_click_sound.empty()) return;
-    std::wstring ext = g_click_sound.substr(g_click_sound.find_last_of(L'.') + 1);
-    for (auto& c : ext) c = (wchar_t)towlower(c);
-    if (ext == L"wav") {
-        PlaySoundW(g_click_sound.c_str(), nullptr, SND_FILENAME | SND_ASYNC | SND_NODEFAULT);
-    } else {
+
+    if (!g_click_sound.empty()) {
+        std::wstring ext = g_click_sound.substr(g_click_sound.find_last_of(L'.') + 1);
+        for (auto& c : ext) c = (wchar_t)towlower(c);
+        if (ext == L"wav") {
+            PlaySoundW(g_click_sound.c_str(), nullptr, SND_FILENAME | SND_ASYNC | SND_NODEFAULT);
+            return;
+        }
         std::thread([] {
             std::wstring mci = L"open \"" + g_click_sound + L"\" type mpegvideo alias click";
             if (mciSendStringW(mci.c_str(), nullptr, 0, nullptr) == 0) {
@@ -132,7 +132,10 @@ static void click() {
                 mciSendStringW(L"close click", nullptr, 0, nullptr);
             }
         }).detach();
+        return;
     }
+
+    PlaySoundW(L"Windows Ding", nullptr, SND_ALIAS | SND_ASYNC | SND_NODEFAULT);
 }
 
 static std::wstring to_ws(const std::string& s) {
@@ -275,7 +278,6 @@ static void open_url(const wchar_t* url) {
     ShellExecuteW(nullptr, L"open", url, nullptr, nullptr, SW_SHOWNORMAL);
 }
 
-// Инжект в отдельном потоке
 static void inject_async(const std::wstring& dll) {
     if (g_inject_busy.exchange(true)) return;
     std::thread([dll] {
@@ -292,7 +294,6 @@ static void inject_async(const std::wstring& dll) {
     }).detach();
 }
 
-// Кэш статичного фона
 static void build_bg_cache(int W, int H) {
     using namespace Gdiplus;
     if (g_bg_cache && g_bg_cache_w == W && g_bg_cache_h == H) return;
@@ -350,7 +351,6 @@ static void build_bg_cache(int W, int H) {
 void UI::render(HDC hdc) {
     using namespace Gdiplus;
 
-    // забрать статус из потока инжекта
     {
         std::lock_guard<std::mutex> lk(g_status_mutex);
         if (!g_pending_status.empty()) {
@@ -367,10 +367,8 @@ void UI::render(HDC hdc) {
     g.SetSmoothingMode(SmoothingModeAntiAlias);
     g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
 
-    // рисуем кэш фона
     g.DrawImage(g_bg_cache, 0, 0, W, H);
 
-    // снег поверх
     DWORD t = GetTickCount();
     for (int i = 0; i < 40; ++i) {
         g_snowY[i] += g_snowV[i] * 1.2f;
@@ -506,7 +504,8 @@ void UI::render(HDC hdc) {
         int lx = lx0 + 20;
         txt(g, L"EMAIL", fLabel, (float)lx, (float)(topY + 48), Color(255, 185, 190, 208));
         rrect(g, Rect(lx, topY + 64, 280, 38), 9, Color(32, 255, 255, 255));
-        outline(g, Rect(lx, topY + 64, 280, 38), 9, Color(70, 255, 255, 255), 1.1f);
+        outline(g, Rect(lx, topY + 64, 280, 38), 9,
+            g_admin_field == 0 ? Color(220, 240, 90, 100) : Color(70, 255, 255, 255), 1.1f);
         std::wstring we = to_ws(g_admin_email_input);
         txt(g, we.empty() ? L"user@mail.com" : we.c_str(), fSmall, (float)(lx + 14), (float)(topY + 75),
             we.empty() ? Color(255, 170, 175, 195) : Color(255, 248, 249, 253));
@@ -568,8 +567,16 @@ void UI::render(HDC hdc) {
         rrect(g, Rect(rfx, topY + 342, rfw, 1), 1, Color(45, 255, 255, 255));
         txt(g, L"LIBRARY", fLabel, (float)rfx, (float)(topY + 354), Color(255, 185, 190, 208));
         for (size_t i = 0; i < g_chats.size() && i < 4; i++) {
+            int ly = topY + 372 + (int)i * 24;
             std::wstring n = to_ws(g_chats[i].name);
-            txt(g, n.c_str(), fSmall, (float)rfx, (float)(topY + 374 + (int)i * 22), Color(255, 240, 243, 251));
+            txt(g, n.c_str(), fSmall, (float)rfx, (float)ly, Color(255, 240, 243, 251));
+
+            Rect delRect(rfx + rfw - 56, ly - 2, 52, 20);
+            bool hov = hit(g_mx, g_my, delRect);
+            rrect(g, delRect, 6, hov ? Color(200, 200, 60, 75) : Color(90, 140, 45, 55));
+            outline(g, delRect, 6, Color(160, 220, 90, 105), 1.0f);
+            txt_center(g, L"DEL", fLabel, (float)(delRect.X + delRect.Width / 2), (float)(delRect.Y + 5),
+                Color(255, 255, 210, 215));
         }
 
         Rect back(W / 2 - 70, 630, 140, 42);
@@ -733,18 +740,36 @@ void UI::on_click(int x, int y) {
             click();
             g_admin_panel = false;
         }
-        else if (x >= startX + 20 && x <= startX + 300 && y >= topY + 64 && y <= topY + 102) {
-            g_admin_field = 0;
-        }
-        else if (x >= startX + 310 && x <= startX + 410 && y >= topY + 64 && y <= topY + 102) {
-            click();
-            if (Auth::set_admin_by_email(g_acc, g_admin_email_input, true)) g_status = L"\u0430\u0434\u043c\u0438\u043d \u0432\u044b\u0434\u0430\u043d";
-            else g_status = L"\u043f\u043e\u043b\u044c\u0437\u043e\u0432\u0430\u0442\u0435\u043b\u044c \u043d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d";
-        }
         else {
+            // DEL кнопки
             int rfx = startX + leftW + gap + 20;
             int rfw = rightW - 40;
-            if (x >= rfx && x <= rfx + rfw) {
+            for (size_t i = 0; i < g_chats.size() && i < 4; i++) {
+                int ly = topY + 372 + (int)i * 24;
+                if (x >= rfx + rfw - 56 && x <= rfx + rfw - 4 &&
+                    y >= ly - 2 && y <= ly + 18) {
+                    click();
+                    if (Auth::remove_chat(g_chats[i].name)) {
+                        g_chats = Auth::get_chats();
+                        if (g_selected_chat >= (int)g_chats.size()) g_selected_chat = -1;
+                        g_status = L"\u0447\u0438\u0442 \u0443\u0434\u0430\u043b\u0451\u043d";
+                    } else {
+                        g_status = L"\u043d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u0443\u0434\u0430\u043b\u0438\u0442\u044c";
+                    }
+                    InvalidateRect(g_hwnd, nullptr, FALSE);
+                    return;
+                }
+            }
+
+            if (x >= startX + 20 && x <= startX + 300 && y >= topY + 64 && y <= topY + 102) {
+                g_admin_field = 0;
+            }
+            else if (x >= startX + 310 && x <= startX + 410 && y >= topY + 64 && y <= topY + 102) {
+                click();
+                if (Auth::set_admin_by_email(g_acc, g_admin_email_input, true)) g_status = L"\u0430\u0434\u043c\u0438\u043d \u0432\u044b\u0434\u0430\u043d";
+                else g_status = L"\u043f\u043e\u043b\u044c\u0437\u043e\u0432\u0430\u0442\u0435\u043b\u044c \u043d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d";
+            }
+            else if (x >= rfx && x <= rfx + rfw) {
                 if (y >= topY + 60 && y <= topY + 94) g_admin_field = 1;
                 else if (y >= topY + 118 && y <= topY + 152) g_admin_field = 2;
                 else if (y >= topY + 176 && y <= topY + 216) g_admin_field = 3;
