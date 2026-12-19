@@ -19,7 +19,6 @@ target_link_libraries(TheWall2
     winhttp
     gdiplus
     winmm
-    dwmapi
     advapi32
     user32
     gdi32
