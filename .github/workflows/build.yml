@@ -1,0 +1,22 @@
+name: Build The Wall 2.0
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+    - uses: actions/checkout@v4
+    - uses: ilammy/msvc-dev-cmd@v1
+      with:
+        arch: x64
+    - uses: jwlawson/actions-setup-cmake@v2
+      with:
+        cmake-version: '3.28.x'
+    - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+    - run: cmake --build build --config Release
+    - uses: actions/upload-artifact@v4
+      with:
+        name: TheWall2
+        path: build/Release/TheWall2.exe
