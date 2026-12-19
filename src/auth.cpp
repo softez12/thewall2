@@ -25,38 +25,53 @@ static std::string accounts_path() { return wide_to_utf8(appdata_dir() + L"\\acc
 static std::string session_path()  { return wide_to_utf8(appdata_dir() + L"\\session.txt"); }
 static std::string chats_path()    { return wide_to_utf8(appdata_dir() + L"\\chats.txt"); }
 
-Account Auth::register_local(const std::string& u, const std::string& p) {
+// формат строки accounts.txt: username|email|hash|admin
+Account Auth::register_account(const std::string& u, const std::string& email, const std::string& p) {
     Account a;
-    if (u.empty() || p.empty()) return a;
+    if (u.empty() || p.empty() || email.empty()) return a;
     std::string h = sha256(p);
+
+    std::vector<std::string> lines;
     {
         std::ifstream in(accounts_path());
         std::string line;
         while (std::getline(in, line)) {
-            if (line.size() > u.size() + 1 && line.substr(0, u.size()) == u && line[u.size()] == ':')
-                return a;
+            if (line.empty()) continue;
+            auto pos = line.find('|');
+            std::string name = pos == std::string::npos ? line : line.substr(0, pos);
+            if (name == u) return a; // уже есть
+            lines.push_back(line);
         }
     }
+    bool first_user = lines.empty();
     {
         std::ofstream out(accounts_path(), std::ios::app);
-        out << u << ":" << h << "\n";
+        out << u << "|" << email << "|" << h << "|" << (first_user ? "1" : "0") << "\n";
     }
+
     a.username = u;
-    a.token = sha256(u + h);
+    a.email = email;
+    a.is_admin = first_user;
     a.valid = true;
     save_session(a);
     return a;
 }
 
-Account Auth::login_local(const std::string& u, const std::string& p) {
+Account Auth::login(const std::string& u, const std::string& p) {
     Account a;
     std::string h = sha256(p);
     std::ifstream in(accounts_path());
     std::string line;
     while (std::getline(in, line)) {
-        if (line == u + ":" + h) {
-            a.username = u;
-            a.token = sha256(u + h);
+        if (line.empty()) continue;
+        std::vector<std::string> parts;
+        std::stringstream ss(line);
+        std::string part;
+        while (std::getline(ss, part, '|')) parts.push_back(part);
+        if (parts.size() >= 4 && parts[0] == u && parts[2] == h) {
+            a.username = parts[0];
+            a.email = parts[1];
+            a.is_admin = (parts[3] == "1");
             a.valid = true;
             save_session(a);
             return a;
@@ -68,7 +83,7 @@ Account Auth::login_local(const std::string& u, const std::string& p) {
 bool Auth::save_session(const Account& a) {
     std::ofstream f(session_path());
     if (!f) return false;
-    f << a.username << "\n" << a.token << "\n";
+    f << a.username << "\n" << a.email << "\n" << (a.is_admin ? "1" : "0") << "\n";
     return true;
 }
 
@@ -76,10 +91,11 @@ Account Auth::load_session() {
     Account a;
     std::ifstream f(session_path());
     if (!f) return a;
-    std::string u, t;
-    if (!(std::getline(f, u) && std::getline(f, t))) return a;
+    std::string u, e, adm;
+    if (!(std::getline(f, u) && std::getline(f, e) && std::getline(f, adm))) return a;
     a.username = u;
-    a.token = t;
+    a.email = e;
+    a.is_admin = (adm == "1");
     a.valid = !u.empty();
     return a;
 }
@@ -93,18 +109,65 @@ std::vector<ChatItem> Auth::get_chats() {
     std::ifstream f(chats_path());
     std::string name, path;
     while (std::getline(f, name) && std::getline(f, path)) {
-        if (!name.empty()) res.push_back({name, path});
+        if (!name.empty()) res.push_back({ name, path });
     }
     return res;
 }
 
 bool Auth::add_chat(const std::string& name, const std::string& filePath) {
+    if (name.empty() || filePath.empty()) return false;
     std::ofstream f(chats_path(), std::ios::app);
     if (!f) return false;
     f << name << "\n" << filePath << "\n";
     return true;
 }
 
-bool Auth::is_admin(const Account& a) {
-    return a.valid && a.username == "admin";
+bool Auth::set_admin_by_email(const Account& actor, const std::string& email, bool admin) {
+    if (!actor.valid || !actor.is_admin) return false;
+
+    std::vector<std::string> lines;
+    std::ifstream in(accounts_path());
+    std::string line;
+    bool changed = false;
+    while (std::getline(in, line)) {
+        if (line.empty()) continue;
+        std::vector<std::string> parts;
+        std::stringstream ss(line);
+        std::string part;
+        while (std::getline(ss, part, '|')) parts.push_back(part);
+        if (parts.size() >= 4 && parts[1] == email) {
+            parts[3] = admin ? "1" : "0";
+            changed = true;
+        }
+        std::string rebuilt;
+        for (size_t i = 0; i < parts.size(); ++i) {
+            if (i) rebuilt += "|";
+            rebuilt += parts[i];
+        }
+        lines.push_back(rebuilt);
+    }
+    in.close();
+
+    if (!changed) return false;
+
+    std::ofstream out(accounts_path(), std::ios::trunc);
+    for (auto& l : lines) out << l << "\n";
+    return true;
+}
+
+std::vector<std::string> Auth::list_users() {
+    std::vector<std::string> res;
+    std::ifstream in(accounts_path());
+    std::string line;
+    while (std::getline(in, line)) {
+        if (line.empty()) continue;
+        std::vector<std::string> parts;
+        std::stringstream ss(line);
+        std::string part;
+        while (std::getline(ss, part, '|')) parts.push_back(part);
+        if (parts.size() >= 4) {
+            res.push_back(parts[0] + " | " + parts[1] + (parts[3] == "1" ? " [ADMIN]" : ""));
+        }
+    }
+    return res;
 }
