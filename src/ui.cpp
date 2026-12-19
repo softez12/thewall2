@@ -8,7 +8,6 @@
 #include <gdiplus.h>
 #include <mmsystem.h>
 #include <commctrl.h>
-#include <dwmapi.h>
 #include <windowsx.h>
 #include <sstream>
 #include <ctime>
@@ -17,7 +16,6 @@
 
 #pragma comment(lib, "gdiplus.lib")
 #pragma comment(lib, "winmm.lib")
-#pragma comment(lib, "dwmapi.lib")
 
 static HWND g_hwnd = nullptr;
 static Account g_acc;
@@ -81,22 +79,19 @@ static void logout() {
 void UI::render(HDC hdc) {
     using namespace Gdiplus;
 
-    Graphics g(hdc);
+    const int W = 1000, H = 700;
+    Bitmap buffer(W, H, PixelFormat32bppARGB);
+    Graphics g(&buffer);
     g.SetSmoothingMode(SmoothingModeAntiAlias);
     g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
 
-    const int W = 1000, H = 700;
-
-    // фон
     SolidBrush bg(Color(255, 13, 14, 19));
     g.FillRectangle(&bg, 0, 0, W, H);
 
-    // верхнее красное свечение
     LinearGradientBrush glow(PointF(0.0f, 0.0f), PointF(0.0f, 190.0f),
         Color(38, 190, 45, 58), Color(0, 190, 45, 58));
     g.FillRectangle(&glow, 0, 0, W, 190);
 
-    // шапка
     SolidBrush header(Color(255, 17, 18, 24));
     g.FillRectangle(&header, 0, 0, W, 58);
     Pen divider(Color(255, 38, 39, 48), 1.0f);
@@ -112,9 +107,7 @@ void UI::render(HDC hdc) {
 
     txt(g, L"THE WALL", fBrand, 28.0f, 17.0f, Color(255, 238, 239, 244));
     txt(g, L"2.0", fBrand, 126.0f, 17.0f, Color(255, 218, 75, 83));
-    txt(g, L"SECURE CLIENT", fLabel, 180.0f, 21.0f, Color(255, 105, 107, 120));
 
-    // кнопка закрытия
     rrect(g, Rect(944, 12, 34, 34), 10, Color(255, 31, 32, 40));
     Pen closePen(Color(255, 205, 207, 216), 1.8f);
     closePen.SetStartCap(LineCapRound);
@@ -122,7 +115,6 @@ void UI::render(HDC hdc) {
     g.DrawLine(&closePen, 956, 24, 966, 34);
     g.DrawLine(&closePen, 966, 24, 956, 34);
 
-    // индикатор статуса
     rrect(g, Rect(28, 78, 8, 8), 4, Color(255, 215, 72, 82));
     txt(g, L"CLIENT STATUS", fLabel, 44.0f, 75.0f, Color(255, 126, 129, 143));
     txt(g, L"Ready", fSmall, 146.0f, 75.0f, Color(255, 220, 222, 230));
@@ -166,7 +158,6 @@ void UI::render(HDC hdc) {
         txt(g, L"Dashboard", fTitle, 30.0f, 91.0f, Color(255, 241, 242, 247));
         txt(g, L"Your workspace", fSub, 32.0f, 130.0f, Color(255, 132, 135, 149));
 
-        // левая панель
         rrect(g, Rect(30, 160, 260, 500), 16, Color(255, 21, 22, 30));
         outline(g, Rect(30, 160, 260, 500), 16, Color(255, 43, 44, 54));
         txt(g, L"COMMUNITY", fLabel, 50.0f, 181.0f, Color(255, 130, 133, 146));
@@ -185,7 +176,6 @@ void UI::render(HDC hdc) {
         rrect(g, Rect(50, 620, 220, 46), 10, Color(255, 190, 49, 62));
         txt(g, L"LAUNCH FOR CS2", fBtn, 88.0f, 634.0f, Color(255, 255, 255, 255));
 
-        // правая панель
         rrect(g, Rect(320, 160, 640, 500), 16, Color(255, 21, 22, 30));
         outline(g, Rect(320, 160, 640, 500), 16, Color(255, 43, 44, 54));
         txt(g, L"Workspace", fBtn, 350.0f, 190.0f, Color(255, 235, 236, 242));
@@ -200,7 +190,6 @@ void UI::render(HDC hdc) {
             txt(g, L"ADMIN PANEL", fBtn, 805.0f, 634.0f, Color(255, 231, 190, 117));
         }
 
-        // ник + выход
         std::wstring wn = to_ws(g_acc.username);
         txt(g, wn.c_str(), fSmall, 760.0f, 21.0f, Color(255, 181, 183, 194));
 
@@ -208,6 +197,9 @@ void UI::render(HDC hdc) {
         outline(g, Rect(884, 12, 50, 34), 9, Color(255, 70, 72, 86));
         txt(g, L"\u0412\u042b\u0419\u0422\u0418", fLabel, 896.0f, 23.0f, Color(255, 205, 207, 216));
     }
+
+    Graphics out(hdc);
+    out.DrawImage(&buffer, 0, 0);
 }
 
 void UI::on_click(int x, int y) {
@@ -285,7 +277,7 @@ void UI::on_key(wchar_t ch) {
 LRESULT CALLBACK UI::WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     switch (msg) {
     case WM_CREATE:
-        SetTimer(hWnd, 1, 16, nullptr);
+        SetTimer(hWnd, 1, 33, nullptr);
         break;
     case WM_NCHITTEST: {
         POINT pt{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
@@ -297,6 +289,8 @@ LRESULT CALLBACK UI::WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) 
     case WM_TIMER:
         InvalidateRect(hWnd, nullptr, FALSE);
         break;
+    case WM_ERASEBKGND:
+        return 1;
     case WM_PAINT: {
         PAINTSTRUCT ps;
         HDC hdc = BeginPaint(hWnd, &ps);
@@ -339,6 +333,7 @@ int UI::run(HINSTANCE hInst, int nCmdShow) {
     wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
     wc.lpszClassName = L"TheWall2Class";
     wc.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
+    wc.hbrBackground = nullptr;
     RegisterClassW(&wc);
 
     g_hwnd = CreateWindowExW(WS_EX_APPWINDOW, L"TheWall2Class", L"The Wall 2.0",
@@ -347,30 +342,6 @@ int UI::run(HINSTANCE hInst, int nCmdShow) {
         nullptr, nullptr, hInst, nullptr);
 
     if (g_hwnd) {
-        HRGN region = CreateRoundRectRgn(0, 0, 1001, 701, 24, 24);
-        SetWindowRgn(g_hwnd, region, TRUE);
-
-        DWM_BLURBEHIND blur{};
-        blur.dwFlags = DWM_BB_ENABLE;
-        blur.fEnable = TRUE;
-        blur.hRgnBlur = nullptr;
-        DwmEnableBlurBehindWindow(g_hwnd, &blur);
-
-        MARGINS margins{ -1, -1, -1, -1 };
-        DwmExtendFrameIntoClientArea(g_hwnd, &margins);
-
-#ifndef DWMWA_SYSTEMBACKDROP_TYPE
-#define DWMWA_SYSTEMBACKDROP_TYPE 38
-#endif
-        int backdrop = 3;
-        DwmSetWindowAttribute(g_hwnd, (DWORD)DWMWA_SYSTEMBACKDROP_TYPE, &backdrop, sizeof(backdrop));
-
-#ifndef DWMWA_WINDOW_CORNER_PREFERENCE
-#define DWMWA_WINDOW_CORNER_PREFERENCE 33
-#endif
-        int corners = 2;
-        DwmSetWindowAttribute(g_hwnd, (DWORD)DWMWA_WINDOW_CORNER_PREFERENCE, &corners, sizeof(corners));
-
         ShowWindow(g_hwnd, nCmdShow);
         UpdateWindow(g_hwnd);
     }
