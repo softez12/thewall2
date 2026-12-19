@@ -19,6 +19,7 @@ target_link_libraries(TheWall2
     winhttp
     gdiplus
     winmm
+    dwmapi
     advapi32
     user32
     gdi32
@@ -32,20 +33,14 @@ endif()
 
 if(EXISTS "${CMAKE_SOURCE_DIR}/resources/bg.png")
     add_custom_command(TARGET TheWall2 POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E make_directory
-            "$<TARGET_FILE_DIR:TheWall2>/resources"
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "${CMAKE_SOURCE_DIR}/resources/bg.png"
-            "$<TARGET_FILE_DIR:TheWall2>/resources/bg.png"
+        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:TheWall2>/resources"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/resources/bg.png" "$<TARGET_FILE_DIR:TheWall2>/resources/bg.png"
     )
 endif()
 
-if(EXISTS "${CMAKE_SOURCE_DIR}/resources/click.wav")
+if(EXISTS "${CMAKE_SOURCE_DIR}/resources/click.mp3")
     add_custom_command(TARGET TheWall2 POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E make_directory
-            "$<TARGET_FILE_DIR:TheWall2>/resources"
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "${CMAKE_SOURCE_DIR}/resources/click.wav"
-            "$<TARGET_FILE_DIR:TheWall2>/resources/click.wav"
+        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:TheWall2>/resources"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/resources/click.mp3" "$<TARGET_FILE_DIR:TheWall2>/resources/click.mp3"
     )
 endif()
