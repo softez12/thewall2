@@ -56,7 +56,7 @@ void UI::render(HDC hdc) {
 
     int W = 1000, H = 700;
 
-    LinearGradientBrush bg(Point(0, 0), Point(0, H),
+    LinearGradientBrush bg(PointF(0.0f, 0.0f), PointF(0.0f, (float)H),
         Color(255, 8, 14, 30), Color(255, 20, 30, 70));
     g.FillRectangle(&bg, 0, 0, W, H);
 
@@ -84,60 +84,60 @@ void UI::render(HDC hdc) {
     Point star[] = {110,15,115,30,130,30,118,40,123,55,110,45,97,55,102,40,90,30,105,30};
     g.FillPolygon(&gold, star, 10);
 
-    LinearGradientBrush tb(Point(200, 40), Point(900, 100),
+    LinearGradientBrush tb(PointF(200.0f, 40.0f), PointF(900.0f, 100.0f),
         Color(255, 255, 220, 120), Color(255, 255, 160, 60));
-    g.DrawString(L"The Wall 2.0", -1, &fTitle, PointF(200, 40), &tb);
+    g.DrawString(L"The Wall 2.0", -1, &fTitle, PointF(200.0f, 40.0f), &tb);
     g.DrawString(L"новогодний лаунчер · cs2 · внешняя загрузка", -1, &fSub,
-        PointF(205, 100), &white);
+        PointF(205.0f, 100.0f), &white);
 
     if (!g_logged) {
         rrect(g, Rect(340, 200, 320, 420), 18, Color(255, 25, 35, 70));
         rrect(g, Rect(342, 202, 316, 416), 16, Color(255, 15, 22, 48));
-        g.DrawString(g_reg ? L"регистрация" : L"вход", -1, &fBtn, PointF(430, 220), &white);
+        g.DrawString(g_reg ? L"регистрация" : L"вход", -1, &fBtn, PointF(430.0f, 220.0f), &white);
 
         rrect(g, Rect(370, 270, 260, 46), 10,
             g_field == 0 ? Color(255, 60, 80, 140) : Color(255, 30, 40, 80));
         std::wstring wu(g_user.begin(), g_user.end());
-        g.DrawString(wu.empty() ? L"логин" : wu.c_str(), -1, &fSmall, PointF(385, 285), &white);
+        g.DrawString(wu.empty() ? L"логин" : wu.c_str(), -1, &fSmall, PointF(385.0f, 285.0f), &white);
 
         rrect(g, Rect(370, 330, 260, 46), 10,
             g_field == 1 ? Color(255, 60, 80, 140) : Color(255, 30, 40, 80));
         std::wstring wp(g_pass.size(), L'*');
         std::wstring wpw(g_pass.begin(), g_pass.end());
-        g.DrawString(wpw.empty() ? L"пароль" : wp.c_str(), -1, &fSmall, PointF(385, 345), &white);
+        g.DrawString(wpw.empty() ? L"пароль" : wp.c_str(), -1, &fSmall, PointF(385.0f, 345.0f), &white);
 
         rrect(g, Rect(370, 400, 260, 52), 12, Color(255, 200, 60, 60));
-        g.DrawString(g_reg ? L"создать аккаунт" : L"войти", -1, &fBtn, PointF(420, 415), &white);
+        g.DrawString(g_reg ? L"создать аккаунт" : L"войти", -1, &fBtn, PointF(420.0f, 415.0f), &white);
 
         g.DrawString(g_reg ? L"уже есть аккаунт? войти" : L"нет аккаунта? регистрация",
-            -1, &fSmall, PointF(400, 470), &white);
+            -1, &fSmall, PointF(400.0f, 470.0f), &white);
 
         std::wstring ws(g_status.begin(), g_status.end());
-        g.DrawString(ws.c_str(), -1, &fSmall, PointF(370, 540), &white);
+        g.DrawString(ws.c_str(), -1, &fSmall, PointF(370.0f, 540.0f), &white);
     } else {
         rrect(g, Rect(30, 160, 260, 500), 16, Color(255, 22, 30, 60));
-        g.DrawString(L"библиотека читов", -1, &fBtn, PointF(50, 180), &white);
+        g.DrawString(L"библиотека читов", -1, &fBtn, PointF(50.0f, 180.0f), &white);
         for (size_t i = 0; i < g_chats.size() && i < 8; i++) {
             rrect(g, Rect(50, 230 + (int)i * 52, 220, 44), 8, Color(255, 40, 55, 100));
             std::wstring n(g_chats[i].name.begin(), g_chats[i].name.end());
-            g.DrawString(n.c_str(), -1, &fSmall, PointF(65, 245 + (int)i * 52), &white);
+            g.DrawString(n.c_str(), -1, &fSmall, PointF(65.0f, (float)(245 + (int)i * 52)), &white);
         }
         rrect(g, Rect(50, 620, 220, 46), 10, Color(255, 40, 150, 70));
-        g.DrawString(L"инжектнуть в cs2", -1, &fBtn, PointF(85, 632), &white);
+        g.DrawString(L"инжектнуть в cs2", -1, &fBtn, PointF(85.0f, 632.0f), &white);
 
         rrect(g, Rect(320, 160, 640, 500), 16, Color(255, 22, 30, 60));
-        g.DrawString(L"выбери чит слева →", -1, &fBtn, PointF(500, 380), &white);
+        g.DrawString(L"выбери чит слева →", -1, &fBtn, PointF(500.0f, 380.0f), &white);
 
         std::wstring ws(g_status.begin(), g_status.end());
-        g.DrawString(ws.c_str(), -1, &fSmall, PointF(340, 620), &white);
+        g.DrawString(ws.c_str(), -1, &fSmall, PointF(340.0f, 620.0f), &white);
 
         if (Auth::is_admin(g_acc)) {
             rrect(g, Rect(760, 620, 200, 46), 10, Color(255, 200, 160, 60));
-            g.DrawString(L"загрузить чит", -1, &fBtn, PointF(795, 632), &white);
+            g.DrawString(L"загрузить чит", -1, &fBtn, PointF(795.0f, 632.0f), &white);
         }
 
         std::wstring wn(g_acc.username.begin(), g_acc.username.end());
-        g.DrawString(wn.c_str(), -1, &fSmall, PointF(820, 20), &white);
+        g.DrawString(wn.c_str(), -1, &fSmall, PointF(820.0f, 20.0f), &white);
     }
 }
 
