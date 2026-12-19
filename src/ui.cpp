@@ -256,7 +256,7 @@ int UI::run(HINSTANCE hInst, int nCmdShow) {
     wc.hInstance = hInst;
     wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
     wc.lpszClassName = L"TheWall2Class";
-    wc.hIcon = LoadIconW(hInst, MAKEINTRESOURCEW(1));
+    wc.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
     RegisterClassW(&wc);
 
     g_hwnd = CreateWindowExW(0, L"TheWall2Class", L"The Wall 2.0",
