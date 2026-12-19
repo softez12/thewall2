@@ -24,7 +24,7 @@ jobs:
         cmake-version: '3.28.x'
 
     - name: Configure
-      run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      run: cmake -S . -B build
 
     - name: Build
       run: cmake --build build --config Release
@@ -33,5 +33,8 @@ jobs:
       uses: actions/upload-artifact@v4
       with:
         name: TheWall2
-        path: build/Release/TheWall2.exe
+        path: |
+          build/Release/TheWall2.exe
+          build/TheWall2.exe
+          build/**/TheWall2.exe
         if-no-files-found: error
