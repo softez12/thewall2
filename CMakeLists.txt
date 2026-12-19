@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.20)
+project(TheWall2 LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 17)
+add_definitions(-DUNICODE -D_UNICODE -DWIN32_LEAN_AND_MEAN -DNOMINMAX)
+add_executable(TheWall2 WIN32 src/main.cpp src/auth.cpp src/injector.cpp src/ui.cpp src/crypto.cpp resources/app.rc)
+target_link_libraries(TheWall2 winhttp gdiplus winmm advapi32 user32 gdi32 shell32 shlwapi)
+target_compile_options(TheWall2 PRIVATE /O2 /MT)
