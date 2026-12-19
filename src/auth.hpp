@@ -4,7 +4,8 @@
 
 struct Account {
     std::string username;
-    std::string token;
+    std::string email;
+    bool is_admin = false;
     bool valid = false;
 };
 
@@ -15,12 +16,15 @@ struct ChatItem {
 
 class Auth {
 public:
-    static Account register_local(const std::string& user, const std::string& pass);
-    static Account login_local(const std::string& user, const std::string& pass);
+    static Account register_account(const std::string& user, const std::string& email, const std::string& pass);
+    static Account login(const std::string& user, const std::string& pass);
     static Account load_session();
     static bool save_session(const Account& acc);
     static void clear_session();
+
     static std::vector<ChatItem> get_chats();
     static bool add_chat(const std::string& name, const std::string& filePath);
-    static bool is_admin(const Account& acc);
+
+    static bool set_admin_by_email(const Account& actor, const std::string& email, bool admin);
+    static std::vector<std::string> list_users();
 };
