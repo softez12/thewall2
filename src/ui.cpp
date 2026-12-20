@@ -478,7 +478,6 @@ static std::wstring browse_file(const wchar_t* filter, const wchar_t* title) {
     return result;
 }
 
-// скачивание чита в %APPDATA%\TheWall2\cheats\<name>.dll (синхронно, для админки)
 static bool fetch_cheat_now(const std::string& name, const std::string& url, std::wstring& outPath) {
     if (name.empty() || url.empty()) return false;
     std::wstring wn = to_ws(name);
@@ -1016,7 +1015,6 @@ void UI::on_click(int x, int y) {
                     click();
                     std::string savedPath = g_chat_path_input;
 
-                    // если путь пустой, но есть ссылка — сразу качаем в %APPDATA%\TheWall2\cheats
                     if (savedPath.empty() && !g_chat_url_input.empty() && !g_chat_name_input.empty()) {
                         std::wstring outPath;
                         g_status = std::wstring(L"\u0441\u043a\u0430\u0447\u0438\u0432\u0430\u044e \u0447\u0438\u0442...");
@@ -1084,31 +1082,61 @@ void UI::on_click(int x, int y) {
     InvalidateRect(g_hwnd, nullptr, FALSE);
 }
 
-void UI::on_key(wchar_t ch) {
+// ввод с поддержкой вставки и любых символов
+static void append_to_field(std::string& target, const std::wstring& text) {
+    std::string utf8 = ws_to_utf8(text);
+    if (target.size() + utf8.size() > 1000) {
+        size_t room = 1000 > target.size() ? 1000 - target.size() : 0;
+        utf8.resize(room);
+    }
+    target += utf8;
+}
+
+static std::string* current_field() {
     if (!g_logged) {
-        auto append = [&](std::string& b) {
-            if (ch == VK_BACK) { if (!b.empty()) b.pop_back(); }
-            else if (ch >= 32 && ch < 127) { if (b.size() < 64) b.push_back((char)ch); }
-        };
-        if (ch == VK_RETURN) on_click(500, 580);
-        else if (ch == VK_TAB) {
-            if (g_reg) g_field = (g_field + 1) % 3;
-            else g_field = (g_field == 0) ? 2 : 0;
-        } else {
-            if (g_field == 0) append(g_user);
-            else if (g_field == 1 && g_reg) append(g_email);
-            else if (g_field == 2) append(g_pass);
+        if (g_field == 0) return &g_user;
+        if (g_field == 1 && g_reg) return &g_email;
+        if (g_field == 2) return &g_pass;
+        return nullptr;
+    }
+    if (g_admin_panel) {
+        if (g_admin_field == 1) return &g_chat_name_input;
+        if (g_admin_field == 2) return &g_chat_path_input;
+        if (g_admin_field == 3) return &g_chat_desc_input;
+        if (g_admin_field == 4) return &g_chat_img_input;
+        if (g_admin_field == 5) return &g_chat_url_input;
+    }
+    return nullptr;
+}
+
+void UI::on_key(wchar_t ch) {
+    std::string* field = current_field();
+    if (field) {
+        if (ch == VK_BACK) {
+            if (!field->empty()) field->pop_back();
+        } else if (ch == VK_RETURN) {
+            on_click(500, 580);
+        } else if (ch == VK_TAB) {
+            if (!g_logged) {
+                if (g_reg) g_field = (g_field + 1) % 3;
+                else g_field = (g_field == 0) ? 2 : 0;
+            }
+        } else if (ch == 22) { // Ctrl+V
+            if (OpenClipboard(g_hwnd)) {
+                HANDLE hData = GetClipboardData(CF_UNICODETEXT);
+                if (hData) {
+                    wchar_t* text = (wchar_t*)GlobalLock(hData);
+                    if (text) {
+                        append_to_field(*field, text);
+                        GlobalUnlock(hData);
+                    }
+                }
+                CloseClipboard();
+            }
+        } else if (ch >= 32 && ch != 127) {
+            wchar_t buf[2] = { ch, 0 };
+            append_to_field(*field, buf);
         }
-    } else if (g_admin_panel) {
-        auto append = [&](std::string& b) {
-            if (ch == VK_BACK) { if (!b.empty()) b.pop_back(); }
-            else if (ch >= 32 && ch < 127) { if (b.size() < 500) b.push_back((char)ch); }
-        };
-        if (g_admin_field == 1) append(g_chat_name_input);
-        else if (g_admin_field == 2) append(g_chat_path_input);
-        else if (g_admin_field == 3) append(g_chat_desc_input);
-        else if (g_admin_field == 4) append(g_chat_img_input);
-        else if (g_admin_field == 5) append(g_chat_url_input);
     } else if (ch == VK_ESCAPE) {
         if (g_chat_view) g_chat_view = false;
         else logout();
