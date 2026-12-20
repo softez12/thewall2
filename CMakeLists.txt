@@ -33,14 +33,10 @@ endif()
 
 if(EXISTS "${CMAKE_SOURCE_DIR}/resources/bg.png")
     add_custom_command(TARGET TheWall2 POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:TheWall2>/resources"
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/resources/bg.png" "$<TARGET_FILE_DIR:TheWall2>/resources/bg.png"
-    )
-endif()
-
-if(EXISTS "${CMAKE_SOURCE_DIR}/resources/click.mp3")
-    add_custom_command(TARGET TheWall2 POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:TheWall2>/resources"
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/resources/click.mp3" "$<TARGET_FILE_DIR:TheWall2>/resources/click.mp3"
+        COMMAND ${CMAKE_COMMAND} -E make_directory
+            "$<TARGET_FILE_DIR:TheWall2>/resources"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CMAKE_SOURCE_DIR}/resources/bg.png"
+            "$<TARGET_FILE_DIR:TheWall2>/resources/bg.png"
     )
 endif()
