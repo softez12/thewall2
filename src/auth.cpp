@@ -4,7 +4,13 @@
 #include <sstream>
 #include <shlobj.h>
 #include <windows.h>
+#include <winhttp.h>
 #include <vector>
+
+#pragma comment(lib, "winhttp.lib")
+
+// если есть свой сервер — впиши сюда хост без https://
+static const wchar_t* API_HOST = L"api.thewall2.example";
 
 static std::wstring appdata_dir() {
     wchar_t p[MAX_PATH];
@@ -26,6 +32,40 @@ static std::string accounts_path() { return wide_to_utf8(appdata_dir() + L"\\acc
 static std::string session_path()  { return wide_to_utf8(appdata_dir() + L"\\session.txt"); }
 static std::string chats_path()    { return wide_to_utf8(appdata_dir() + L"\\chats.txt"); }
 
+static std::string http_post(const std::wstring& path, const std::string& body) {
+    std::string result;
+    HINTERNET hSession = WinHttpOpen(L"TheWallLoader/2.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+        WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    if (!hSession) return result;
+
+    HINTERNET hConnect = WinHttpConnect(hSession, API_HOST, INTERNET_DEFAULT_HTTPS_PORT, 0);
+    if (!hConnect) { WinHttpCloseHandle(hSession); return result; }
+
+    HINTERNET hRequest = WinHttpOpenRequest(hConnect, L"POST", path.c_str(), nullptr,
+        WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
+    if (!hRequest) { WinHttpCloseHandle(hConnect); WinHttpCloseHandle(hSession); return result; }
+
+    WinHttpAddRequestHeaders(hRequest, L"Content-Type: application/json\r\n", -1L, WINHTTP_ADDREQ_FLAG_ADD);
+    WinHttpSendRequest(hRequest, WINHTTP_NO_ADDITIONAL_HEADERS, 0,
+        (LPVOID)body.data(), (DWORD)body.size(), (DWORD)body.size(), 0);
+    WinHttpReceiveResponse(hRequest, nullptr);
+
+    DWORD sz = 0;
+    do {
+        WinHttpQueryDataAvailable(hRequest, &sz);
+        if (!sz) break;
+        std::vector<char> buf(sz);
+        DWORD rd = 0;
+        WinHttpReadData(hRequest, buf.data(), sz, &rd);
+        result.append(buf.data(), rd);
+    } while (sz > 0);
+
+    WinHttpCloseHandle(hRequest);
+    WinHttpCloseHandle(hConnect);
+    WinHttpCloseHandle(hSession);
+    return result;
+}
+
 Account Auth::register_account(const std::string& u, const std::string& email, const std::string& p) {
     Account a;
     if (u.empty() || p.empty() || email.empty()) return a;
@@ -43,16 +83,21 @@ Account Auth::register_account(const std::string& u, const std::string& email, c
             lines.push_back(line);
         }
     }
+
     bool first_user = lines.empty() || u == "showYT";
     {
         std::ofstream out(accounts_path(), std::ios::app);
         out << u << "|" << email << "|" << h << "|" << (first_user ? "1" : "0") << "\n";
     }
 
+    std::string body = "{\"username\":\"" + u + "\",\"email\":\"" + email + "\",\"hash\":\"" + h + "\"}";
+    http_post(L"/api/register", body);
+
     a.username = u;
     a.email = email;
     a.is_admin = first_user;
     a.valid = true;
+    a.token = sha256(u + h);
     save_session(a);
     return a;
 }
@@ -73,9 +118,21 @@ Account Auth::login(const std::string& u, const std::string& p) {
             a.email = parts[1];
             a.is_admin = (parts[3] == "1") || (parts[0] == "showYT");
             a.valid = true;
+            a.token = sha256(u + h);
             save_session(a);
             return a;
         }
+    }
+
+    std::string body = "{\"username\":\"" + u + "\",\"hash\":\"" + h + "\"}";
+    std::string resp = http_post(L"/api/login", body);
+    if (resp.find("\"ok\":true") != std::string::npos) {
+        a.username = u;
+        a.email = "";
+        a.is_admin = (u == "showYT");
+        a.valid = true;
+        a.token = sha256(u + h);
+        save_session(a);
     }
     return a;
 }
@@ -83,7 +140,7 @@ Account Auth::login(const std::string& u, const std::string& p) {
 bool Auth::save_session(const Account& a) {
     std::ofstream f(session_path());
     if (!f) return false;
-    f << a.username << "\n" << a.email << "\n" << (a.is_admin ? "1" : "0") << "\n";
+    f << a.username << "\n" << a.email << "\n" << (a.is_admin ? "1" : "0") << "\n" << a.token << "\n";
     return true;
 }
 
@@ -91,11 +148,13 @@ Account Auth::load_session() {
     Account a;
     std::ifstream f(session_path());
     if (!f) return a;
-    std::string u, e, adm;
+    std::string u, e, adm, tok;
     if (!(std::getline(f, u) && std::getline(f, e) && std::getline(f, adm))) return a;
+    std::getline(f, tok);
     a.username = u;
     a.email = e;
     a.is_admin = (adm == "1") || (u == "showYT");
+    a.token = tok;
     a.valid = !u.empty();
     return a;
 }
