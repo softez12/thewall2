@@ -31,9 +31,9 @@ public:
                          const std::string& desc = "", const std::string& imagePath = "",
                          const std::string& url = "");
     static bool remove_chat(const std::string& name);
-    static void refresh_chats();
+    static void refresh_chats(bool blocking = false);
 
-    static void refresh_users();
+    static void refresh_users(bool blocking = false);
     static std::vector<std::string> list_users();
 
     static bool set_admin_by_email(const Account& actor, const std::string& email, bool admin);
