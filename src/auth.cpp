@@ -10,7 +10,9 @@
 #pragma comment(lib, "winhttp.lib")
 
 static const wchar_t* API_HOST = L"api.thewall2.example";
-static const char* ADMIN_NAME = "showYT";
+static const char* ADMIN_NAME = "ShowYT";
+
+static std::vector<std::string> g_users_list;
 
 static std::wstring appdata_dir() {
     wchar_t p[MAX_PATH];
@@ -32,7 +34,7 @@ static std::string accounts_path() { return wide_to_utf8(appdata_dir() + L"\\acc
 static std::string session_path()  { return wide_to_utf8(appdata_dir() + L"\\session.txt"); }
 static std::string chats_path()    { return wide_to_utf8(appdata_dir() + L"\\chats.txt"); }
 
-static std::string http_post(const std::wstring& path, const std::string& body) {
+static std::string http_request(const wchar_t* method, const std::wstring& path, const std::string& body) {
     std::string result;
     HINTERNET hSession = WinHttpOpen(L"TheWallLoader/2.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
         WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
@@ -41,7 +43,7 @@ static std::string http_post(const std::wstring& path, const std::string& body) 
     HINTERNET hConnect = WinHttpConnect(hSession, API_HOST, INTERNET_DEFAULT_HTTPS_PORT, 0);
     if (!hConnect) { WinHttpCloseHandle(hSession); return result; }
 
-    HINTERNET hRequest = WinHttpOpenRequest(hConnect, L"POST", path.c_str(), nullptr,
+    HINTERNET hRequest = WinHttpOpenRequest(hConnect, method, path.c_str(), nullptr,
         WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
     if (!hRequest) { WinHttpCloseHandle(hConnect); WinHttpCloseHandle(hSession); return result; }
 
@@ -89,7 +91,7 @@ Account Auth::register_account(const std::string& u, const std::string& email, c
     }
 
     std::string body = "{\"username\":\"" + u + "\",\"email\":\"" + email + "\",\"hash\":\"" + h + "\"}";
-    http_post(L"/api/register", body);
+    http_request(L"POST", L"/api/register", body);
 
     a.username = u;
     a.email = email;
@@ -97,6 +99,7 @@ Account Auth::register_account(const std::string& u, const std::string& email, c
     a.valid = true;
     a.token = sha256(u + h);
     save_session(a);
+    refresh_users();
     return a;
 }
 
@@ -118,12 +121,13 @@ Account Auth::login(const std::string& u, const std::string& p) {
             a.valid = true;
             a.token = sha256(u + h);
             save_session(a);
+            refresh_chats();
             return a;
         }
     }
 
     std::string body = "{\"username\":\"" + u + "\",\"hash\":\"" + h + "\"}";
-    std::string resp = http_post(L"/api/login", body);
+    std::string resp = http_request(L"POST", L"/api/login", body);
     if (resp.find("\"ok\":true") != std::string::npos) {
         a.username = u;
         a.email = "";
@@ -131,6 +135,7 @@ Account Auth::login(const std::string& u, const std::string& p) {
         a.valid = true;
         a.token = sha256(u + h);
         save_session(a);
+        refresh_chats();
     }
     return a;
 }
@@ -179,6 +184,11 @@ bool Auth::add_chat(const std::string& name, const std::string& filePath,
     std::ofstream f(chats_path(), std::ios::app);
     if (!f) return false;
     f << name << "\n" << filePath << "\n" << desc << "\n" << imagePath << "\n" << url << "\n";
+
+    std::string body = "{\"name\":\"" + name + "\",\"file\":\"" + filePath +
+                       "\",\"desc\":\"" + desc + "\",\"img\":\"" + imagePath +
+                       "\",\"url\":\"" + url + "\"}";
+    http_request(L"POST", L"/api/chats/add", body);
     return true;
 }
 
@@ -210,29 +220,88 @@ bool Auth::remove_chat(const std::string& name) {
     for (auto& it : kept) {
         out << it.name << "\n" << it.filePath << "\n" << it.desc << "\n" << it.imagePath << "\n" << it.url << "\n";
     }
+
+    std::string body = "{\"name\":\"" + name + "\"}";
+    http_request(L"POST", L"/api/chats/remove", body);
     return true;
 }
 
-// выдача админа отключена — админ только showYT
-bool Auth::set_admin_by_email(const Account& actor, const std::string& email, bool admin) {
-    (void)actor; (void)email; (void)admin;
-    return false;
+void Auth::refresh_chats() {
+    std::string resp = http_request(L"GET", L"/api/chats", "");
+    if (resp.empty() || resp.find('[') == std::string::npos) return;
+    std::ofstream out(chats_path(), std::ios::trunc);
+    if (!out) return;
+    size_t pos = 0;
+    while (true) {
+        size_t b = resp.find('{', pos);
+        if (b == std::string::npos) break;
+        size_t e = resp.find('}', b);
+        if (e == std::string::npos) break;
+        std::string obj = resp.substr(b + 1, e - b - 1);
+        auto field = [&](const std::string& key) {
+            std::string pat = "\"" + key + "\":\"";
+            size_t f = obj.find(pat);
+            if (f == std::string::npos) return std::string();
+            size_t vs = f + pat.size();
+            size_t ve = obj.find('"', vs);
+            return ve == std::string::npos ? std::string() : obj.substr(vs, ve - vs);
+        };
+        std::string n = field("name"), f = field("file"), d = field("desc"),
+                    i = field("img"), u = field("url");
+        if (!n.empty() && !f.empty()) out << n << "\n" << f << "\n" << d << "\n" << i << "\n" << u << "\n";
+        pos = e + 1;
+    }
+}
+
+void Auth::refresh_users() {
+    g_users_list.clear();
+    std::string resp = http_request(L"GET", L"/api/users", "");
+    if (resp.empty() || resp.find('[') == std::string::npos) {
+        std::ifstream in(accounts_path());
+        std::string line;
+        while (std::getline(in, line)) {
+            if (line.empty()) continue;
+            std::vector<std::string> parts;
+            std::stringstream ss(line);
+            std::string part;
+            while (std::getline(ss, part, '|')) parts.push_back(part);
+            if (parts.size() >= 4) {
+                std::string tag = (parts[0] == ADMIN_NAME) ? " [ADMIN]" : "";
+                g_users_list.push_back(parts[0] + " | " + parts[1] + tag);
+            }
+        }
+        return;
+    }
+    size_t pos = 0;
+    while (true) {
+        size_t b = resp.find('{', pos);
+        if (b == std::string::npos) break;
+        size_t e = resp.find('}', b);
+        if (e == std::string::npos) break;
+        std::string obj = resp.substr(b + 1, e - b - 1);
+        auto field = [&](const std::string& key) {
+            std::string pat = "\"" + key + "\":\"";
+            size_t f = obj.find(pat);
+            if (f == std::string::npos) return std::string();
+            size_t vs = f + pat.size();
+            size_t ve = obj.find('"', vs);
+            return ve == std::string::npos ? std::string() : obj.substr(vs, ve - vs);
+        };
+        std::string u = field("username"), em = field("email");
+        if (!u.empty()) {
+            std::string tag = (u == ADMIN_NAME) ? " [ADMIN]" : "";
+            g_users_list.push_back(u + " | " + em + tag);
+        }
+        pos = e + 1;
+    }
 }
 
 std::vector<std::string> Auth::list_users() {
-    std::vector<std::string> res;
-    std::ifstream in(accounts_path());
-    std::string line;
-    while (std::getline(in, line)) {
-        if (line.empty()) continue;
-        std::vector<std::string> parts;
-        std::stringstream ss(line);
-        std::string part;
-        while (std::getline(ss, part, '|')) parts.push_back(part);
-        if (parts.size() >= 4) {
-            std::string tag = (parts[0] == ADMIN_NAME) ? " [ADMIN]" : "";
-            res.push_back(parts[0] + " | " + parts[1] + tag);
-        }
-    }
-    return res;
+    if (g_users_list.empty()) refresh_users();
+    return g_users_list;
+}
+
+bool Auth::set_admin_by_email(const Account& actor, const std::string& email, bool admin) {
+    (void)actor; (void)email; (void)admin;
+    return false;
 }
