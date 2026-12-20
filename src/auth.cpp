@@ -6,6 +6,9 @@
 #include <windows.h>
 #include <winhttp.h>
 #include <vector>
+#include <thread>
+#include <atomic>
+#include <mutex>
 
 #pragma comment(lib, "winhttp.lib")
 
@@ -13,6 +16,9 @@ static const wchar_t* API_HOST = L"setting-ixib.onrender.com";
 static const char* ADMIN_NAME = "ShowYT";
 
 static std::vector<std::string> g_users_list;
+static std::mutex g_cache_mutex;
+static std::atomic<bool> g_refreshing_chats{ false };
+static std::atomic<bool> g_refreshing_users{ false };
 
 static std::wstring appdata_dir() {
     wchar_t p[MAX_PATH];
@@ -34,11 +40,20 @@ static std::string accounts_path() { return wide_to_utf8(appdata_dir() + L"\\acc
 static std::string session_path()  { return wide_to_utf8(appdata_dir() + L"\\session.txt"); }
 static std::string chats_path()    { return wide_to_utf8(appdata_dir() + L"\\chats.txt"); }
 
+static void set_timeouts(HINTERNET h) {
+    DWORD resolve = 3000, connect = 4000, send = 5000, receive = 8000;
+    WinHttpSetOption(h, WINHTTP_OPTION_RESOLVE_TIMEOUT, &resolve, sizeof(resolve));
+    WinHttpSetOption(h, WINHTTP_OPTION_CONNECT_TIMEOUT, &connect, sizeof(connect));
+    WinHttpSetOption(h, WINHTTP_OPTION_SEND_TIMEOUT, &send, sizeof(send));
+    WinHttpSetOption(h, WINHTTP_OPTION_RECEIVE_TIMEOUT, &receive, sizeof(receive));
+}
+
 static std::string http_request(const wchar_t* method, const std::wstring& path, const std::string& body) {
     std::string result;
     HINTERNET hSession = WinHttpOpen(L"TheWallLoader/2.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
         WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     if (!hSession) return result;
+    set_timeouts(hSession);
 
     HINTERNET hConnect = WinHttpConnect(hSession, API_HOST, INTERNET_DEFAULT_HTTPS_PORT, 0);
     if (!hConnect) { WinHttpCloseHandle(hSession); return result; }
@@ -99,7 +114,7 @@ Account Auth::register_account(const std::string& u, const std::string& email, c
     a.valid = true;
     a.token = sha256(u + h);
     save_session(a);
-    refresh_users();
+    refresh_users(false);
     return a;
 }
 
@@ -121,7 +136,7 @@ Account Auth::login(const std::string& u, const std::string& p) {
             a.valid = true;
             a.token = sha256(u + h);
             save_session(a);
-            refresh_chats();
+            refresh_chats(false);
             return a;
         }
     }
@@ -135,7 +150,7 @@ Account Auth::login(const std::string& u, const std::string& p) {
         a.valid = true;
         a.token = sha256(u + h);
         save_session(a);
-        refresh_chats();
+        refresh_chats(false);
     }
     return a;
 }
@@ -226,11 +241,11 @@ bool Auth::remove_chat(const std::string& name) {
     return true;
 }
 
-void Auth::refresh_chats() {
+static void refresh_chats_impl() {
     std::string resp = http_request(L"GET", L"/api/chats", "");
     if (resp.empty() || resp.find('[') == std::string::npos) return;
-    std::ofstream out(chats_path(), std::ios::trunc);
-    if (!out) return;
+
+    std::vector<ChatItem> items;
     size_t pos = 0;
     while (true) {
         size_t b = resp.find('{', pos);
@@ -246,15 +261,38 @@ void Auth::refresh_chats() {
             size_t ve = obj.find('"', vs);
             return ve == std::string::npos ? std::string() : obj.substr(vs, ve - vs);
         };
-        std::string n = field("name"), f = field("file"), d = field("desc"),
-                    i = field("img"), u = field("url");
-        if (!n.empty() && !f.empty()) out << n << "\n" << f << "\n" << d << "\n" << i << "\n" << u << "\n";
+        ChatItem it;
+        it.name = field("name");
+        it.filePath = field("file");
+        it.desc = field("desc");
+        it.imagePath = field("img");
+        it.url = field("url");
+        if (!it.name.empty() && !it.filePath.empty()) items.push_back(it);
         pos = e + 1;
+    }
+
+    std::ofstream out(chats_path(), std::ios::trunc);
+    if (!out) return;
+    for (auto& it : items) {
+        out << it.name << "\n" << it.filePath << "\n" << it.desc << "\n" << it.imagePath << "\n" << it.url << "\n";
     }
 }
 
-void Auth::refresh_users() {
-    g_users_list.clear();
+void Auth::refresh_chats(bool blocking) {
+    if (g_refreshing_chats.exchange(true)) return;
+    if (blocking) {
+        refresh_chats_impl();
+        g_refreshing_chats.store(false);
+    } else {
+        std::thread([] {
+            refresh_chats_impl();
+            g_refreshing_chats.store(false);
+        }).detach();
+    }
+}
+
+static void refresh_users_impl() {
+    std::vector<std::string> list;
     std::string resp = http_request(L"GET", L"/api/users", "");
     if (resp.empty() || resp.find('[') == std::string::npos) {
         std::ifstream in(accounts_path());
@@ -267,37 +305,52 @@ void Auth::refresh_users() {
             while (std::getline(ss, part, '|')) parts.push_back(part);
             if (parts.size() >= 4) {
                 std::string tag = (parts[0] == ADMIN_NAME) ? " [ADMIN]" : "";
-                g_users_list.push_back(parts[0] + " | " + parts[1] + tag);
+                list.push_back(parts[0] + " | " + parts[1] + tag);
             }
         }
-        return;
-    }
-    size_t pos = 0;
-    while (true) {
-        size_t b = resp.find('{', pos);
-        if (b == std::string::npos) break;
-        size_t e = resp.find('}', b);
-        if (e == std::string::npos) break;
-        std::string obj = resp.substr(b + 1, e - b - 1);
-        auto field = [&](const std::string& key) {
-            std::string pat = "\"" + key + "\":\"";
-            size_t f = obj.find(pat);
-            if (f == std::string::npos) return std::string();
-            size_t vs = f + pat.size();
-            size_t ve = obj.find('"', vs);
-            return ve == std::string::npos ? std::string() : obj.substr(vs, ve - vs);
-        };
-        std::string u = field("username"), em = field("email");
-        if (!u.empty()) {
-            std::string tag = (u == ADMIN_NAME) ? " [ADMIN]" : "";
-            g_users_list.push_back(u + " | " + em + tag);
+    } else {
+        size_t pos = 0;
+        while (true) {
+            size_t b = resp.find('{', pos);
+            if (b == std::string::npos) break;
+            size_t e = resp.find('}', b);
+            if (e == std::string::npos) break;
+            std::string obj = resp.substr(b + 1, e - b - 1);
+            auto field = [&](const std::string& key) {
+                std::string pat = "\"" + key + "\":\"";
+                size_t f = obj.find(pat);
+                if (f == std::string::npos) return std::string();
+                size_t vs = f + pat.size();
+                size_t ve = obj.find('"', vs);
+                return ve == std::string::npos ? std::string() : obj.substr(vs, ve - vs);
+            };
+            std::string u = field("username"), em = field("email");
+            if (!u.empty()) {
+                std::string tag = (u == ADMIN_NAME) ? " [ADMIN]" : "";
+                list.push_back(u + " | " + em + tag);
+            }
+            pos = e + 1;
         }
-        pos = e + 1;
+    }
+    std::lock_guard<std::mutex> lk(g_cache_mutex);
+    g_users_list = list;
+}
+
+void Auth::refresh_users(bool blocking) {
+    if (g_refreshing_users.exchange(true)) return;
+    if (blocking) {
+        refresh_users_impl();
+        g_refreshing_users.store(false);
+    } else {
+        std::thread([] {
+            refresh_users_impl();
+            g_refreshing_users.store(false);
+        }).detach();
     }
 }
 
 std::vector<std::string> Auth::list_users() {
-    if (g_users_list.empty()) refresh_users();
+    std::lock_guard<std::mutex> lk(g_cache_mutex);
     return g_users_list;
 }
 
