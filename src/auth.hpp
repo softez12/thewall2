@@ -7,6 +7,7 @@ struct Account {
     std::string email;
     bool is_admin = false;
     bool valid = false;
+    std::string token;
 };
 
 struct ChatItem {
