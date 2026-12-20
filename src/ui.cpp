@@ -4,6 +4,7 @@
 #include "json.hpp"
 
 #include <windows.h>
+#include <commdlg.h>
 #include <objidl.h>
 #include <gdiplus.h>
 #include <mmsystem.h>
@@ -28,6 +29,7 @@
 #pragma comment(lib, "dwmapi.lib")
 #pragma comment(lib, "shell32.lib")
 #pragma comment(lib, "winhttp.lib")
+#pragma comment(lib, "comdlg32.lib")
 
 static HWND g_hwnd = nullptr;
 static Account g_acc;
