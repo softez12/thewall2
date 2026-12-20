@@ -105,21 +105,23 @@ void Auth::clear_session() { std::remove(session_path().c_str()); }
 std::vector<ChatItem> Auth::get_chats() {
     std::vector<ChatItem> res;
     std::ifstream f(chats_path());
-    std::string name, path, desc, img;
+    std::string name, path, desc, img, url;
     while (std::getline(f, name) && std::getline(f, path)) {
         if (!std::getline(f, desc)) desc = "";
         if (!std::getline(f, img)) img = "";
-        if (!name.empty()) res.push_back({ name, path, desc, img });
+        if (!std::getline(f, url)) url = "";
+        if (!name.empty()) res.push_back({ name, path, desc, img, url });
     }
     return res;
 }
 
 bool Auth::add_chat(const std::string& name, const std::string& filePath,
-                    const std::string& desc, const std::string& imagePath) {
+                    const std::string& desc, const std::string& imagePath,
+                    const std::string& url) {
     if (name.empty() || filePath.empty()) return false;
     std::ofstream f(chats_path(), std::ios::app);
     if (!f) return false;
-    f << name << "\n" << filePath << "\n" << desc << "\n" << imagePath << "\n";
+    f << name << "\n" << filePath << "\n" << desc << "\n" << imagePath << "\n" << url << "\n";
     return true;
 }
 
@@ -129,11 +131,12 @@ bool Auth::remove_chat(const std::string& name) {
     if (!in) return false;
 
     std::vector<ChatItem> items;
-    std::string n, p, d, i;
+    std::string n, p, d, i, u;
     while (std::getline(in, n) && std::getline(in, p)) {
         if (!std::getline(in, d)) d = "";
         if (!std::getline(in, i)) i = "";
-        if (!n.empty()) items.push_back({ n, p, d, i });
+        if (!std::getline(in, u)) u = "";
+        if (!n.empty()) items.push_back({ n, p, d, i, u });
     }
     in.close();
 
@@ -148,7 +151,7 @@ bool Auth::remove_chat(const std::string& name) {
     std::ofstream out(chats_path(), std::ios::trunc);
     if (!out) return false;
     for (auto& it : kept) {
-        out << it.name << "\n" << it.filePath << "\n" << it.desc << "\n" << it.imagePath << "\n";
+        out << it.name << "\n" << it.filePath << "\n" << it.desc << "\n" << it.imagePath << "\n" << it.url << "\n";
     }
     return true;
 }
