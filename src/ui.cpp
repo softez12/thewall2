@@ -672,65 +672,65 @@ void UI::render(HDC hdc) {
     txt(g, L"\u0413\u043e\u0442\u043e\u0432", fSmall, (float)(W / 2 + 34), 73.0f, Color(255, 240, 243, 250));
 
     if (!g_logged) {
-        txt_center(g, L"\u0421 \u0432\u043e\u0437\u0432\u0440\u0430\u0449\u0435\u043d\u0438\u0435\u043c", fTitle, (float)W / 2, 140.0f, Color(255, 250, 250, 255));
+        txt_center(g, L"\u0421 \u0432\u043e\u0437\u0432\u0440\u0430\u0449\u0435\u043d\u0438\u0435\u043c", fTitle, (float)W / 2, 86.0f, Color(255, 250, 250, 255));
         txt_center(g, L"\u0412\u043e\u0439\u0434\u0438\u0442\u0435, \u0447\u0442\u043e\u0431\u044b \u043f\u0440\u043e\u0434\u043e\u043b\u0436\u0438\u0442\u044c \u0440\u0430\u0431\u043e\u0442\u0443",
-            fSub, (float)W / 2, 182.0f, Color(255, 195, 200, 220));
+            fSub, (float)W / 2, 124.0f, Color(255, 195, 200, 220));
 
-        int cw = 320, ch = 330;
-        int cx = W / 2 - cw / 2, cy = 216;
+        int cw = 340, ch = g_reg ? 470 : 370;
+        int cx = W / 2 - cw / 2, cy = g_reg ? 148 : 180;
         glass_card(g, Rect(cx, cy, cw, ch), 16, true);
 
         txt_center(g, g_reg ? L"\u0420\u0435\u0433\u0438\u0441\u0442\u0440\u0430\u0446\u0438\u044f" : L"\u0412\u043e\u0439\u0442\u0438",
-            fBtn, (float)W / 2, cy + 24.0f, Color(255, 248, 249, 253));
+            fBtn, (float)W / 2, cy + 22.0f, Color(255, 248, 249, 253));
 
         int fx = cx + 30, fw = cw - 60;
-        int fy = cy + 68;
+        int fy = cy + 62;
 
         txt(g, L"\u0418\u041c\u042f \u041f\u041e\u041b\u042c\u0417\u041e\u0412\u0410\u0422\u0415\u041b\u042f", fLabel, (float)fx, (float)fy, Color(255, 185, 190, 208));
-        rrect(g, Rect(fx, fy + 18, fw, 44), 12,
+        rrect(g, Rect(fx, fy + 18, fw, 42), 12,
             g_field == 0 ? Color(110, 240, 90, 100) : Color(32, 255, 255, 255));
-        outline(g, Rect(fx, fy + 18, fw, 44), 12,
+        outline(g, Rect(fx, fy + 18, fw, 42), 12,
             g_field == 0 ? Color(220, 240, 90, 100) : Color(70, 255, 255, 255), 1.1f);
         std::wstring wu = to_ws(g_user);
         txt(g, wu.empty() ? L"\u0412\u0432\u0435\u0434\u0438\u0442\u0435 \u0438\u043c\u044f \u043f\u043e\u043b\u044c\u0437\u043e\u0432\u0430\u0442\u0435\u043b\u044f" : wu.c_str(),
-            fSmall, (float)(fx + 14), (float)(fy + 32),
+            fSmall, (float)(fx + 14), (float)(fy + 31),
             wu.empty() ? Color(255, 170, 175, 195) : Color(255, 248, 249, 253));
 
-        fy += 86;
+        fy += 78;
         if (g_reg) {
             txt(g, L"EMAIL", fLabel, (float)fx, (float)fy, Color(255, 185, 190, 208));
-            rrect(g, Rect(fx, fy + 18, fw, 44), 12,
+            rrect(g, Rect(fx, fy + 18, fw, 42), 12,
                 g_field == 1 ? Color(110, 240, 90, 100) : Color(32, 255, 255, 255));
-            outline(g, Rect(fx, fy + 18, fw, 44), 12,
+            outline(g, Rect(fx, fy + 18, fw, 42), 12,
                 g_field == 1 ? Color(220, 240, 90, 100) : Color(70, 255, 255, 255), 1.1f);
             std::wstring we = to_ws(g_email);
             txt(g, we.empty() ? L"\u0412\u0432\u0435\u0434\u0438\u0442\u0435 email" : we.c_str(),
-                fSmall, (float)(fx + 14), (float)(fy + 32),
+                fSmall, (float)(fx + 14), (float)(fy + 31),
                 we.empty() ? Color(255, 170, 175, 195) : Color(255, 248, 249, 253));
-            fy += 86;
+            fy += 78;
         }
 
         txt(g, L"\u041f\u0410\u0420\u041e\u041b\u042c", fLabel, (float)fx, (float)fy, Color(255, 185, 190, 208));
-        rrect(g, Rect(fx, fy + 18, fw, 44), 12,
+        rrect(g, Rect(fx, fy + 18, fw, 42), 12,
             g_field == 2 ? Color(110, 240, 90, 100) : Color(32, 255, 255, 255));
-        outline(g, Rect(fx, fy + 18, fw, 44), 12,
+        outline(g, Rect(fx, fy + 18, fw, 42), 12,
             g_field == 2 ? Color(220, 240, 90, 100) : Color(70, 255, 255, 255), 1.1f);
         std::wstring wp(g_pass.size(), L'*');
         txt(g, g_pass.empty() ? L"\u0412\u0432\u0435\u0434\u0438\u0442\u0435 \u043f\u0430\u0440\u043e\u043b\u044c" : wp.c_str(),
-            fSmall, (float)(fx + 14), (float)(fy + 32),
+            fSmall, (float)(fx + 14), (float)(fy + 31),
             g_pass.empty() ? Color(255, 170, 175, 195) : Color(255, 248, 249, 253));
 
-        Rect btn(fx, fy + 78, fw, 46);
+        Rect btn(fx, cy + ch - 104, fw, 42);
         glow_button(g, btn, 11, Color(255, 235, 75, 88), Color(255, 165, 40, 55), hit(g_mx, g_my, btn) ? 1.0f : 0.0f);
         txt_center(g, g_reg ? L"\u0421\u041e\u0417\u0414\u0410\u0422\u042c \u0410\u041a\u041a\u0410\u0423\u041d\u0422" : L"\u0412\u041e\u0419\u0422\u0418",
-            fBtn, (float)W / 2, (float)(btn.Y + 13), Color(255, 255, 255, 255));
+            fBtn, (float)W / 2, (float)(btn.Y + 12), Color(255, 255, 255, 255));
 
         txt_center(g,
             g_reg ? L"\u0423\u0436\u0435 \u0435\u0441\u0442\u044c \u0443\u0447\u0435\u0442\u043d\u0430\u044f \u0437\u0430\u043f\u0438\u0441\u044c? \u0412\u043e\u0439\u0442\u0438"
                   : L"\u0423 \u0432\u0430\u0441 \u043d\u0435\u0442 \u0443\u0447\u0435\u0442\u043d\u043e\u0439 \u0437\u0430\u043f\u0438\u0441\u0438? \u0417\u0430\u0440\u0435\u0433\u0438\u0441\u0442\u0440\u0438\u0440\u043e\u0432\u0430\u0442\u044c",
             fSmall, (float)W / 2, (float)(cy + ch - 44), Color(255, 215, 220, 236));
 
-        txt_center(g, g_status.c_str(), fSmall, (float)W / 2, (float)(cy + ch + 20), Color(255, 240, 140, 146));
+        txt_center(g, g_status.c_str(), fSmall, (float)W / 2, (float)(cy + ch + 18), Color(255, 240, 140, 146));
     } else if (g_admin_panel) {
         txt_center(g, L"Admin Panel", fTitle, (float)W / 2, 82.0f, Color(255, 248, 249, 253));
         txt_center(g, L"\u0423\u043f\u0440\u0430\u0432\u043b\u0435\u043d\u0438\u0435 \u0430\u0434\u043c\u0438\u043d\u0430\u043c\u0438 \u0438 \u0431\u0438\u0431\u043b\u0438\u043e\u0442\u0435\u043a\u043e\u0439",
@@ -959,17 +959,17 @@ void UI::on_click(int x, int y) {
     if (hit_close(x, y)) { click(); DestroyWindow(g_hwnd); return; }
 
     if (!g_logged) {
-        int cw = 320, ch = 330;
-        int cx = 1000 / 2 - cw / 2, cy = 216;
+        int cw = 340, ch = g_reg ? 470 : 370;
+        int cx = 1000 / 2 - cw / 2, cy = g_reg ? 148 : 180;
         int fx = cx + 30, fw = cw - 60;
 
-        if (x >= fx && x <= fx + fw && y >= cy + 86 && y <= cy + 130) g_field = 0;
-        else if (g_reg && x >= fx && x <= fx + fw && y >= cy + 172 && y <= cy + 216) g_field = 1;
-        else if ((g_reg && x >= fx && x <= fx + fw && y >= cy + 258 && y <= cy + 302) ||
-                 (!g_reg && x >= fx && x <= fx + fw && y >= cy + 172 && y <= cy + 216)) g_field = 2;
+        if (x >= fx && x <= fx + fw && y >= cy + 80 && y <= cy + 122) g_field = 0;
+        else if (g_reg && x >= fx && x <= fx + fw && y >= cy + 158 && y <= cy + 200) g_field = 1;
+        else if ((g_reg && x >= fx && x <= fx + fw && y >= cy + 236 && y <= cy + 278) ||
+                 (!g_reg && x >= fx && x <= fx + fw && y >= cy + 158 && y <= cy + 200)) g_field = 2;
 
-        int btnY = g_reg ? cy + 258 + 78 : cy + 172 + 78;
-        if (x >= fx && x <= fx + fw && y >= btnY && y <= btnY + 46) {
+        int btnY = cy + ch - 104;
+        if (x >= fx && x <= fx + fw && y >= btnY && y <= btnY + 42) {
             click();
             g_acc = g_reg ? Auth::register_account(g_user, g_email, g_pass)
                           : Auth::login(g_user, g_pass);
