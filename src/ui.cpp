@@ -58,10 +58,14 @@ static int g_last_screen = -1;
 
 static Gdiplus::Bitmap* g_bg_cache = nullptr;
 static int g_bg_cache_w = 0, g_bg_cache_h = 0;
+static Gdiplus::Bitmap* g_frame_buffer = nullptr; // переиспользуемый буфер кадра
 
 static std::atomic<bool> g_inject_busy{ false };
 static std::mutex g_status_mutex;
 static std::wstring g_pending_status;
+
+// dirty-флаг: перерисовывать только когда есть изменения
+static std::atomic<bool> g_need_redraw{ true };
 
 static const wchar_t* YT_URL = L"https://youtube.com/";
 static const wchar_t* VK_URL = L"https://vk.com/";
@@ -446,6 +450,7 @@ static void logout() {
     g_selected_chat = -1;
     g_field = 0;
     g_status = L"\u0432\u044b \u0432\u044b\u0448\u043b\u0438 \u0438\u0437 \u0430\u043a\u043a\u0430\u0443\u043d\u0442\u0430";
+    g_need_redraw.store(true);
 }
 
 static bool hit_yt(int x, int y)     { return x >= 760 && x <= 800 && y >= 12 && y <= 46; }
@@ -585,15 +590,15 @@ static void update_animations() {
         if (v < target) v = (v + step > target) ? target : v + step;
         else if (v > target) v = (v - step < target) ? target : v - step;
     };
-    approach(g_anim_alpha, 1.0f, 0.06f);
-    approach(g_hover_yt,     hit_yt(g_mx, g_my) ? 1.0f : 0.0f, 0.12f);
-    approach(g_hover_vk,     hit_vk(g_mx, g_my) ? 1.0f : 0.0f, 0.12f);
-    approach(g_hover_logout, (g_logged && hit_logout(g_mx, g_my)) ? 1.0f : 0.0f, 0.12f);
-    approach(g_hover_close,  hit_close(g_mx, g_my) ? 1.0f : 0.0f, 0.12f);
+    approach(g_anim_alpha, 1.0f, 0.07f);
+    approach(g_hover_yt,     hit_yt(g_mx, g_my) ? 1.0f : 0.0f, 0.14f);
+    approach(g_hover_vk,     hit_vk(g_mx, g_my) ? 1.0f : 0.0f, 0.14f);
+    approach(g_hover_logout, (g_logged && hit_logout(g_mx, g_my)) ? 1.0f : 0.0f, 0.14f);
+    approach(g_hover_close,  hit_close(g_mx, g_my) ? 1.0f : 0.0f, 0.14f);
 
     int screen = !g_logged ? 0 : (g_admin_panel ? 1 : (g_chat_view ? 2 : 3));
     if (screen != g_last_screen) { g_panel_anim = 0.0f; g_last_screen = screen; }
-    approach(g_panel_anim, 1.0f, 0.10f);
+    approach(g_panel_anim, 1.0f, 0.12f);
 }
 
 void UI::render(HDC hdc) {
@@ -612,8 +617,13 @@ void UI::render(HDC hdc) {
     const int W = 1000, H = 700;
     build_bg_cache(W, H);
 
-    Bitmap buffer(W, H, PixelFormat32bppPARGB);
-    Graphics g(&buffer);
+    // переиспользуемый буфер кадра, чтобы не выделять Bitmap каждый кадр
+    if (!g_frame_buffer || g_frame_buffer->GetWidth() != (UINT)W || g_frame_buffer->GetHeight() != (UINT)H) {
+        if (g_frame_buffer) { delete g_frame_buffer; g_frame_buffer = nullptr; }
+        g_frame_buffer = new Bitmap(W, H, PixelFormat32bppPARGB);
+    }
+
+    Graphics g(g_frame_buffer);
     g.SetSmoothingMode(SmoothingModeAntiAlias);
     g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
 
@@ -952,7 +962,7 @@ void UI::render(HDC hdc) {
     }
 
     Graphics out(hdc);
-    out.DrawImage(&buffer, 0, 0);
+    out.DrawImage(g_frame_buffer, 0, 0);
 }
 
 void UI::on_click(int x, int y) {
@@ -1190,7 +1200,8 @@ void UI::on_key(wchar_t ch) {
 LRESULT CALLBACK UI::WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     switch (msg) {
     case WM_CREATE:
-        SetTimer(hWnd, 1, 16, nullptr);
+        // ~90 FPS
+        SetTimer(hWnd, 1, 11, nullptr);
         break;
     case WM_NCHITTEST: {
         POINT pt{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
@@ -1203,11 +1214,13 @@ LRESULT CALLBACK UI::WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) 
         }
         return HTCLIENT;
     }
-    case WM_MOUSEMOVE:
-        g_mx = LOWORD(lParam);
-        g_my = HIWORD(lParam);
+    case WM_MOUSEMOVE: {
+        int nx = LOWORD(lParam), ny = HIWORD(lParam);
+        g_mx = nx; g_my = ny;
         break;
+    }
     case WM_TIMER:
+        // всегда перерисовываем (снег и анимации), буфер переиспользуется
         InvalidateRect(hWnd, nullptr, FALSE);
         break;
     case WM_APP + 1:
@@ -1297,6 +1310,7 @@ int UI::run(HINSTANCE hInst, int nCmdShow) {
     }
 
     if (g_bg_cache) { delete g_bg_cache; g_bg_cache = nullptr; }
+    if (g_frame_buffer) { delete g_frame_buffer; g_frame_buffer = nullptr; }
 
     GdiplusShutdown(g_token);
     return (int)msg.wParam;
