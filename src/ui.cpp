@@ -458,17 +458,17 @@ static void open_url(const wchar_t* url) {
     ShellExecuteW(nullptr, L"open", url, nullptr, nullptr, SW_SHOWNORMAL);
 }
 
-static std::wstring browse_dll() {
+static std::wstring browse_file(const wchar_t* filter, const wchar_t* title) {
     std::wstring result;
     OPENFILENAMEW ofn{};
     wchar_t file[MAX_PATH] = L"";
     ofn.lStructSize = sizeof(ofn);
     ofn.hwndOwner = g_hwnd;
-    ofn.lpstrFilter = L"DLL Files (*.dll)\0*.dll\0All Files (*.*)\0*.*\0";
+    ofn.lpstrFilter = filter;
     ofn.lpstrFile = file;
     ofn.nMaxFile = MAX_PATH;
     ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
-    ofn.lpstrTitle = L"\u0412\u044b\u0431\u0435\u0440\u0438 DLL";
+    ofn.lpstrTitle = title;
     if (GetOpenFileNameW(&ofn)) result = file;
     return result;
 }
@@ -652,13 +652,14 @@ void UI::render(HDC hdc) {
 
     if (g_logged) {
         Rect lo(852, 12, 78, 34);
-        rrect(g, lo, 9, Color((BYTE)(90 + 110 * g_hover_logout), 150, 50, 60));
-        outline(g, lo, 9, Color((BYTE)(160 + 60 * g_hover_logout), 230, 90, 105), 1.1f);
+        // тёмная кнопка, hover немного теплее, но не белая
+        rrect(g, lo, 9, Color((BYTE)(110 + 40 * g_hover_logout), 120, 35, 45));
+        outline(g, lo, 9, Color((BYTE)(170 + 50 * g_hover_logout), 230, 90, 105), 1.1f);
         txt_center(g, L"\u0412\u042b\u0419\u0422\u0418", fLabel, 891.0f, 23.0f, Color(255, 255, 210, 215));
     }
 
     Rect closeRect(944, 12, 34, 34);
-    rrect(g, closeRect, 10, Color((BYTE)(35 + 185 * g_hover_close), 220, 70, 85));
+    rrect(g, closeRect, 10, Color((BYTE)(35 + 140 * g_hover_close), 220, 70, 85));
     outline(g, closeRect, 10, Color((BYTE)(70 + 90 * g_hover_close), 255, 255, 255), 1.1f);
     Pen closePen(Color(255, 245, 246, 252), 2.0f);
     closePen.SetStartCap(LineCapRound);
@@ -807,13 +808,18 @@ void UI::render(HDC hdc) {
         txt(g, cd.empty() ? L"Cheat description" : cd.c_str(), fSmall, (float)(rfx + 14), (float)(topY + 234),
             cd.empty() ? Color(255, 170, 175, 195) : Color(255, 248, 249, 253));
 
+        // скриншот: поле + кнопка BROWSE
         txt(g, L"SCREENSHOT PATH", fLabel, (float)rfx, (float)(topY + 270), Color(255, 185, 190, 208));
-        rrect(g, Rect(rfx, topY + 286, rfw, 32), 9, Color(32, 255, 255, 255));
-        outline(g, Rect(rfx, topY + 286, rfw, 32), 9,
+        rrect(g, Rect(rfx, topY + 286, rfw - 110, 32), 9, Color(32, 255, 255, 255));
+        outline(g, Rect(rfx, topY + 286, rfw - 110, 32), 9,
             g_admin_field == 4 ? Color(220, 240, 90, 100) : Color(70, 255, 255, 255), 1.1f);
         std::wstring ci = to_ws(g_chat_img_input);
         txt(g, ci.empty() ? L"C:\\TheWall2\\screen.png" : ci.c_str(), fSmall, (float)(rfx + 14), (float)(topY + 294),
             ci.empty() ? Color(255, 170, 175, 195) : Color(255, 248, 249, 253));
+
+        Rect brImg(rfx + rfw - 100, topY + 286, 100, 32);
+        glow_button(g, brImg, 9, Color(255, 110, 190, 255), Color(255, 70, 130, 200), hit(g_mx, g_my, brImg) ? 1.0f : 0.0f);
+        txt_center(g, L"BROWSE", fLabel, (float)(brImg.X + 50), (float)(brImg.Y + 10), Color(255, 255, 255, 255));
 
         Rect ab(rfx, topY + 326, rfw, 36);
         glow_button(g, ab, 10, Color(255, 235, 75, 88), Color(255, 165, 40, 55), hit(g_mx, g_my, ab) ? 1.0f : 0.0f);
@@ -1021,11 +1027,26 @@ void UI::on_click(int x, int y) {
                 }
             }
 
+            // BROWSE у DLL
             if (x >= rfx + rfw - 100 && x <= rfx + rfw &&
                 y >= topY + 114 && y <= topY + 146) {
                 click();
-                std::wstring picked = browse_dll();
+                std::wstring picked = browse_file(
+                    L"DLL Files (*.dll)\0*.dll\0All Files (*.*)\0*.*\0",
+                    L"\u0412\u044b\u0431\u0435\u0440\u0438 DLL");
                 if (!picked.empty()) g_chat_path_input = ws_to_utf8(picked);
+                InvalidateRect(g_hwnd, nullptr, FALSE);
+                return;
+            }
+
+            // BROWSE у скриншота
+            if (x >= rfx + rfw - 100 && x <= rfx + rfw &&
+                y >= topY + 286 && y <= topY + 318) {
+                click();
+                std::wstring picked = browse_file(
+                    L"Images (*.png;*.jpg;*.jpeg;*.bmp)\0*.png;*.jpg;*.jpeg;*.bmp\0All Files (*.*)\0*.*\0",
+                    L"\u0412\u044b\u0431\u0435\u0440\u0438 \u0441\u043a\u0440\u0438\u043d\u0448\u043e\u0442");
+                if (!picked.empty()) g_chat_img_input = ws_to_utf8(picked);
                 InvalidateRect(g_hwnd, nullptr, FALSE);
                 return;
             }
