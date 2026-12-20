@@ -14,6 +14,7 @@ struct ChatItem {
     std::string filePath;
     std::string desc;
     std::string imagePath;
+    std::string url;
 };
 
 class Auth {
@@ -26,7 +27,8 @@ public:
 
     static std::vector<ChatItem> get_chats();
     static bool add_chat(const std::string& name, const std::string& filePath,
-                         const std::string& desc = "", const std::string& imagePath = "");
+                         const std::string& desc = "", const std::string& imagePath = "",
+                         const std::string& url = "");
     static bool remove_chat(const std::string& name);
 
     static bool set_admin_by_email(const Account& actor, const std::string& email, bool admin);
