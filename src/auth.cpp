@@ -197,7 +197,6 @@ bool Auth::add_chat(const std::string& name, const std::string& filePath,
                     const std::string& url) {
     if (name.empty() || filePath.empty()) return false;
 
-    // сначала локально — чтобы чит точно не потерялся
     {
         std::ofstream f(chats_path(), std::ios::app);
         if (!f) return false;
@@ -207,7 +206,13 @@ bool Auth::add_chat(const std::string& name, const std::string& filePath,
     std::string body = "{\"name\":\"" + name + "\",\"file\":\"" + filePath +
                        "\",\"desc\":\"" + desc + "\",\"img\":\"" + imagePath +
                        "\",\"url\":\"" + url + "\"}";
-    http_request(L"POST", L"/api/chats/add", body);
+
+    // отправляем на сервер до 3 раз, пока не ответит ok
+    for (int i = 0; i < 3; i++) {
+        std::string resp = http_request(L"POST", L"/api/chats/add", body);
+        if (resp.find("\"ok\":true") != std::string::npos) break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+    }
     return true;
 }
 
@@ -245,7 +250,6 @@ bool Auth::remove_chat(const std::string& name) {
     return true;
 }
 
-// мерж: серверный список + локальные читы, которые ещё не успели дойти
 static void refresh_chats_impl() {
     std::string resp = http_request(L"GET", L"/api/chats", "");
     if (resp.empty() || resp.find('[') == std::string::npos) return;
@@ -278,10 +282,8 @@ static void refresh_chats_impl() {
 
     if (remote.empty()) return;
 
-    // читаем локальные
+    // добавляем локальные читы, которых нет в remote
     std::vector<ChatItem> local = Auth::get_chats();
-
-    // добавляем локальные, которых нет в remote
     for (auto& l : local) {
         bool exists = false;
         for (auto& r : remote) {
