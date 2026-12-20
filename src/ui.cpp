@@ -85,7 +85,6 @@ struct Theme {
     bool light;
     Gdiplus::Color textMain;
     Gdiplus::Color textDim;
-    Gdiplus::Color panelTint;
 };
 
 static const Theme THEMES[4] = {
@@ -100,8 +99,7 @@ static const Theme THEMES[4] = {
         Gdiplus::Color(95, 230, 60, 85),
         false,
         Gdiplus::Color(255, 245, 246, 252),
-        Gdiplus::Color(255, 185, 190, 208),
-        Gdiplus::Color(0, 0, 0, 0)
+        Gdiplus::Color(255, 185, 190, 208)
     },
     {
         L"\u0441\u0438\u043d\u044f\u044f \u0442\u0435\u043c\u0430",
@@ -114,8 +112,7 @@ static const Theme THEMES[4] = {
         Gdiplus::Color(95, 30, 110, 200),
         false,
         Gdiplus::Color(255, 245, 248, 255),
-        Gdiplus::Color(255, 185, 195, 215),
-        Gdiplus::Color(0, 0, 0, 0)
+        Gdiplus::Color(255, 185, 195, 215)
     },
     {
         L"\u0437\u0438\u043c\u043d\u044f\u044f \u0442\u0435\u043c\u0430",
@@ -128,8 +125,7 @@ static const Theme THEMES[4] = {
         Gdiplus::Color(90, 150, 140, 220),
         true,
         Gdiplus::Color(255, 250, 250, 255),
-        Gdiplus::Color(255, 220, 225, 240),
-        Gdiplus::Color(60, 120, 140, 200)
+        Gdiplus::Color(255, 220, 225, 240)
     },
     {
         L"\u0444\u0438\u043e\u043b\u0435\u0442\u043e\u0432\u0430\u044f \u0442\u0435\u043c\u0430",
@@ -142,8 +138,7 @@ static const Theme THEMES[4] = {
         Gdiplus::Color(95, 80, 30, 160),
         false,
         Gdiplus::Color(255, 245, 240, 255),
-        Gdiplus::Color(255, 190, 175, 220),
-        Gdiplus::Color(0, 0, 0, 0)
+        Gdiplus::Color(255, 190, 175, 220)
     }
 };
 
@@ -657,7 +652,6 @@ static void build_bg_cache(int W, int H) {
             T().bgTop, T().bgBottom);
         g.FillRectangle(&bg, 0, 0, W, H);
 
-        // горы как на зимней теме
         SolidBrush mountain(Color(140, 200, 205, 235));
         PointF m1[] = { PointF(0, 700), PointF(0, 560), PointF(120, 380), PointF(240, 560), PointF(320, 700) };
         g.FillPolygon(&mountain, m1, 5);
@@ -779,8 +773,8 @@ void UI::render(HDC hdc) {
     Font fSmall(&ff, 12, FontStyleRegular, UnitPixel);
     Font fLabel(&ff, 10, FontStyleBold, UnitPixel);
 
-    Gdiplus::Color textMain = T().textMain;
-    Gdiplus::Color textDim = T().textDim;
+    Color textMain = T().textMain;
+    Color textDim = T().textDim;
 
     txt_center(g, L"The Wall Loader", fBrand, 448.0f, 17.0f, textMain);
     txt_center(g, L"\u0432\u0435\u0440\u0441\u0438\u044f 2.0", fBrand, 610.0f, 17.0f, T().accent1);
@@ -833,7 +827,7 @@ void UI::render(HDC hdc) {
 
         for (int i = 0; i < 4; i++) {
             int y = cy + 26 + i * 84;
-            Rect row(cx + 30, y, cw - 60, 66);
+            Gdiplus::Rect row(cx + 30, y, cw - 60, 66);
             bool active = (g_theme == i);
             bool hov = hit(g_mx, g_my, row);
             LinearGradientBrush rb(
@@ -1129,6 +1123,7 @@ void UI::render(HDC hdc) {
 }
 
 void UI::on_click(int x, int y) {
+    using namespace Gdiplus;
     if (hit_theme(x, y)) { click(); g_theme_panel = !g_theme_panel; return; }
     if (hit_yt(x, y)) { click(); open_url(YT_URL); return; }
     if (hit_vk(x, y)) { click(); open_url(VK_URL); return; }
@@ -1139,7 +1134,7 @@ void UI::on_click(int x, int y) {
         int cw = 520, ch = 400;
         int cx = 1000 / 2 - cw / 2, cy = 160;
         for (int i = 0; i < 4; i++) {
-            Rect row(cx + 30, cy + 26 + i * 84, cw - 60, 66);
+            Gdiplus::Rect row(cx + 30, cy + 26 + i * 84, cw - 60, 66);
             if (hit(x, y, row)) {
                 click();
                 g_theme = i;
