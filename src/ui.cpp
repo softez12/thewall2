@@ -747,7 +747,6 @@ void UI::render(HDC hdc) {
         int startX = (W - totalW) / 2;
         int topY = 130, colH = 470;
 
-        // ЛЕВАЯ КОЛОНКА — ЮЗЕРЫ
         glass_card(g, Rect(startX, topY, leftW, colH), 16);
         txt(g, L"USERS", fLabel, (float)(startX + 20), (float)(topY + 18), Color(255, 185, 190, 208));
 
@@ -763,7 +762,6 @@ void UI::render(HDC hdc) {
             }
         }
 
-        // ПРАВАЯ КОЛОНКА — ДОБАВЛЕНИЕ + LIBRARY
         int rx = startX + leftW + gap;
         glass_card(g, Rect(rx, topY, rightW, colH), 16);
         txt(g, L"ADD CHEAT TO LIBRARY", fLabel, (float)(rx + 20), (float)(topY + 18), Color(255, 185, 190, 208));
@@ -1009,7 +1007,6 @@ void UI::on_click(int x, int y) {
             int rx = startX + leftW + gap;
             int rfx = rx + 20, rfw = rightW - 40;
 
-            // DEL
             for (size_t i = 0; i < g_chats.size() && i < 3; i++) {
                 int ly = topY + 394 + (int)i * 22;
                 if (x >= rfx + rfw - 52 && x <= rfx + rfw - 4 &&
@@ -1027,7 +1024,6 @@ void UI::on_click(int x, int y) {
                 }
             }
 
-            // BROWSE DLL
             if (x >= rfx + rfw - 92 && x <= rfx + rfw &&
                 y >= topY + 112 && y <= topY + 142) {
                 click();
@@ -1039,7 +1035,6 @@ void UI::on_click(int x, int y) {
                 return;
             }
 
-            // BROWSE SCREEN
             if (x >= rfx + rfw - 92 && x <= rfx + rfw &&
                 y >= topY + 274 && y <= topY + 304) {
                 click();
@@ -1115,6 +1110,9 @@ void UI::on_click(int x, int y) {
             g_admin_panel = true;
             g_admin_field = -1;
             g_status.clear();
+            Auth::refresh_users();
+            Auth::refresh_chats();
+            g_chats = Auth::get_chats();
         }
         else if (x >= 50 && x <= 270 && y >= 230 && y <= 620) {
             int idx = (y - 230) / 52;
