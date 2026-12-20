@@ -58,14 +58,11 @@ static int g_last_screen = -1;
 
 static Gdiplus::Bitmap* g_bg_cache = nullptr;
 static int g_bg_cache_w = 0, g_bg_cache_h = 0;
-static Gdiplus::Bitmap* g_frame_buffer = nullptr; // переиспользуемый буфер кадра
+static Gdiplus::Bitmap* g_frame_buffer = nullptr;
 
 static std::atomic<bool> g_inject_busy{ false };
 static std::mutex g_status_mutex;
 static std::wstring g_pending_status;
-
-// dirty-флаг: перерисовывать только когда есть изменения
-static std::atomic<bool> g_need_redraw{ true };
 
 static const wchar_t* YT_URL = L"https://youtube.com/";
 static const wchar_t* VK_URL = L"https://vk.com/";
@@ -450,7 +447,6 @@ static void logout() {
     g_selected_chat = -1;
     g_field = 0;
     g_status = L"\u0432\u044b \u0432\u044b\u0448\u043b\u0438 \u0438\u0437 \u0430\u043a\u043a\u0430\u0443\u043d\u0442\u0430";
-    g_need_redraw.store(true);
 }
 
 static bool hit_yt(int x, int y)     { return x >= 760 && x <= 800 && y >= 12 && y <= 46; }
@@ -617,7 +613,6 @@ void UI::render(HDC hdc) {
     const int W = 1000, H = 700;
     build_bg_cache(W, H);
 
-    // переиспользуемый буфер кадра, чтобы не выделять Bitmap каждый кадр
     if (!g_frame_buffer || g_frame_buffer->GetWidth() != (UINT)W || g_frame_buffer->GetHeight() != (UINT)H) {
         if (g_frame_buffer) { delete g_frame_buffer; g_frame_buffer = nullptr; }
         g_frame_buffer = new Bitmap(W, H, PixelFormat32bppPARGB);
@@ -1120,9 +1115,8 @@ void UI::on_click(int x, int y) {
             g_admin_panel = true;
             g_admin_field = -1;
             g_status.clear();
-            Auth::refresh_users();
-            Auth::refresh_chats();
-            g_chats = Auth::get_chats();
+            Auth::refresh_users(false);
+            Auth::refresh_chats(false);
         }
         else if (x >= 50 && x <= 270 && y >= 230 && y <= 620) {
             int idx = (y - 230) / 52;
@@ -1200,7 +1194,6 @@ void UI::on_key(wchar_t ch) {
 LRESULT CALLBACK UI::WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     switch (msg) {
     case WM_CREATE:
-        // ~90 FPS
         SetTimer(hWnd, 1, 11, nullptr);
         break;
     case WM_NCHITTEST: {
@@ -1215,14 +1208,22 @@ LRESULT CALLBACK UI::WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) 
         return HTCLIENT;
     }
     case WM_MOUSEMOVE: {
-        int nx = LOWORD(lParam), ny = HIWORD(lParam);
-        g_mx = nx; g_my = ny;
+        g_mx = LOWORD(lParam);
+        g_my = HIWORD(lParam);
         break;
     }
-    case WM_TIMER:
-        // всегда перерисовываем (снег и анимации), буфер переиспользуется
+    case WM_TIMER: {
+        static DWORD lastRefresh = 0;
+        DWORD now = GetTickCount();
+        if (g_logged && now - lastRefresh > 5000) {
+            lastRefresh = now;
+            Auth::refresh_chats(false);
+            if (is_admin_user()) Auth::refresh_users(false);
+            g_chats = Auth::get_chats();
+        }
         InvalidateRect(hWnd, nullptr, FALSE);
         break;
+    }
     case WM_APP + 1:
         InvalidateRect(hWnd, nullptr, FALSE);
         break;
