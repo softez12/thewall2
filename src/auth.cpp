@@ -9,7 +9,8 @@
 
 #pragma comment(lib, "winhttp.lib")
 
-static const wchar_t* API_HOST = L"api.thewall2.example";
+// ВПИШИ СЮДА АДРЕС СВОЕГО СЕРВЕРА (без https://)
+static const wchar_t* API_HOST = L"thewall-api.onrender.com";
 static const char* ADMIN_NAME = "ShowYT";
 
 static std::vector<std::string> g_users_list;
