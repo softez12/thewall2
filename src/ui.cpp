@@ -65,7 +65,7 @@ static std::wstring g_pending_status;
 
 static const wchar_t* YT_URL = L"https://youtube.com/";
 static const wchar_t* VK_URL = L"https://vk.com/";
-static const wchar_t* ADMIN_NAME = L"showYT";
+static const wchar_t* ADMIN_NAME = L"ShowYT";
 
 static bool is_audio_ext(const std::wstring& p) {
     if (p.size() < 4) return false;
@@ -478,6 +478,16 @@ static std::wstring browse_file(const wchar_t* filter, const wchar_t* title) {
     return result;
 }
 
+// скачивание чита в %APPDATA%\TheWall2\cheats\<name>.dll (синхронно, для админки)
+static bool fetch_cheat_now(const std::string& name, const std::string& url, std::wstring& outPath) {
+    if (name.empty() || url.empty()) return false;
+    std::wstring wn = to_ws(name);
+    std::wstring wurl = to_ws(url);
+    outPath = cheats_dir() + L"\\" + sanitize_name(wn) + L".dll";
+    std::string err;
+    return download_file(wurl, outPath, err);
+}
+
 static void inject_async(const std::wstring& dllRaw, const std::wstring& url, const std::wstring& name) {
     if (g_inject_busy.exchange(true)) return;
     std::thread([dllRaw, url, name] {
@@ -741,7 +751,7 @@ void UI::render(HDC hdc) {
         txt_center(g, L"\u0423\u043f\u0440\u0430\u0432\u043b\u0435\u043d\u0438\u0435 \u0431\u0438\u0431\u043b\u0438\u043e\u0442\u0435\u043a\u043e\u0439",
             fSub, (float)W / 2, 116.0f, Color(255, 190, 195, 215));
 
-        int totalW = 700, colW = 640, gap = 20;
+        int colW = 640;
         int cx0 = (W - colW) / 2;
         int topY = 140, colH = 450;
 
@@ -803,7 +813,6 @@ void UI::render(HDC hdc) {
         txt_center(g, L"ADD TO LIBRARY", fBtn, (float)(ab.X + ab.Width / 2), (float)(ab.Y + 11), Color(255, 255, 255, 255));
 
         Rect back(W / 2 - 70, 610, 140, 40);
-        // тёмная стеклянная кнопка BACK вместо белой
         rrect(g, back, 10, Color(255, 38, 40, 54));
         outline(g, back, 10, Color(120, 255, 255, 255), 1.1f);
         txt_center(g, L"BACK", fBtn, (float)(back.X + back.Width / 2), (float)(back.Y + 12), Color(255, 240, 243, 251));
@@ -975,7 +984,6 @@ void UI::on_click(int x, int y) {
             int rfx = cx0 + 20;
             int rfw = colW - 40;
 
-            // BROWSE у DLL
             if (x >= rfx + rfw - 100 && x <= rfx + rfw &&
                 y >= topY + 124 && y <= topY + 158) {
                 click();
@@ -987,7 +995,6 @@ void UI::on_click(int x, int y) {
                 return;
             }
 
-            // BROWSE у скриншота
             if (x >= rfx + rfw - 100 && x <= rfx + rfw &&
                 y >= topY + 310 && y <= topY + 344) {
                 click();
@@ -1007,10 +1014,25 @@ void UI::on_click(int x, int y) {
                 else if (y >= topY + 310 && y <= topY + 344) g_admin_field = 4;
                 else if (y >= topY + 358 && y <= topY + 398) {
                     click();
-                    if (Auth::add_chat(g_chat_name_input, g_chat_path_input, g_chat_desc_input,
+                    std::string savedPath = g_chat_path_input;
+
+                    // если путь пустой, но есть ссылка — сразу качаем в %APPDATA%\TheWall2\cheats
+                    if (savedPath.empty() && !g_chat_url_input.empty() && !g_chat_name_input.empty()) {
+                        std::wstring outPath;
+                        g_status = std::wstring(L"\u0441\u043a\u0430\u0447\u0438\u0432\u0430\u044e \u0447\u0438\u0442...");
+                        InvalidateRect(g_hwnd, nullptr, FALSE);
+                        if (fetch_cheat_now(g_chat_name_input, g_chat_url_input, outPath)) {
+                            savedPath = ws_to_utf8(outPath);
+                            g_chat_path_input = savedPath;
+                        } else {
+                            g_status = std::wstring(L"\u043e\u0448\u0438\u0431\u043a\u0430 \u0441\u043a\u0430\u0447\u0438\u0432\u0430\u043d\u0438\u044f");
+                        }
+                    }
+
+                    if (Auth::add_chat(g_chat_name_input, savedPath, g_chat_desc_input,
                                        g_chat_img_input, g_chat_url_input)) {
                         g_chats = Auth::get_chats();
-                        g_status = std::wstring(L"\u0447\u0438\u0442 \u0434\u043e\u0431\u0430\u0432\u043b\u0435\u043d \u0432 \u0431\u0438\u0431\u043b\u0438\u043e\u0442\u0435\u043a\u0443");
+                        g_status = std::wstring(L"\u0447\u0438\u0442 \u0434\u043e\u0431\u0430\u0432\u043b\u0435\u043d, \u0441\u043a\u0430\u0447\u0430\u043d \u0432 %APPDATA%\\TheWall2\\cheats");
                     } else {
                         g_status = std::wstring(L"\u0437\u0430\u043f\u043e\u043b\u043d\u0438 \u043d\u0430\u0437\u0432\u0430\u043d\u0438\u0435 \u0438 \u043f\u0443\u0442\u044c/\u0441\u0441\u044b\u043b\u043a\u0443");
                     }
