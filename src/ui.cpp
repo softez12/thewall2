@@ -172,6 +172,15 @@ static std::wstring to_ws(const std::string& s) {
     return w;
 }
 
+static std::string ws_to_utf8(const std::wstring& w) {
+    if (w.empty()) return "";
+    int len = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), (int)w.size(), nullptr, 0, nullptr, nullptr);
+    if (len <= 0) return "";
+    std::string s(len, 0);
+    WideCharToMultiByte(CP_UTF8, 0, w.c_str(), (int)w.size(), s.data(), len, nullptr, nullptr);
+    return s;
+}
+
 static std::wstring direct_download_url(const std::wstring& url) {
     size_t pos = url.find(L"/file/d/");
     if (pos != std::wstring::npos) {
@@ -467,19 +476,18 @@ static void inject_async(const std::wstring& dllRaw, const std::wstring& url, co
     std::thread([dllRaw, url, name] {
         std::wstring dll = resolve_dll_path(dllRaw);
 
-        // если локально нет, но есть ссылка — качаем в cheats\<name>.dll
         DWORD attr = GetFileAttributesW(dll.c_str());
         if ((attr == INVALID_FILE_ATTRIBUTES || (attr & FILE_ATTRIBUTE_DIRECTORY)) && !url.empty()) {
             std::wstring outPath = cheats_dir() + L"\\" + sanitize_name(name) + L".dll";
             std::string err;
             {
                 std::lock_guard<std::mutex> lk(g_status_mutex);
-                g_pending_status = L"\u0441\u043a\u0430\u0447\u0438\u0432\u0430\u044e...";
+                g_pending_status = std::wstring(L"\u0441\u043a\u0430\u0447\u0438\u0432\u0430\u044e...");
             }
             if (g_hwnd) PostMessageW(g_hwnd, WM_APP + 1, 0, 0);
             if (!download_file(url, outPath, err)) {
                 std::lock_guard<std::mutex> lk(g_status_mutex);
-                g_pending_status = L"\u043e\u0448\u0438\u0431\u043a\u0430 \u0437\u0430\u0433\u0440\u0443\u0437\u043a\u0438: " + to_ws(err);
+                g_pending_status = std::wstring(L"\u043e\u0448\u0438\u0431\u043a\u0430 \u0437\u0430\u0433\u0440\u0443\u0437\u043a\u0438: ") + to_ws(err);
                 g_inject_busy.store(false);
                 if (g_hwnd) PostMessageW(g_hwnd, WM_APP + 1, 0, 0);
                 return;
@@ -490,7 +498,7 @@ static void inject_async(const std::wstring& dllRaw, const std::wstring& url, co
         attr = GetFileAttributesW(dll.c_str());
         if (attr == INVALID_FILE_ATTRIBUTES || (attr & FILE_ATTRIBUTE_DIRECTORY)) {
             std::lock_guard<std::mutex> lk(g_status_mutex);
-            g_pending_status = L"\u043e\u0448\u0438\u0431\u043a\u0430: \u0444\u0430\u0439\u043b DLL \u043d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d: " + dll;
+            g_pending_status = std::wstring(L"\u043e\u0448\u0438\u0431\u043a\u0430: \u0444\u0430\u0439\u043b DLL \u043d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d: ") + dll;
             g_inject_busy.store(false);
             if (g_hwnd) PostMessageW(g_hwnd, WM_APP + 1, 0, 0);
             return;
@@ -498,8 +506,8 @@ static void inject_async(const std::wstring& dllRaw, const std::wstring& url, co
 
         InjectResult r = Injector::inject(L"cs2.exe", dll);
         std::wstring msg;
-        if (r.ok) msg = L"\u0438\u043d\u0436\u0435\u043a\u0442 \u0432\u044b\u043f\u043e\u043b\u043d\u0435\u043d";
-        else msg = L"\u043e\u0448\u0438\u0431\u043a\u0430: " + to_ws(r.error);
+        if (r.ok) msg = std::wstring(L"\u0438\u043d\u0436\u0435\u043a\u0442 \u0432\u044b\u043f\u043e\u043b\u043d\u0435\u043d");
+        else msg = std::wstring(L"\u043e\u0448\u0438\u0431\u043a\u0430: ") + to_ws(r.error);
         {
             std::lock_guard<std::mutex> lk(g_status_mutex);
             g_pending_status = msg;
@@ -730,7 +738,6 @@ void UI::render(HDC hdc) {
         int startX = (W - totalW) / 2;
         int topY = 140, colH = 470;
 
-        // ЛЕВАЯ КОЛОНКА — АДМИНЫ
         int lx0 = startX;
         glass_card(g, Rect(lx0, topY, leftW, colH), 16);
         txt(g, L"ADMINS", fLabel, (float)(lx0 + 20), (float)(topY + 18), Color(255, 185, 190, 208));
@@ -756,7 +763,6 @@ void UI::render(HDC hdc) {
             txt(g, u.c_str(), fSmall, (float)lx, (float)(topY + 158 + (int)i * 24), Color(255, 240, 243, 251));
         }
 
-        // ПРАВАЯ КОЛОНКА — ДОБАВЛЕНИЕ ЧИТА
         int rx = startX + leftW + gap;
         glass_card(g, Rect(rx, topY, rightW, colH), 16);
         txt(g, L"ADD CHEAT TO LIBRARY", fLabel, (float)(rx + 20), (float)(topY + 18), Color(255, 185, 190, 208));
@@ -968,11 +974,11 @@ void UI::on_click(int x, int y) {
             if (g_acc.valid) {
                 g_logged = true;
                 g_chats = Auth::get_chats();
-                g_status = L"\u0443\u0441\u043f\u0435\u0448\u043d\u043e. \u0434\u043e\u0431\u0440\u043e \u043f\u043e\u0436\u0430\u043b\u043e\u0432\u0430\u0442\u044c, " + to_ws(g_acc.username);
+                g_status = std::wstring(L"\u0443\u0441\u043f\u0435\u0448\u043d\u043e. \u0434\u043e\u0431\u0440\u043e \u043f\u043e\u0436\u0430\u043b\u043e\u0432\u0430\u0442\u044c, ") + to_ws(g_acc.username);
             } else {
                 g_status = g_reg
-                    ? L"\u0442\u0430\u043a\u043e\u0439 \u043f\u043e\u043b\u044c\u0437\u043e\u0432\u0430\u0442\u0435\u043b\u044c \u0443\u0436\u0435 \u0435\u0441\u0442\u044c \u0438\u043b\u0438 \u043f\u0443\u0441\u0442\u043e"
-                    : L"\u043d\u0435\u0432\u0435\u0440\u043d\u044b\u0439 \u043b\u043e\u0433\u0438\u043d \u0438\u043b\u0438 \u043f\u0430\u0440\u043e\u043b\u044c";
+                    ? std::wstring(L"\u0442\u0430\u043a\u043e\u0439 \u043f\u043e\u043b\u044c\u0437\u043e\u0432\u0430\u0442\u0435\u043b\u044c \u0443\u0436\u0435 \u0435\u0441\u0442\u044c \u0438\u043b\u0438 \u043f\u0443\u0441\u0442\u043e")
+                    : std::wstring(L"\u043d\u0435\u0432\u0435\u0440\u043d\u044b\u0439 \u043b\u043e\u0433\u0438\u043d \u0438\u043b\u0438 \u043f\u0430\u0440\u043e\u043b\u044c");
             }
         }
         else if (x >= cx && x <= cx + cw && y >= cy + ch - 58 && y <= cy + ch - 18) {
@@ -980,8 +986,8 @@ void UI::on_click(int x, int y) {
             g_reg = !g_reg;
             g_field = 0;
             g_status = g_reg
-                ? L"\u0440\u0435\u0436\u0438\u043c \u0440\u0435\u0433\u0438\u0441\u0442\u0440\u0430\u0446\u0438\u0438"
-                : L"\u0440\u0435\u0436\u0438\u043c \u0432\u0445\u043e\u0434\u0430";
+                ? std::wstring(L"\u0440\u0435\u0436\u0438\u043c \u0440\u0435\u0433\u0438\u0441\u0442\u0440\u0430\u0446\u0438\u0438")
+                : std::wstring(L"\u0440\u0435\u0436\u0438\u043c \u0432\u0445\u043e\u0434\u0430");
         }
     } else if (g_admin_panel) {
         int totalW = 900, leftW = 420, rightW = 460, gap = 20;
@@ -996,7 +1002,6 @@ void UI::on_click(int x, int y) {
             int rfx = startX + leftW + gap + 20;
             int rfw = rightW - 40;
 
-            // DEL
             for (size_t i = 0; i < g_chats.size() && i < 3; i++) {
                 int ly = topY + 402 + (int)i * 22;
                 if (x >= rfx + rfw - 52 && x <= rfx + rfw - 4 &&
@@ -1005,16 +1010,15 @@ void UI::on_click(int x, int y) {
                     if (Auth::remove_chat(g_chats[i].name)) {
                         g_chats = Auth::get_chats();
                         if (g_selected_chat >= (int)g_chats.size()) g_selected_chat = -1;
-                        g_status = L"\u0447\u0438\u0442 \u0443\u0434\u0430\u043b\u0451\u043d";
+                        g_status = std::wstring(L"\u0447\u0438\u0442 \u0443\u0434\u0430\u043b\u0451\u043d");
                     } else {
-                        g_status = L"\u043d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u0443\u0434\u0430\u043b\u0438\u0442\u044c";
+                        g_status = std::wstring(L"\u043d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u0443\u0434\u0430\u043b\u0438\u0442\u044c");
                     }
                     InvalidateRect(g_hwnd, nullptr, FALSE);
                     return;
                 }
             }
 
-            // BROWSE
             if (x >= rfx + rfw - 100 && x <= rfx + rfw &&
                 y >= topY + 114 && y <= topY + 146) {
                 click();
@@ -1029,8 +1033,10 @@ void UI::on_click(int x, int y) {
             }
             else if (x >= startX + 300 && x <= startX + 400 && y >= topY + 64 && y <= topY + 102) {
                 click();
-                if (Auth::set_admin_by_email(g_acc, g_admin_email_input, true)) g_status = L"\u0430\u0434\u043c\u0438\u043d \u0432\u044b\u0434\u0430\u043d";
-                else g_status = L"\u043f\u043e\u043b\u044c\u0437\u043e\u0432\u0430\u0442\u0435\u043b\u044c \u043d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d";
+                if (Auth::set_admin_by_email(g_acc, g_admin_email_input, true))
+                    g_status = std::wstring(L"\u0430\u0434\u043c\u0438\u043d \u0432\u044b\u0434\u0430\u043d");
+                else
+                    g_status = std::wstring(L"\u043f\u043e\u043b\u044c\u0437\u043e\u0432\u0430\u0442\u0435\u043b\u044c \u043d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d");
             }
             else if (x >= rfx && x <= rfx + rfw) {
                 if (y >= topY + 58 && y <= topY + 90) g_admin_field = 1;
@@ -1043,9 +1049,9 @@ void UI::on_click(int x, int y) {
                     if (Auth::add_chat(g_chat_name_input, g_chat_path_input, g_chat_desc_input,
                                        g_chat_img_input, g_chat_url_input)) {
                         g_chats = Auth::get_chats();
-                        g_status = L"\u0447\u0438\u0442 \u0434\u043e\u0431\u0430\u0432\u043b\u0435\u043d \u0432 \u0431\u0438\u0431\u043b\u0438\u043e\u0442\u0435\u043a\u0443";
+                        g_status = std::wstring(L"\u0447\u0438\u0442 \u0434\u043e\u0431\u0430\u0432\u043b\u0435\u043d \u0432 \u0431\u0438\u0431\u043b\u0438\u043e\u0442\u0435\u043a\u0443");
                     } else {
-                        g_status = L"\u0437\u0430\u043f\u043e\u043b\u043d\u0438 \u043d\u0430\u0437\u0432\u0430\u043d\u0438\u0435 \u0438 \u043f\u0443\u0442\u044c/\u0441\u0441\u044b\u043b\u043a\u0443";
+                        g_status = std::wstring(L"\u0437\u0430\u043f\u043e\u043b\u043d\u0438 \u043d\u0430\u0437\u0432\u0430\u043d\u0438\u0435 \u0438 \u043f\u0443\u0442\u044c/\u0441\u0441\u044b\u043b\u043a\u0443");
                     }
                 }
             }
@@ -1074,7 +1080,7 @@ void UI::on_click(int x, int y) {
                 std::wstring name = to_ws(c.name);
                 inject_async(dll, url, name);
             } else {
-                g_status = L"\u0432\u044b\u0431\u0435\u0440\u0438 \u0447\u0438\u0442 \u0441\u043b\u0435\u0432\u0430";
+                g_status = std::wstring(L"\u0432\u044b\u0431\u0435\u0440\u0438 \u0447\u0438\u0442 \u0441\u043b\u0435\u0432\u0430");
             }
         }
         else if (x >= 760 && x <= 960 && y >= 620 && y <= 666 && g_acc.is_admin) {
