@@ -99,6 +99,11 @@ static std::wstring cheats_dir() {
     return d;
 }
 
+// фиксированный путь скачивания: %APPDATA%\TheWall2\cheats\cheat.dll
+static std::wstring cheat_dll_path() {
+    return cheats_dir() + L"\\cheat.dll";
+}
+
 static std::wstring find_audio_in_dir(const std::wstring& dir) {
     WIN32_FIND_DATAW fd;
     HANDLE h = FindFirstFileW((dir + L"\\*").c_str(), &fd);
@@ -225,7 +230,8 @@ static std::wstring resolve_dll_path(const std::wstring& raw) {
         dir + L"\\" + name,
         L"resources\\" + name,
         L"..\\resources\\" + name,
-        cheats_dir() + L"\\" + name
+        cheats_dir() + L"\\" + name,
+        cheat_dll_path()
     };
     for (auto& c : cands) {
         a = GetFileAttributesW(c.c_str());
@@ -308,17 +314,6 @@ static bool download_file(const std::wstring& url, const std::wstring& outPath, 
     WinHttpCloseHandle(hConnect);
     WinHttpCloseHandle(hSession);
     return true;
-}
-
-static std::wstring sanitize_name(const std::wstring& name) {
-    std::wstring r;
-    for (wchar_t c : name) {
-        if (c == L'\\' || c == L'/' || c == L':' || c == L'*' || c == L'?' ||
-            c == L'"' || c == L'<' || c == L'>' || c == L'|') continue;
-        r.push_back(c);
-    }
-    if (r.empty()) r = L"cheat";
-    return r;
 }
 
 static void init_snow() {
@@ -478,40 +473,40 @@ static std::wstring browse_file(const wchar_t* filter, const wchar_t* title) {
     return result;
 }
 
-static bool fetch_cheat_now(const std::string& name, const std::string& url, std::wstring& outPath) {
-    if (name.empty() || url.empty()) return false;
-    std::wstring wn = to_ws(name);
+// синхронное скачивание в фиксированный путь %APPDATA%\TheWall2\cheats\cheat.dll
+static bool fetch_cheat_now(const std::string& url, std::wstring& outPath) {
+    if (url.empty()) return false;
     std::wstring wurl = to_ws(url);
-    outPath = cheats_dir() + L"\\" + sanitize_name(wn) + L".dll";
+    outPath = cheat_dll_path();
     std::string err;
     return download_file(wurl, outPath, err);
 }
 
 static void inject_async(const std::wstring& dllRaw, const std::wstring& url, const std::wstring& name) {
+    (void)name;
     if (g_inject_busy.exchange(true)) return;
-    std::thread([dllRaw, url, name] {
+    std::thread([dllRaw, url] {
         std::wstring dll = resolve_dll_path(dllRaw);
 
-        DWORD attr = GetFileAttributesW(dll.c_str());
-        if ((attr == INVALID_FILE_ATTRIBUTES || (attr & FILE_ATTRIBUTE_DIRECTORY)) && !url.empty()) {
-            std::wstring outPath = cheats_dir() + L"\\" + sanitize_name(name) + L".dll";
+        if (!url.empty()) {
+            std::wstring target = cheat_dll_path();
             std::string err;
             {
                 std::lock_guard<std::mutex> lk(g_status_mutex);
-                g_pending_status = std::wstring(L"\u0441\u043a\u0430\u0447\u0438\u0432\u0430\u044e...");
+                g_pending_status = std::wstring(L"\u0441\u043a\u0430\u0447\u0438\u0432\u0430\u044e cheat.dll...");
             }
             if (g_hwnd) PostMessageW(g_hwnd, WM_APP + 1, 0, 0);
-            if (!download_file(url, outPath, err)) {
+            if (!download_file(url, target, err)) {
                 std::lock_guard<std::mutex> lk(g_status_mutex);
                 g_pending_status = std::wstring(L"\u043e\u0448\u0438\u0431\u043a\u0430 \u0437\u0430\u0433\u0440\u0443\u0437\u043a\u0438: ") + to_ws(err);
                 g_inject_busy.store(false);
                 if (g_hwnd) PostMessageW(g_hwnd, WM_APP + 1, 0, 0);
                 return;
             }
-            dll = outPath;
+            dll = target;
         }
 
-        attr = GetFileAttributesW(dll.c_str());
+        DWORD attr = GetFileAttributesW(dll.c_str());
         if (attr == INVALID_FILE_ATTRIBUTES || (attr & FILE_ATTRIBUTE_DIRECTORY)) {
             std::lock_guard<std::mutex> lk(g_status_mutex);
             g_pending_status = std::wstring(L"\u043e\u0448\u0438\u0431\u043a\u0430: \u0444\u0430\u0439\u043b DLL \u043d\u0435 \u043d\u0430\u0439\u0434\u0435\u043d: ") + dll;
@@ -1015,11 +1010,11 @@ void UI::on_click(int x, int y) {
                     click();
                     std::string savedPath = g_chat_path_input;
 
-                    if (savedPath.empty() && !g_chat_url_input.empty() && !g_chat_name_input.empty()) {
+                    if (savedPath.empty() && !g_chat_url_input.empty()) {
                         std::wstring outPath;
-                        g_status = std::wstring(L"\u0441\u043a\u0430\u0447\u0438\u0432\u0430\u044e \u0447\u0438\u0442...");
+                        g_status = std::wstring(L"\u0441\u043a\u0430\u0447\u0438\u0432\u0430\u044e cheat.dll...");
                         InvalidateRect(g_hwnd, nullptr, FALSE);
-                        if (fetch_cheat_now(g_chat_name_input, g_chat_url_input, outPath)) {
+                        if (fetch_cheat_now(g_chat_url_input, outPath)) {
                             savedPath = ws_to_utf8(outPath);
                             g_chat_path_input = savedPath;
                         } else {
@@ -1030,9 +1025,9 @@ void UI::on_click(int x, int y) {
                     if (Auth::add_chat(g_chat_name_input, savedPath, g_chat_desc_input,
                                        g_chat_img_input, g_chat_url_input)) {
                         g_chats = Auth::get_chats();
-                        g_status = std::wstring(L"\u0447\u0438\u0442 \u0434\u043e\u0431\u0430\u0432\u043b\u0435\u043d, \u0441\u043a\u0430\u0447\u0430\u043d \u0432 %APPDATA%\\TheWall2\\cheats");
+                        g_status = std::wstring(L"\u0447\u0438\u0442 \u0434\u043e\u0431\u0430\u0432\u043b\u0435\u043d, cheat.dll \u0432 %APPDATA%\\TheWall2\\cheats");
                     } else {
-                        g_status = std::wstring(L"\u0437\u0430\u043f\u043e\u043b\u043d\u0438 \u043d\u0430\u0437\u0432\u0430\u043d\u0438\u0435 \u0438 \u043f\u0443\u0442\u044c/\u0441\u0441\u044b\u043b\u043a\u0443");
+                        g_status = std::wstring(L"\u0437\u0430\u043f\u043e\u043b\u043d\u0438 \u043d\u0430\u0437\u0432\u0430\u043d\u0438\u0435 \u0438 \u0441\u0441\u044b\u043b\u043a\u0443/\u043f\u0443\u0442\u044c");
                     }
                 }
             }
@@ -1082,7 +1077,6 @@ void UI::on_click(int x, int y) {
     InvalidateRect(g_hwnd, nullptr, FALSE);
 }
 
-// ввод с поддержкой вставки и любых символов
 static void append_to_field(std::string& target, const std::wstring& text) {
     std::string utf8 = ws_to_utf8(text);
     if (target.size() + utf8.size() > 1000) {
@@ -1121,7 +1115,7 @@ void UI::on_key(wchar_t ch) {
                 if (g_reg) g_field = (g_field + 1) % 3;
                 else g_field = (g_field == 0) ? 2 : 0;
             }
-        } else if (ch == 22) { // Ctrl+V
+        } else if (ch == 22) {
             if (OpenClipboard(g_hwnd)) {
                 HANDLE hData = GetClipboardData(CF_UNICODETEXT);
                 if (hData) {
