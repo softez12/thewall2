@@ -45,6 +45,13 @@ static float g_snowX[40], g_snowY[40], g_snowV[40], g_snowR[40];
 static std::wstring g_click_sound;
 static std::wstring g_bg_path;
 
+// Анимации
+static float g_anim_alpha = 0.0f;     // 0..1 появление окна
+static float g_hover_yt = 0.0f, g_hover_vk = 0.0f, g_hover_logout = 0.0f, g_hover_close = 0.0f;
+static float g_btn_hover[16] = { 0 }; // плавное наведение кнопок по индексу
+static float g_panel_anim = 0.0f;     // анимация смены экрана
+static int g_last_screen = -1;
+
 static Gdiplus::Bitmap* g_bg_cache = nullptr;
 static int g_bg_cache_w = 0, g_bg_cache_h = 0;
 
@@ -52,8 +59,8 @@ static std::atomic<bool> g_inject_busy{ false };
 static std::mutex g_status_mutex;
 static std::wstring g_pending_status;
 
-static const wchar_t* YT_URL = L"https://www.youtube.com/@The_Wall_Community-Offical";
-static const wchar_t* VK_URL = L"https://vk.ru/club244311821";
+static const wchar_t* YT_URL = L"https://youtube.com/";
+static const wchar_t* VK_URL = L"https://vk.com/";
 
 static bool is_audio_ext(const std::wstring& p) {
     if (p.size() < 4) return false;
@@ -117,7 +124,6 @@ static std::wstring find_bg() {
 
 static void click() {
     if (g_click_sound.empty()) g_click_sound = find_click_sound();
-
     if (!g_click_sound.empty()) {
         std::wstring ext = g_click_sound.substr(g_click_sound.find_last_of(L'.') + 1);
         for (auto& c : ext) c = (wchar_t)towlower(c);
@@ -134,14 +140,30 @@ static void click() {
         }).detach();
         return;
     }
-
     PlaySoundW(L"Windows Ding", nullptr, SND_ALIAS | SND_ASYNC | SND_NODEFAULT);
 }
 
+// Правильная перекодировка UTF-8 -> UTF-16
 static std::wstring to_ws(const std::string& s) {
-    std::wstring w;
-    for (char c : s) w.push_back((unsigned char)c);
+    if (s.empty()) return L"";
+    int len = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), (int)s.size(), nullptr, 0);
+    if (len <= 0) {
+        std::wstring w;
+        for (unsigned char c : s) w.push_back((wchar_t)c);
+        return w;
+    }
+    std::wstring w(len, 0);
+    MultiByteToWideChar(CP_UTF8, 0, s.c_str(), (int)s.size(), w.data(), len);
     return w;
+}
+
+static std::string ws_to_utf8(const std::wstring& w) {
+    if (w.empty()) return "";
+    int len = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), (int)w.size(), nullptr, 0, nullptr, nullptr);
+    if (len <= 0) return "";
+    std::string s(len, 0);
+    WideCharToMultiByte(CP_UTF8, 0, w.c_str(), (int)w.size(), s.data(), len, nullptr, nullptr);
+    return s;
 }
 
 static void init_snow() {
@@ -213,25 +235,33 @@ static void glass_card(Gdiplus::Graphics& g, Gdiplus::Rect r, int rad, bool hi =
 }
 
 static void glow_button(Gdiplus::Graphics& g, Gdiplus::Rect r, int rad,
-                        Gdiplus::Color c1, Gdiplus::Color c2, bool hover) {
+                        Gdiplus::Color c1, Gdiplus::Color c2, float hover) {
     using namespace Gdiplus;
-    if (hover) {
-        for (int i = 10; i >= 1; --i)
-            rrect(g, Rect(r.X - i, r.Y - i, r.Width + i * 2, r.Height + i * 2),
-                rad + i, Color(3 + (10 - i) * 2, 230, 70, 85));
+    if (hover > 0.01f) {
+        for (int i = 10; i >= 1; --i) {
+            int a = (int)((3 + (10 - i) * 2) * hover);
+            if (a > 0)
+                rrect(g, Rect(r.X - i, r.Y - i, r.Width + i * 2, r.Height + i * 2),
+                    rad + i, Color(a, 230, 70, 85));
+        }
     }
     GraphicsPath p;
     rrect_path(p, r, rad);
+    int br_r = (int)(c2.GetR() + (c1.GetR() - c2.GetR()) * hover);
+    int br_g = (int)(c2.GetG() + (c1.GetG() - c2.GetG()) * hover);
+    int br_b = (int)(c2.GetB() + (c1.GetB() - c2.GetB()) * hover);
     LinearGradientBrush br(
         PointF((float)r.X, (float)r.Y),
-        PointF((float)(r.X + r.Width), (float)(r.Y + r.Height)), c1, c2);
+        PointF((float)(r.X + r.Width), (float)(r.Y + r.Height)),
+        Color(255, (BYTE)br_r, (BYTE)br_g, (BYTE)br_b),
+        Color(255, c2.GetR(), c2.GetG(), c2.GetB()));
     g.FillPath(&br, &p);
     LinearGradientBrush hl(
         PointF((float)r.X, (float)r.Y),
         PointF((float)r.X, (float)(r.Y + r.Height / 2)),
-        Color(60, 255, 255, 255), Color(0, 255, 255, 255));
+        Color((BYTE)(50 + 30 * hover), 255, 255, 255), Color(0, 255, 255, 255));
     g.FillPath(&hl, &p);
-    Pen pen(Color(hover ? 235 : 190, 255, 255, 255), 1.2f);
+    Pen pen(Color((BYTE)(170 + 60 * hover), 255, 255, 255), 1.2f);
     g.DrawPath(&pen, &p);
 }
 
@@ -348,8 +378,29 @@ static void build_bg_cache(int W, int H) {
     g_bg_cache_h = H;
 }
 
+static void update_animations() {
+    auto approach = [](float& v, float target, float step) {
+        if (v < target) v = (v + step > target) ? target : v + step;
+        else if (v > target) v = (v - step < target) ? target : v - step;
+    };
+    approach(g_anim_alpha, 1.0f, 0.06f);
+    approach(g_hover_yt,     hit_yt(g_mx, g_my) ? 1.0f : 0.0f, 0.12f);
+    approach(g_hover_vk,     hit_vk(g_mx, g_my) ? 1.0f : 0.0f, 0.12f);
+    approach(g_hover_logout, (g_logged && hit_logout(g_mx, g_my)) ? 1.0f : 0.0f, 0.12f);
+    approach(g_hover_close,  hit_close(g_mx, g_my) ? 1.0f : 0.0f, 0.12f);
+
+    int screen = !g_logged ? 0 : (g_admin_panel ? 1 : (g_chat_view ? 2 : 3));
+    if (screen != g_last_screen) {
+        g_panel_anim = 0.0f;
+        g_last_screen = screen;
+    }
+    approach(g_panel_anim, 1.0f, 0.10f);
+}
+
 void UI::render(HDC hdc) {
     using namespace Gdiplus;
+
+    update_animations();
 
     {
         std::lock_guard<std::mutex> lk(g_status_mutex);
@@ -398,25 +449,25 @@ void UI::render(HDC hdc) {
     txt_center(g, L"\u0432\u0435\u0440\u0441\u0438\u044f 2.0", fBrand, 610.0f, 17.0f, Color(255, 235, 90, 102));
 
     Rect ytRect(760, 12, 40, 34);
-    rrect(g, ytRect, 9, hit_yt(g_mx, g_my) ? Color(220, 200, 45, 58) : Color(35, 255, 255, 255));
-    outline(g, ytRect, 9, Color(70, 255, 255, 255), 1.1f);
+    rrect(g, ytRect, 9, Color((BYTE)(35 + 180 * g_hover_yt), 255, 200, 45));
+    outline(g, ytRect, 9, Color((BYTE)(70 + 90 * g_hover_yt), 255, 255, 255), 1.1f);
     txt_center(g, L"YT", fLabel, 780.0f, 23.0f, Color(255, 255, 255, 255));
 
     Rect vkRect(806, 12, 40, 34);
-    rrect(g, vkRect, 9, hit_vk(g_mx, g_my) ? Color(220, 60, 120, 200) : Color(35, 255, 255, 255));
-    outline(g, vkRect, 9, Color(70, 255, 255, 255), 1.1f);
+    rrect(g, vkRect, 9, Color((BYTE)(35 + 180 * g_hover_vk), 60, 120, 200));
+    outline(g, vkRect, 9, Color((BYTE)(70 + 90 * g_hover_vk), 255, 255, 255), 1.1f);
     txt_center(g, L"VK", fLabel, 826.0f, 23.0f, Color(255, 255, 255, 255));
 
     if (g_logged) {
         Rect lo(852, 12, 78, 34);
-        rrect(g, lo, 9, hit_logout(g_mx, g_my) ? Color(200, 200, 60, 75) : Color(90, 150, 50, 60));
-        outline(g, lo, 9, Color(160, 230, 90, 105), 1.1f);
+        rrect(g, lo, 9, Color((BYTE)(90 + 110 * g_hover_logout), 150, 50, 60));
+        outline(g, lo, 9, Color((BYTE)(160 + 60 * g_hover_logout), 230, 90, 105), 1.1f);
         txt_center(g, L"\u0412\u042b\u0419\u0422\u0418", fLabel, 891.0f, 23.0f, Color(255, 255, 210, 215));
     }
 
     Rect closeRect(944, 12, 34, 34);
-    rrect(g, closeRect, 10, hit_close(g_mx, g_my) ? Color(220, 220, 70, 85) : Color(35, 255, 255, 255));
-    outline(g, closeRect, 10, Color(70, 255, 255, 255), 1.1f);
+    rrect(g, closeRect, 10, Color((BYTE)(35 + 185 * g_hover_close), 220, 70, 85));
+    outline(g, closeRect, 10, Color((BYTE)(70 + 90 * g_hover_close), 255, 255, 255), 1.1f);
     Pen closePen(Color(255, 245, 246, 252), 2.0f);
     closePen.SetStartCap(LineCapRound);
     closePen.SetEndCap(LineCapRound);
@@ -428,13 +479,20 @@ void UI::render(HDC hdc) {
         fLabel, (float)(W / 2 - 88), 73.0f, Color(255, 185, 190, 208));
     txt(g, L"\u0413\u043e\u0442\u043e\u0432", fSmall, (float)(W / 2 + 34), 73.0f, Color(255, 240, 243, 250));
 
+    // Плавное появление контента
+    float a = g_anim_alpha;
+    auto fade = [a](Gdiplus::Color c) -> Gdiplus::Color {
+        return Gdiplus::Color((BYTE)(c.GetA() * a), c.GetR(), c.GetG(), c.GetB());
+    };
+
     if (!g_logged) {
-        txt_center(g, L"\u0421 \u0432\u043e\u0437\u0432\u0440\u0430\u0449\u0435\u043d\u0438\u0435\u043c", fTitle, (float)W / 2, 140.0f, Color(255, 250, 250, 255));
+        int offset = (int)((1.0f - g_panel_anim) * 20);
+        txt_center(g, L"\u0421 \u0432\u043e\u0437\u0432\u0440\u0430\u0449\u0435\u043d\u0438\u0435\u043c", fTitle, (float)W / 2, 140.0f + offset, fade(Color(255, 250, 250, 255)));
         txt_center(g, L"\u0412\u043e\u0439\u0434\u0438\u0442\u0435, \u0447\u0442\u043e\u0431\u044b \u043f\u0440\u043e\u0434\u043e\u043b\u0436\u0438\u0442\u044c \u0440\u0430\u0431\u043e\u0442\u0443",
-            fSub, (float)W / 2, 182.0f, Color(255, 195, 200, 220));
+            fSub, (float)W / 2, 182.0f + offset, fade(Color(255, 195, 200, 220)));
 
         int cw = 320, ch = 330;
-        int cx = W / 2 - cw / 2, cy = 216;
+        int cx = W / 2 - cw / 2, cy = 216 + offset;
         glass_card(g, Rect(cx, cy, cw, ch), 16, true);
 
         txt_center(g, g_reg ? L"\u0420\u0435\u0433\u0438\u0441\u0442\u0440\u0430\u0446\u0438\u044f" : L"\u0412\u043e\u0439\u0442\u0438",
@@ -478,7 +536,8 @@ void UI::render(HDC hdc) {
             g_pass.empty() ? Color(255, 170, 175, 195) : Color(255, 248, 249, 253));
 
         Rect btn(fx, fy + 78, fw, 46);
-        glow_button(g, btn, 11, Color(255, 235, 75, 88), Color(255, 165, 40, 55), hit(g_mx, g_my, btn));
+        float hover = hit(g_mx, g_my, btn) ? 1.0f : 0.0f;
+        glow_button(g, btn, 11, Color(255, 235, 75, 88), Color(255, 165, 40, 55), hover);
         txt_center(g, g_reg ? L"\u0421\u041e\u0417\u0414\u0410\u0422\u042c \u0410\u041a\u041a\u0410\u0423\u041d\u0422" : L"\u0412\u041e\u0419\u0422\u0418",
             fBtn, (float)W / 2, (float)(btn.Y + 13), Color(255, 255, 255, 255));
 
@@ -489,13 +548,14 @@ void UI::render(HDC hdc) {
 
         txt_center(g, g_status.c_str(), fSmall, (float)W / 2, (float)(cy + ch + 20), Color(255, 240, 140, 146));
     } else if (g_admin_panel) {
-        txt_center(g, L"Admin Panel", fTitle, (float)W / 2, 86.0f, Color(255, 248, 249, 253));
+        int offset = (int)((1.0f - g_panel_anim) * 16);
+        txt_center(g, L"Admin Panel", fTitle, (float)W / 2, 86.0f + offset, Color(255, 248, 249, 253));
         txt_center(g, L"\u0423\u043f\u0440\u0430\u0432\u043b\u0435\u043d\u0438\u0435 \u0430\u0434\u043c\u0438\u043d\u0430\u043c\u0438 \u0438 \u0431\u0438\u0431\u043b\u0438\u043e\u0442\u0435\u043a\u043e\u0439",
-            fSub, (float)W / 2, 122.0f, Color(255, 190, 195, 215));
+            fSub, (float)W / 2, 122.0f + offset, Color(255, 190, 195, 215));
 
         int totalW = 900, leftW = 430, rightW = 450, gap = 20;
         int startX = (W - totalW) / 2;
-        int topY = 146, colH = 460;
+        int topY = 146 + offset, colH = 460;
 
         int lx0 = startX;
         glass_card(g, Rect(lx0, topY, leftW, colH), 16);
@@ -511,7 +571,7 @@ void UI::render(HDC hdc) {
             we.empty() ? Color(255, 170, 175, 195) : Color(255, 248, 249, 253));
 
         Rect gb(lx + 290, topY + 64, 100, 38);
-        glow_button(g, gb, 9, Color(255, 235, 75, 88), Color(255, 165, 40, 55), hit(g_mx, g_my, gb));
+        glow_button(g, gb, 9, Color(255, 235, 75, 88), Color(255, 165, 40, 55), hit(g_mx, g_my, gb) ? 1.0f : 0.0f);
         txt_center(g, L"GIVE", fLabel, (float)(gb.X + 50), (float)(gb.Y + 12), Color(255, 255, 255, 255));
 
         rrect(g, Rect(lx, topY + 118, leftW - 40, 1), 1, Color(45, 255, 255, 255));
@@ -561,7 +621,7 @@ void UI::render(HDC hdc) {
             ci.empty() ? Color(255, 170, 175, 195) : Color(255, 248, 249, 253));
 
         Rect ab(rfx, topY + 288, rfw, 40);
-        glow_button(g, ab, 10, Color(255, 235, 75, 88), Color(255, 165, 40, 55), hit(g_mx, g_my, ab));
+        glow_button(g, ab, 10, Color(255, 235, 75, 88), Color(255, 165, 40, 55), hit(g_mx, g_my, ab) ? 1.0f : 0.0f);
         txt_center(g, L"ADD TO LIBRARY", fBtn, (float)(ab.X + ab.Width / 2), (float)(ab.Y + 11), Color(255, 255, 255, 255));
 
         rrect(g, Rect(rfx, topY + 342, rfw, 1), 1, Color(45, 255, 255, 255));
@@ -580,22 +640,23 @@ void UI::render(HDC hdc) {
         }
 
         Rect back(W / 2 - 70, 630, 140, 42);
-        glow_button(g, back, 10, Color(75, 255, 255, 255), Color(45, 255, 255, 255), hit(g_mx, g_my, back));
+        glow_button(g, back, 10, Color(75, 255, 255, 255), Color(45, 255, 255, 255), hit(g_mx, g_my, back) ? 1.0f : 0.0f);
         txt_center(g, L"BACK", fBtn, (float)(back.X + back.Width / 2), (float)(back.Y + 13), Color(255, 248, 249, 253));
 
         txt_center(g, g_status.c_str(), fSmall, (float)W / 2, 686.0f, Color(255, 240, 140, 146));
     } else if (g_chat_view && g_selected_chat >= 0 && g_selected_chat < (int)g_chats.size()) {
+        int offset = (int)((1.0f - g_panel_anim) * 18);
         const ChatItem& c = g_chats[g_selected_chat];
         std::wstring wn = to_ws(c.name);
         std::wstring wp = to_ws(c.filePath);
         std::wstring wd = to_ws(c.desc);
         std::wstring wi = to_ws(c.imagePath);
 
-        txt_center(g, wn.c_str(), fTitle, (float)W / 2, 96.0f, Color(255, 248, 249, 253));
-        txt_center(g, L"\u041e\u043f\u0438\u0441\u0430\u043d\u0438\u0435 \u0438 \u0437\u0430\u043f\u0443\u0441\u043a", fSub, (float)W / 2, 134.0f, Color(255, 190, 195, 215));
+        txt_center(g, wn.c_str(), fTitle, (float)W / 2, 96.0f + offset, Color(255, 248, 249, 253));
+        txt_center(g, L"\u041e\u043f\u0438\u0441\u0430\u043d\u0438\u0435 \u0438 \u0437\u0430\u043f\u0443\u0441\u043a", fSub, (float)W / 2, 134.0f + offset, Color(255, 190, 195, 215));
 
         int cw = 760, ch = 440;
-        int cx = W / 2 - cw / 2, cy = 170;
+        int cx = W / 2 - cw / 2, cy = 170 + offset;
         glass_card(g, Rect(cx, cy, cw, ch), 16, true);
 
         int tx = cx + 30;
@@ -630,22 +691,23 @@ void UI::render(HDC hdc) {
         }
 
         Rect lb(cx + 30, cy + ch - 66, 240, 44);
-        glow_button(g, lb, 10, Color(255, 235, 75, 88), Color(255, 165, 40, 55), hit(g_mx, g_my, lb));
+        glow_button(g, lb, 10, Color(255, 235, 75, 88), Color(255, 165, 40, 55), hit(g_mx, g_my, lb) ? 1.0f : 0.0f);
         txt_center(g, L"LAUNCH FOR CS2", fBtn, (float)(lb.X + lb.Width / 2), (float)(lb.Y + 12), Color(255, 255, 255, 255));
 
         Rect bb(cx + cw - 190, cy + ch - 66, 160, 44);
-        glow_button(g, bb, 10, Color(75, 255, 255, 255), Color(45, 255, 255, 255), hit(g_mx, g_my, bb));
+        glow_button(g, bb, 10, Color(75, 255, 255, 255), Color(45, 255, 255, 255), hit(g_mx, g_my, bb) ? 1.0f : 0.0f);
         txt_center(g, L"BACK", fBtn, (float)(bb.X + bb.Width / 2), (float)(bb.Y + 12), Color(255, 248, 249, 253));
 
         txt_center(g, g_status.c_str(), fSmall, (float)W / 2, (float)(cy + ch + 20), Color(255, 240, 140, 146));
     } else {
-        txt_center(g, L"Dashboard", fTitle, (float)W / 2, 96.0f, Color(255, 248, 249, 253));
+        int offset = (int)((1.0f - g_panel_anim) * 16);
+        txt_center(g, L"Dashboard", fTitle, (float)W / 2, 96.0f + offset, Color(255, 248, 249, 253));
         txt_center(g, L"\u0412\u0430\u0448\u0435 \u0440\u0430\u0431\u043e\u0447\u0435\u0435 \u043f\u0440\u043e\u0441\u0442\u0440\u0430\u043d\u0441\u0442\u0432\u043e",
-            fSub, (float)W / 2, 134.0f, Color(255, 190, 195, 215));
+            fSub, (float)W / 2, 134.0f + offset, Color(255, 190, 195, 215));
 
         int totalW = 900, sideW = 260, workW = 620, gap = 20;
         int startX = (W - totalW) / 2;
-        int topY = 166, colH = 480;
+        int topY = 166 + offset, colH = 480;
 
         glass_card(g, Rect(startX, topY, sideW, colH), 16);
         txt(g, L"COMMUNITY", fLabel, (float)(startX + 20), (float)(topY + 20), Color(255, 185, 190, 208));
@@ -665,7 +727,7 @@ void UI::render(HDC hdc) {
         }
 
         Rect lb(startX + 16, topY + colH - 62, sideW - 32, 46);
-        glow_button(g, lb, 10, Color(255, 235, 75, 88), Color(255, 165, 40, 55), hit(g_mx, g_my, lb));
+        glow_button(g, lb, 10, Color(255, 235, 75, 88), Color(255, 165, 40, 55), hit(g_mx, g_my, lb) ? 1.0f : 0.0f);
         txt_center(g, L"LAUNCH FOR CS2", fBtn, (float)(lb.X + lb.Width / 2), (float)(lb.Y + 13), Color(255, 255, 255, 255));
 
         int wx = startX + sideW + gap;
@@ -679,7 +741,7 @@ void UI::render(HDC hdc) {
 
         if (g_acc.is_admin) {
             Rect ap(wx + workW - 220, topY + colH - 60, 196, 46);
-            glow_button(g, ap, 10, Color(255, 110, 95, 65), Color(255, 70, 60, 40), hit(g_mx, g_my, ap));
+            glow_button(g, ap, 10, Color(255, 110, 95, 65), Color(255, 70, 60, 40), hit(g_mx, g_my, ap) ? 1.0f : 0.0f);
             outline(g, ap, 10, Color(190, 220, 175, 110), 1.1f);
             txt_center(g, L"ADMIN PANEL", fBtn, (float)(ap.X + ap.Width / 2), (float)(ap.Y + 13), Color(255, 248, 214, 150));
         }
@@ -741,7 +803,6 @@ void UI::on_click(int x, int y) {
             g_admin_panel = false;
         }
         else {
-            // DEL кнопки
             int rfx = startX + leftW + gap + 20;
             int rfw = rightW - 40;
             for (size_t i = 0; i < g_chats.size() && i < 4; i++) {
@@ -859,7 +920,7 @@ void UI::on_key(wchar_t ch) {
 LRESULT CALLBACK UI::WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     switch (msg) {
     case WM_CREATE:
-        SetTimer(hWnd, 1, 33, nullptr);
+        SetTimer(hWnd, 1, 16, nullptr);
         break;
     case WM_NCHITTEST: {
         POINT pt{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
@@ -872,24 +933,10 @@ LRESULT CALLBACK UI::WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) 
         }
         return HTCLIENT;
     }
-    case WM_MOUSEMOVE: {
-        int nx = LOWORD(lParam), ny = HIWORD(lParam);
-        int old_hover = 0;
-        if (hit_yt(g_mx, g_my)) old_hover = 1;
-        else if (hit_vk(g_mx, g_my)) old_hover = 2;
-        else if (g_logged && hit_logout(g_mx, g_my)) old_hover = 3;
-        else if (hit_close(g_mx, g_my)) old_hover = 4;
-
-        int new_hover = 0;
-        if (hit_yt(nx, ny)) new_hover = 1;
-        else if (hit_vk(nx, ny)) new_hover = 2;
-        else if (g_logged && hit_logout(nx, ny)) new_hover = 3;
-        else if (hit_close(nx, ny)) new_hover = 4;
-
-        g_mx = nx; g_my = ny;
-        if (old_hover != new_hover) InvalidateRect(hWnd, nullptr, FALSE);
+    case WM_MOUSEMOVE:
+        g_mx = LOWORD(lParam);
+        g_my = HIWORD(lParam);
         break;
-    }
     case WM_TIMER:
         InvalidateRect(hWnd, nullptr, FALSE);
         break;
