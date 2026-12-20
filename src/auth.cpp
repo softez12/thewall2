@@ -196,9 +196,13 @@ bool Auth::add_chat(const std::string& name, const std::string& filePath,
                     const std::string& desc, const std::string& imagePath,
                     const std::string& url) {
     if (name.empty() || filePath.empty()) return false;
-    std::ofstream f(chats_path(), std::ios::app);
-    if (!f) return false;
-    f << name << "\n" << filePath << "\n" << desc << "\n" << imagePath << "\n" << url << "\n";
+
+    // сначала локально — чтобы чит точно не потерялся
+    {
+        std::ofstream f(chats_path(), std::ios::app);
+        if (!f) return false;
+        f << name << "\n" << filePath << "\n" << desc << "\n" << imagePath << "\n" << url << "\n";
+    }
 
     std::string body = "{\"name\":\"" + name + "\",\"file\":\"" + filePath +
                        "\",\"desc\":\"" + desc + "\",\"img\":\"" + imagePath +
@@ -241,11 +245,12 @@ bool Auth::remove_chat(const std::string& name) {
     return true;
 }
 
+// мерж: серверный список + локальные читы, которые ещё не успели дойти
 static void refresh_chats_impl() {
     std::string resp = http_request(L"GET", L"/api/chats", "");
     if (resp.empty() || resp.find('[') == std::string::npos) return;
 
-    std::vector<ChatItem> items;
+    std::vector<ChatItem> remote;
     size_t pos = 0;
     while (true) {
         size_t b = resp.find('{', pos);
@@ -267,13 +272,27 @@ static void refresh_chats_impl() {
         it.desc = field("desc");
         it.imagePath = field("img");
         it.url = field("url");
-        if (!it.name.empty() && !it.filePath.empty()) items.push_back(it);
+        if (!it.name.empty() && !it.filePath.empty()) remote.push_back(it);
         pos = e + 1;
+    }
+
+    if (remote.empty()) return;
+
+    // читаем локальные
+    std::vector<ChatItem> local = Auth::get_chats();
+
+    // добавляем локальные, которых нет в remote
+    for (auto& l : local) {
+        bool exists = false;
+        for (auto& r : remote) {
+            if (r.name == l.name) { exists = true; break; }
+        }
+        if (!exists) remote.push_back(l);
     }
 
     std::ofstream out(chats_path(), std::ios::trunc);
     if (!out) return;
-    for (auto& it : items) {
+    for (auto& it : remote) {
         out << it.name << "\n" << it.filePath << "\n" << it.desc << "\n" << it.imagePath << "\n" << it.url << "\n";
     }
 }
