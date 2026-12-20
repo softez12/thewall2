@@ -9,8 +9,8 @@
 
 #pragma comment(lib, "winhttp.lib")
 
-// если есть свой сервер — впиши сюда хост без https://
 static const wchar_t* API_HOST = L"api.thewall2.example";
+static const char* ADMIN_NAME = "showYT";
 
 static std::wstring appdata_dir() {
     wchar_t p[MAX_PATH];
@@ -71,7 +71,6 @@ Account Auth::register_account(const std::string& u, const std::string& email, c
     if (u.empty() || p.empty() || email.empty()) return a;
     std::string h = sha256(p);
 
-    std::vector<std::string> lines;
     {
         std::ifstream in(accounts_path());
         std::string line;
@@ -80,14 +79,13 @@ Account Auth::register_account(const std::string& u, const std::string& email, c
             auto pos = line.find('|');
             std::string name = pos == std::string::npos ? line : line.substr(0, pos);
             if (name == u) return a;
-            lines.push_back(line);
         }
     }
 
-    bool first_user = lines.empty() || u == "showYT";
+    bool is_adm = (u == ADMIN_NAME);
     {
         std::ofstream out(accounts_path(), std::ios::app);
-        out << u << "|" << email << "|" << h << "|" << (first_user ? "1" : "0") << "\n";
+        out << u << "|" << email << "|" << h << "|" << (is_adm ? "1" : "0") << "\n";
     }
 
     std::string body = "{\"username\":\"" + u + "\",\"email\":\"" + email + "\",\"hash\":\"" + h + "\"}";
@@ -95,7 +93,7 @@ Account Auth::register_account(const std::string& u, const std::string& email, c
 
     a.username = u;
     a.email = email;
-    a.is_admin = first_user;
+    a.is_admin = is_adm;
     a.valid = true;
     a.token = sha256(u + h);
     save_session(a);
@@ -116,7 +114,7 @@ Account Auth::login(const std::string& u, const std::string& p) {
         if (parts.size() >= 4 && parts[0] == u && parts[2] == h) {
             a.username = parts[0];
             a.email = parts[1];
-            a.is_admin = (parts[3] == "1") || (parts[0] == "showYT");
+            a.is_admin = (parts[0] == ADMIN_NAME);
             a.valid = true;
             a.token = sha256(u + h);
             save_session(a);
@@ -129,7 +127,7 @@ Account Auth::login(const std::string& u, const std::string& p) {
     if (resp.find("\"ok\":true") != std::string::npos) {
         a.username = u;
         a.email = "";
-        a.is_admin = (u == "showYT");
+        a.is_admin = (u == ADMIN_NAME);
         a.valid = true;
         a.token = sha256(u + h);
         save_session(a);
@@ -153,7 +151,7 @@ Account Auth::load_session() {
     std::getline(f, tok);
     a.username = u;
     a.email = e;
-    a.is_admin = (adm == "1") || (u == "showYT");
+    a.is_admin = (u == ADMIN_NAME);
     a.token = tok;
     a.valid = !u.empty();
     return a;
@@ -215,35 +213,10 @@ bool Auth::remove_chat(const std::string& name) {
     return true;
 }
 
+// выдача админа отключена — админ только showYT
 bool Auth::set_admin_by_email(const Account& actor, const std::string& email, bool admin) {
-    if (!actor.valid || !actor.is_admin) return false;
-
-    std::vector<std::string> lines;
-    std::ifstream in(accounts_path());
-    std::string line;
-    bool changed = false;
-    while (std::getline(in, line)) {
-        if (line.empty()) continue;
-        std::vector<std::string> parts;
-        std::stringstream ss(line);
-        std::string part;
-        while (std::getline(ss, part, '|')) parts.push_back(part);
-        if (parts.size() >= 4 && parts[1] == email) {
-            parts[3] = admin ? "1" : "0";
-            changed = true;
-        }
-        std::string rebuilt;
-        for (size_t i = 0; i < parts.size(); ++i) {
-            if (i) rebuilt += "|";
-            rebuilt += parts[i];
-        }
-        lines.push_back(rebuilt);
-    }
-    in.close();
-    if (!changed) return false;
-    std::ofstream out(accounts_path(), std::ios::trunc);
-    for (auto& l : lines) out << l << "\n";
-    return true;
+    (void)actor; (void)email; (void)admin;
+    return false;
 }
 
 std::vector<std::string> Auth::list_users() {
@@ -257,7 +230,8 @@ std::vector<std::string> Auth::list_users() {
         std::string part;
         while (std::getline(ss, part, '|')) parts.push_back(part);
         if (parts.size() >= 4) {
-            res.push_back(parts[0] + " | " + parts[1] + (parts[3] == "1" ? " [ADMIN]" : ""));
+            std::string tag = (parts[0] == ADMIN_NAME) ? " [ADMIN]" : "";
+            res.push_back(parts[0] + " | " + parts[1] + tag);
         }
     }
     return res;
