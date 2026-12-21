@@ -106,19 +106,19 @@ std::string hex_code(DWORD code) {
 
 std::string load_error_hint(DWORD code) {
     switch (code) {
-        case 0: return "DLL не сообщила код ошибки — обычно DllMain вернул FALSE или DLL только для manual map";
+        case 0: return "DLL не сообщила код ошибки";
         case 5: return "доступ запрещён — файл блокирует антивирус или защита игры";
         case 87: return "некорректный параметр вызова — путь к DLL должен быть абсолютным";
-        case 126: return "не найдена зависимая DLL — положи её рядом с читом или поставь VC++ Redistributable x64";
+        case 126: return "не найдена зависимая DLL";
         case 127: return "в зависимой DLL не найдена нужная функция";
         case 193: return "файл не является корректной x64 DLL";
-        case 998: return "нет доступа к памяти процесса — игра запущена с защитой или от админа";
-        case 1114: return "DllMain вернул FALSE или DLL не смогла инициализироваться — грузится только manual map";
+        case 998: return "нет доступа к памяти процесса — запусти от администратора";
+        case 1114: return "DllMain вернул FALSE или DLL не смогла инициализироваться";
         case 0xC0000005: return "DLL вызвала нарушение доступа при инициализации";
         case 0xC000007B: return "неверный формат образа DLL";
         case 0xC0000135: return "не найдена зависимая DLL";
         case 0xC0000142: return "DLL не удалось инициализироваться";
-        case 0xC0000409: return "DLL аварийно завершилась (fail-fast) — обычно только manual map";
+        case 0xC0000409: return "DLL аварийно завершилась (fail-fast)";
         default: return "Windows не смогла загрузить DLL";
     }
 }
@@ -148,7 +148,7 @@ ImageInfo read_image_info(const std::wstring& path) {
         return info;
     }
     if (dos.e_magic != IMAGE_DOS_SIGNATURE) {
-        info.reason = "нет MZ-заголовка (по ссылке не бинарник)";
+        info.reason = "нет MZ-заголовка";
         CloseHandle(file);
         return info;
     }
@@ -227,20 +227,19 @@ std::vector<BYTE> build_stub(ULONG_PTR pathPtr, ULONG_PTR resultPtr, DWORD flags
     return stub;
 }
 
-bool inject_dll(DWORD pid, const std::wstring& dllPath, std::string& error) {
+// AUTO inject
+bool inject_dll_auto(DWORD pid, const std::wstring& dllPath, std::string& error) {
     const ImageInfo image = read_image_info(dllPath);
     if (!image.valid) {
         error = "Файл «" + Injector::wide_to_utf8(dllPath) + "» не PE-файл — " + image.reason;
         return false;
     }
     if (image.machine != IMAGE_FILE_MACHINE_AMD64) {
-        char m[16];
-        std::snprintf(m, sizeof(m), "0x%04X", (unsigned)image.machine);
-        error = "Файл собран не под x64 (machine " + std::string(m) + "). Нужна x64 DLL.";
+        error = "Файл собран не под x64. Нужна x64 DLL.";
         return false;
     }
     if (!image.isDll) {
-        error = "Файл — EXE, а не DLL (нужен IMAGE_FILE_DLL).";
+        error = "Файл — EXE, а не DLL.";
         return false;
     }
 
@@ -400,6 +399,213 @@ bool inject_dll(DWORD pid, const std::wstring& dllPath, std::string& error) {
     return false;
 }
 
+// MANUAL MAP
+bool manual_map_dll(DWORD pid, const std::wstring& dllPath, std::string& error) {
+    HANDLE file = CreateFileW(dllPath.c_str(), GENERIC_READ,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) {
+        error = "не удалось открыть DLL: " + hex_code(GetLastError());
+        return false;
+    }
+
+    LARGE_INTEGER fileSize{};
+    GetFileSizeEx(file, &fileSize);
+    if (fileSize.QuadPart <= 0 || fileSize.QuadPart > 64 * 1024 * 1024) {
+        CloseHandle(file);
+        error = "недопустимый размер DLL";
+        return false;
+    }
+    std::vector<BYTE> buffer((size_t)fileSize.QuadPart);
+    DWORD read = 0;
+    if (!ReadFile(file, buffer.data(), (DWORD)buffer.size(), &read, nullptr) || read != buffer.size()) {
+        CloseHandle(file);
+        error = "не удалось прочитать DLL";
+        return false;
+    }
+    CloseHandle(file);
+
+    auto* dos = (IMAGE_DOS_HEADER*)buffer.data();
+    if (dos->e_magic != IMAGE_DOS_SIGNATURE) {
+        error = "неверный MZ-заголовок";
+        return false;
+    }
+    auto* nt = (IMAGE_NT_HEADERS64*)(buffer.data() + dos->e_lfanew);
+    if (nt->Signature != IMAGE_NT_SIGNATURE) {
+        error = "неверный PE-заголовок";
+        return false;
+    }
+    if (nt->FileHeader.Machine != IMAGE_FILE_MACHINE_AMD64) {
+        error = "DLL не x64";
+        return false;
+    }
+
+    HANDLE process = OpenProcess(
+        PROCESS_CREATE_THREAD | PROCESS_QUERY_INFORMATION |
+        PROCESS_VM_OPERATION | PROCESS_VM_WRITE | PROCESS_VM_READ,
+        FALSE, pid);
+    if (!process) {
+        error = "OpenProcess: " + hex_code(GetLastError());
+        return false;
+    }
+
+    SIZE_T imageSize = nt->OptionalHeader.SizeOfImage;
+    BYTE* remoteBase = (BYTE*)VirtualAllocEx(process, nullptr, imageSize,
+        MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
+    if (!remoteBase) {
+        error = "VirtualAllocEx: " + hex_code(GetLastError());
+        CloseHandle(process);
+        return false;
+    }
+
+    auto fail = [&](const std::string& msg) -> bool {
+        error = msg;
+        VirtualFreeEx(process, remoteBase, 0, MEM_RELEASE);
+        CloseHandle(process);
+        return false;
+    };
+
+    if (!WriteProcessMemory(process, remoteBase, buffer.data(),
+            nt->OptionalHeader.SizeOfHeaders, nullptr)) {
+        return fail("WriteProcessMemory(headers): " + hex_code(GetLastError()));
+    }
+
+    auto* sec = IMAGE_FIRST_SECTION(nt);
+    for (WORD i = 0; i < nt->FileHeader.NumberOfSections; ++i, ++sec) {
+        if (sec->SizeOfRawData == 0) continue;
+        BYTE* dst = remoteBase + sec->VirtualAddress;
+        const BYTE* src = buffer.data() + sec->PointerToRawData;
+        DWORD sz = sec->SizeOfRawData;
+        if (!WriteProcessMemory(process, dst, src, sz, nullptr)) {
+            return fail("WriteProcessMemory(section): " + hex_code(GetLastError()));
+        }
+    }
+
+    BYTE* localImage = (BYTE*)VirtualAlloc(nullptr, imageSize, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    if (!localImage) {
+        return fail("VirtualAlloc(local): " + hex_code(GetLastError()));
+    }
+    ZeroMemory(localImage, imageSize);
+    memcpy(localImage, buffer.data(), nt->OptionalHeader.SizeOfHeaders);
+    sec = IMAGE_FIRST_SECTION(nt);
+    for (WORD i = 0; i < nt->FileHeader.NumberOfSections; ++i, ++sec) {
+        if (sec->SizeOfRawData == 0) continue;
+        memcpy(localImage + sec->VirtualAddress,
+               buffer.data() + sec->PointerToRawData, sec->SizeOfRawData);
+    }
+
+    ULONGLONG delta = (ULONGLONG)remoteBase - (ULONGLONG)nt->OptionalHeader.ImageBase;
+    if (delta != 0 && nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_BASERELOC].Size > 0) {
+        auto* reloc = (IMAGE_BASE_RELOCATION*)(localImage +
+            nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_BASERELOC].VirtualAddress);
+        auto* relocEnd = (BYTE*)reloc +
+            nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_BASERELOC].Size;
+        while ((BYTE*)reloc < relocEnd && reloc->SizeOfBlock >= sizeof(IMAGE_BASE_RELOCATION)) {
+            DWORD count = (reloc->SizeOfBlock - sizeof(IMAGE_BASE_RELOCATION)) / sizeof(WORD);
+            auto* items = (WORD*)((BYTE*)reloc + sizeof(IMAGE_BASE_RELOCATION));
+            for (DWORD i = 0; i < count; ++i) {
+                WORD type = items[i] >> 12;
+                WORD offset = items[i] & 0x0FFF;
+                BYTE* patch = localImage + reloc->VirtualAddress + offset;
+                if (type == IMAGE_REL_BASED_DIR64) {
+                    *(ULONGLONG*)patch += delta;
+                }
+            }
+            reloc = (IMAGE_BASE_RELOCATION*)((BYTE*)reloc + reloc->SizeOfBlock);
+        }
+    }
+
+    if (nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT].Size > 0) {
+        auto* imp = (IMAGE_IMPORT_DESCRIPTOR*)(localImage +
+            nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT].VirtualAddress);
+        while (imp->Name != 0) {
+            const char* dllName = (const char*)(localImage + imp->Name);
+            HMODULE hMod = LoadLibraryA(dllName);
+            if (!hMod) {
+                VirtualFree(localImage, 0, MEM_RELEASE);
+                return fail(std::string("LoadLibraryA(") + dllName + "): " + hex_code(GetLastError()));
+            }
+            auto* origThunk = (IMAGE_THUNK_DATA64*)(localImage + imp->OriginalFirstThunk);
+            auto* firstThunk = (IMAGE_THUNK_DATA64*)(localImage + imp->FirstThunk);
+            if (imp->OriginalFirstThunk == 0) origThunk = firstThunk;
+            while (origThunk->u1.AddressOfData) {
+                if (IMAGE_SNAP_BY_ORDINAL64(origThunk->u1.Ordinal)) {
+                    WORD ordinal = (WORD)IMAGE_ORDINAL64(origThunk->u1.Ordinal);
+                    firstThunk->u1.Function = (ULONGLONG)GetProcAddress(hMod, (LPCSTR)ordinal);
+                } else {
+                    auto* ibn = (IMAGE_IMPORT_BY_NAME*)(localImage + origThunk->u1.AddressOfData);
+                    firstThunk->u1.Function = (ULONGLONG)GetProcAddress(hMod, (LPCSTR)ibn->Name);
+                }
+                ++origThunk;
+                ++firstThunk;
+            }
+            ++imp;
+        }
+    }
+
+    if (!WriteProcessMemory(process, remoteBase, localImage, imageSize, nullptr)) {
+        VirtualFree(localImage, 0, MEM_RELEASE);
+        return fail("WriteProcessMemory(image): " + hex_code(GetLastError()));
+    }
+    VirtualFree(localImage, 0, MEM_RELEASE);
+
+    DWORD oldProtect = 0;
+    VirtualProtectEx(process, remoteBase, imageSize, PAGE_EXECUTE_READWRITE, &oldProtect);
+    sec = IMAGE_FIRST_SECTION(nt);
+    for (WORD i = 0; i < nt->FileHeader.NumberOfSections; ++i, ++sec) {
+        DWORD prot = PAGE_READWRITE;
+        DWORD ch = sec->Characteristics;
+        if (ch & IMAGE_SCN_MEM_EXECUTE) {
+            prot = (ch & IMAGE_SCN_MEM_WRITE) ? PAGE_EXECUTE_READWRITE : PAGE_EXECUTE_READ;
+        } else if (ch & IMAGE_SCN_MEM_READ) {
+            prot = PAGE_READONLY;
+        }
+        DWORD tmp = 0;
+        VirtualProtectEx(process, remoteBase + sec->VirtualAddress, sec->Misc.VirtualSize, prot, &tmp);
+    }
+
+    ULONG_PTR entry = (ULONG_PTR)(remoteBase + nt->OptionalHeader.AddressOfEntryPoint);
+    if (entry != (ULONG_PTR)remoteBase) {
+        std::vector<BYTE> stub;
+        auto put64 = [&](ULONG_PTR v) { for (int i = 0; i < 8; ++i) stub.push_back((BYTE)((v >> (i * 8)) & 0xFF)); };
+        stub.push_back(0x48); stub.push_back(0xB9); put64((ULONG_PTR)remoteBase);
+        stub.push_back(0x48); stub.push_back(0xC7); stub.push_back(0xC2); stub.push_back(0x01); stub.push_back(0x00); stub.push_back(0x00); stub.push_back(0x00);
+        stub.push_back(0x45); stub.push_back(0x33); stub.push_back(0xC0);
+        stub.push_back(0x45); stub.push_back(0x33); stub.push_back(0xC9);
+        stub.push_back(0x48); stub.push_back(0xB8); put64(entry);
+        stub.push_back(0xFF); stub.push_back(0xD0);
+        stub.push_back(0x48); stub.push_back(0x83); stub.push_back(0xC4); stub.push_back(0x20);
+        stub.push_back(0x5B);
+        stub.push_back(0xC3);
+
+        BYTE* remoteStub = (BYTE*)VirtualAllocEx(process, nullptr, stub.size(),
+            MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+        if (!remoteStub) {
+            return fail("VirtualAllocEx(stub): " + hex_code(GetLastError()));
+        }
+        if (!WriteProcessMemory(process, remoteStub, stub.data(), stub.size(), nullptr)) {
+            VirtualFreeEx(process, remoteStub, 0, MEM_RELEASE);
+            return fail("WriteProcessMemory(stub): " + hex_code(GetLastError()));
+        }
+        DWORD tmp = 0;
+        VirtualProtectEx(process, remoteStub, stub.size(), PAGE_EXECUTE_READ, &tmp);
+        FlushInstructionCache(process, remoteStub, stub.size());
+
+        HANDLE thread = CreateRemoteThread(process, nullptr, 0,
+            (LPTHREAD_START_ROUTINE)remoteStub, nullptr, 0, nullptr);
+        if (!thread) {
+            VirtualFreeEx(process, remoteStub, 0, MEM_RELEASE);
+            return fail("CreateRemoteThread: " + hex_code(GetLastError()));
+        }
+        WaitForSingleObject(thread, 15000);
+        CloseHandle(thread);
+        VirtualFreeEx(process, remoteStub, 0, MEM_RELEASE);
+    }
+
+    CloseHandle(process);
+    return true;
+}
+
 } // namespace
 
 std::string Injector::wide_to_utf8(const std::wstring& w) {
@@ -441,7 +647,8 @@ std::wstring Injector::process_name_from_pid(DWORD pid) {
     return name;
 }
 
-InjectResult Injector::inject(const std::wstring& processName, const std::wstring& dllPath, DWORD pid) {
+InjectResult Injector::inject(const std::wstring& processName, const std::wstring& dllPath,
+                               DWORD pid, InjectMode mode) {
     InjectResult res;
     if (!pid) pid = find_pid(processName);
     if (!pid) {
@@ -457,7 +664,11 @@ InjectResult Injector::inject(const std::wstring& processName, const std::wstrin
     }
 
     std::string err;
-    if (!inject_dll(pid, dllPath, err)) {
+    bool ok = (mode == InjectMode::ManualMap)
+        ? manual_map_dll(pid, dllPath, err)
+        : inject_dll_auto(pid, dllPath, err);
+
+    if (!ok) {
         res.error = err;
         return res;
     }
