@@ -51,7 +51,6 @@ static int g_mx = -1, g_my = -1;
 static float g_snowX[40], g_snowY[40], g_snowV[40], g_snowR[40];
 static std::wstring g_bg_path;
 
-// === анимации ===
 static float g_anim_alpha = 0.0f;
 static float g_hover_yt = 0.0f, g_hover_vk = 0.0f, g_hover_logout = 0.0f, g_hover_close = 0.0f, g_hover_theme = 0.0f;
 static float g_panel_anim = 0.0f;
@@ -70,8 +69,8 @@ static std::atomic<bool> g_inject_busy{ false };
 static std::mutex g_status_mutex;
 static std::wstring g_pending_status;
 
-static const wchar_t* YT_URL = L"https://youtube.com/";
-static const wchar_t* VK_URL = L"https://vk.com/";
+static const wchar_t* YT_URL = L"https://www.youtube.com/@The_Wall_Community-Offical";
+static const wchar_t* VK_URL = L"https://vk.ru/club244311821";
 static const wchar_t* ADMIN_NAME = L"ShowYT";
 
 enum ThemeId { THEME_DEFAULT = 0, THEME_NEON = 1, THEME_SUMMER = 2, THEME_WINTER = 3 };
@@ -523,7 +522,6 @@ static void glow_button(Gdiplus::Graphics& g, Gdiplus::Rect r, int rad,
                         Gdiplus::Color c1, Gdiplus::Color c2, float hover, Gdiplus::Color glow) {
     using namespace Gdiplus;
 
-    // сжатие кнопки при нажатии
     if (g_click_pulse > 0.01f) {
         int sx = (int)(r.Width * 0.03f * g_click_pulse);
         int sy = (int)(r.Height * 0.03f * g_click_pulse);
@@ -884,7 +882,6 @@ void UI::render(HDC hdc) {
     txt(g, L"СОСТОЯНИЕ КЛИЕНТА", fLabel, (float)(W / 2 - 88), 73.0f, textDim);
     txt(g, L"Готов", fSmall, (float)(W / 2 + 34), 73.0f, textMain);
 
-    // === содержимое панели с анимацией всплытия ===
     float pa = g_panel_anim;
     float ease = 1.0f - (1.0f - pa) * (1.0f - pa);
     int slideY = (int)(18.0f * (1.0f - ease));
