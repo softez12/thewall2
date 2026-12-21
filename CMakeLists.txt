@@ -40,3 +40,11 @@ if(EXISTS "${CMAKE_SOURCE_DIR}/resources/bg.png")
             "$<TARGET_FILE_DIR:TheWall2>/resources/bg.png"
     )
 endif()
+
+if(EXISTS "${CMAKE_SOURCE_DIR}/resources/app.ico")
+    add_custom_command(TARGET TheWall2 POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CMAKE_SOURCE_DIR}/resources/app.ico"
+            "$<TARGET_FILE_DIR:TheWall2>/resources/app.ico"
+    )
+endif()
