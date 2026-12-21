@@ -1,5 +1,6 @@
 #include "auth.hpp"
 #include "crypto.hpp"
+#include "json.hpp"
 #include <fstream>
 #include <sstream>
 #include <shlobj.h>
@@ -16,6 +17,7 @@ static const wchar_t* API_HOST = L"setting-ixib.onrender.com";
 static const char* ADMIN_NAME = "ShowYT";
 
 static std::vector<std::string> g_users_list;
+static std::vector<ChatItem> g_chats_cache;
 static std::mutex g_cache_mutex;
 static std::atomic<bool> g_refreshing_chats{ false };
 static std::atomic<bool> g_refreshing_users{ false };
@@ -40,6 +42,20 @@ static std::string accounts_path() { return wide_to_utf8(appdata_dir() + L"\\acc
 static std::string session_path()  { return wide_to_utf8(appdata_dir() + L"\\session.txt"); }
 static std::string chats_path()    { return wide_to_utf8(appdata_dir() + L"\\chats.txt"); }
 
+static std::string json_escape(const std::string& s) {
+    std::string o;
+    o.reserve(s.size() + 8);
+    for (char c : s) {
+        if (c == '"') o += "\\\"";
+        else if (c == '\\') o += "\\\\";
+        else if (c == '\n') o += "\\n";
+        else if (c == '\r') o += "\\r";
+        else if (c == '\t') o += "\\t";
+        else o += c;
+    }
+    return o;
+}
+
 static void set_timeouts(HINTERNET h) {
     DWORD resolve = 3000, connect = 4000, send = 5000, receive = 8000;
     WinHttpSetOption(h, WINHTTP_OPTION_RESOLVE_TIMEOUT, &resolve, sizeof(resolve));
@@ -48,7 +64,8 @@ static void set_timeouts(HINTERNET h) {
     WinHttpSetOption(h, WINHTTP_OPTION_RECEIVE_TIMEOUT, &receive, sizeof(receive));
 }
 
-static std::string http_request(const wchar_t* method, const std::wstring& path, const std::string& body) {
+static std::string http_request(const wchar_t* method, const std::wstring& path,
+                                const std::string& body = "") {
     std::string result;
     HINTERNET hSession = WinHttpOpen(L"TheWallLoader/2.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
         WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
@@ -83,6 +100,67 @@ static std::string http_request(const wchar_t* method, const std::wstring& path,
     return result;
 }
 
+// === ЛОКАЛЬНЫЙ КЭШ ===
+static std::vector<ChatItem> load_local_chats() {
+    std::vector<ChatItem> res;
+    std::ifstream f(chats_path());
+    if (!f) return res;
+
+    std::string line;
+    std::vector<std::string> buf;
+    while (std::getline(f, line)) {
+        buf.push_back(line);
+        if (buf.size() == 5) {
+            ChatItem it{ buf[0], buf[1], buf[2], buf[3], buf[4] };
+            if (!it.name.empty()) res.push_back(it);
+            buf.clear();
+        }
+    }
+    return res;
+}
+
+static void save_local_chats(const std::vector<ChatItem>& items) {
+    std::ofstream out(chats_path(), std::ios::trunc);
+    if (!out) return;
+    for (auto& it : items) {
+        out << it.name << "\n" << it.filePath << "\n" << it.desc << "\n"
+            << it.imagePath << "\n" << it.url << "\n";
+    }
+}
+
+// === ПАРСИНГ СЕРВЕРНОГО ОТВЕТА ===
+static std::vector<ChatItem> parse_remote_chats(const std::string& resp) {
+    std::vector<ChatItem> remote;
+    if (resp.empty() || resp.find('[') == std::string::npos) return remote;
+
+    size_t pos = 0;
+    while (true) {
+        size_t b = resp.find('{', pos);
+        if (b == std::string::npos) break;
+        size_t e = resp.find('}', b);
+        if (e == std::string::npos) break;
+        std::string obj = resp.substr(b + 1, e - b - 1);
+        auto field = [&](const std::string& key) -> std::string {
+            std::string pat = "\"" + key + "\":\"";
+            size_t f = obj.find(pat);
+            if (f == std::string::npos) return "";
+            size_t vs = f + pat.size();
+            size_t ve = obj.find('"', vs);
+            return ve == std::string::npos ? "" : obj.substr(vs, ve - vs);
+        };
+        ChatItem it;
+        it.name = field("name");
+        it.filePath = field("file");
+        it.desc = field("desc");
+        it.imagePath = field("img");
+        it.url = field("url");
+        if (!it.name.empty() && !it.filePath.empty()) remote.push_back(it);
+        pos = e + 1;
+    }
+    return remote;
+}
+
+// === АККАУНТЫ ===
 Account Auth::register_account(const std::string& u, const std::string& email, const std::string& p) {
     Account a;
     if (u.empty() || p.empty() || email.empty()) return a;
@@ -105,7 +183,8 @@ Account Auth::register_account(const std::string& u, const std::string& email, c
         out << u << "|" << email << "|" << h << "|" << (is_adm ? "1" : "0") << "\n";
     }
 
-    std::string body = "{\"username\":\"" + u + "\",\"email\":\"" + email + "\",\"hash\":\"" + h + "\"}";
+    std::string body = "{\"username\":\"" + json_escape(u) + "\",\"email\":\"" +
+                       json_escape(email) + "\",\"hash\":\"" + h + "\"}";
     http_request(L"POST", L"/api/register", body);
 
     a.username = u;
@@ -121,6 +200,7 @@ Account Auth::register_account(const std::string& u, const std::string& email, c
 Account Auth::login(const std::string& u, const std::string& p) {
     Account a;
     std::string h = sha256(p);
+
     std::ifstream in(accounts_path());
     std::string line;
     while (std::getline(in, line)) {
@@ -141,7 +221,7 @@ Account Auth::login(const std::string& u, const std::string& p) {
         }
     }
 
-    std::string body = "{\"username\":\"" + u + "\",\"hash\":\"" + h + "\"}";
+    std::string body = "{\"username\":\"" + json_escape(u) + "\",\"hash\":\"" + h + "\"}";
     std::string resp = http_request(L"POST", L"/api/login", body);
     if (resp.find("\"ok\":true") != std::string::npos) {
         a.username = u;
@@ -179,17 +259,26 @@ Account Auth::load_session() {
 
 void Auth::clear_session() { std::remove(session_path().c_str()); }
 
+// === ГЛАВНОЕ ИСПРАВЛЕНИЕ: get_chats всегда тянет с сервера ===
 std::vector<ChatItem> Auth::get_chats() {
-    std::vector<ChatItem> res;
-    std::ifstream f(chats_path());
-    std::string name, path, desc, img, url;
-    while (std::getline(f, name) && std::getline(f, path)) {
-        if (!std::getline(f, desc)) desc = "";
-        if (!std::getline(f, img)) img = "";
-        if (!std::getline(f, url)) url = "";
-        if (!name.empty()) res.push_back({ name, path, desc, img, url });
+    // 1. Пробуем сервер
+    std::string resp = http_request(L"GET", L"/api/chats", "");
+    auto remote = parse_remote_chats(resp);
+
+    if (!remote.empty()) {
+        // сервер ответил — обновляем локальный кэш и отдаём
+        save_local_chats(remote);
+        std::lock_guard<std::mutex> lk(g_cache_mutex);
+        g_chats_cache = remote;
+        return remote;
     }
-    return res;
+
+    // 2. Сервер молчит — отдаём локальный кэш
+    std::lock_guard<std::mutex> lk(g_cache_mutex);
+    if (!g_chats_cache.empty()) return g_chats_cache;
+
+    g_chats_cache = load_local_chats();
+    return g_chats_cache;
 }
 
 bool Auth::add_chat(const std::string& name, const std::string& filePath,
@@ -197,106 +286,77 @@ bool Auth::add_chat(const std::string& name, const std::string& filePath,
                     const std::string& url) {
     if (name.empty() || filePath.empty()) return false;
 
-    {
-        std::ofstream f(chats_path(), std::ios::app);
-        if (!f) return false;
-        f << name << "\n" << filePath << "\n" << desc << "\n" << imagePath << "\n" << url << "\n";
-    }
+    // 1. Отправляем на сервер
+    std::string body = "{";
+    body += "\"name\":\"" + json_escape(name) + "\",";
+    body += "\"file\":\"" + json_escape(filePath) + "\",";
+    body += "\"desc\":\"" + json_escape(desc) + "\",";
+    body += "\"img\":\"" + json_escape(imagePath) + "\",";
+    body += "\"url\":\"" + json_escape(url) + "\"";
+    body += "}";
 
-    std::string body = "{\"name\":\"" + name + "\",\"file\":\"" + filePath +
-                       "\",\"desc\":\"" + desc + "\",\"img\":\"" + imagePath +
-                       "\",\"url\":\"" + url + "\"}";
-
-    // отправляем на сервер до 3 раз, пока не ответит ok
-    for (int i = 0; i < 3; i++) {
+    bool server_ok = false;
+    for (int i = 0; i < 3 && !server_ok; ++i) {
         std::string resp = http_request(L"POST", L"/api/chats/add", body);
-        if (resp.find("\"ok\":true") != std::string::npos) break;
-        std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+        if (resp.find("\"ok\":true") != std::string::npos) server_ok = true;
+        else std::this_thread::sleep_for(std::chrono::milliseconds(800));
     }
-    return true;
+
+    // 2. В любом случае сохраняем в локальный кэш (чтобы не потерять)
+    {
+        auto items = load_local_chats();
+        bool exists = false;
+        for (auto& it : items) {
+            if (it.name == name) {
+                it.filePath = filePath;
+                it.desc = desc;
+                it.imagePath = imagePath;
+                it.url = url;
+                exists = true;
+                break;
+            }
+        }
+        if (!exists) items.push_back({ name, filePath, desc, imagePath, url });
+        save_local_chats(items);
+
+        std::lock_guard<std::mutex> lk(g_cache_mutex);
+        g_chats_cache = items;
+    }
+
+    return server_ok;
 }
 
 bool Auth::remove_chat(const std::string& name) {
     if (name.empty()) return false;
-    std::ifstream in(chats_path());
-    if (!in) return false;
 
-    std::vector<ChatItem> items;
-    std::string n, p, d, i, u;
-    while (std::getline(in, n) && std::getline(in, p)) {
-        if (!std::getline(in, d)) d = "";
-        if (!std::getline(in, i)) i = "";
-        if (!std::getline(in, u)) u = "";
-        if (!n.empty()) items.push_back({ n, p, d, i, u });
-    }
-    in.close();
-
+    // 1. Удаляем локально
+    auto items = load_local_chats();
     std::vector<ChatItem> kept;
     bool removed = false;
     for (auto& it : items) {
         if (it.name == name) { removed = true; continue; }
         kept.push_back(it);
     }
-    if (!removed) return false;
-
-    std::ofstream out(chats_path(), std::ios::trunc);
-    if (!out) return false;
-    for (auto& it : kept) {
-        out << it.name << "\n" << it.filePath << "\n" << it.desc << "\n" << it.imagePath << "\n" << it.url << "\n";
+    save_local_chats(kept);
+    {
+        std::lock_guard<std::mutex> lk(g_cache_mutex);
+        g_chats_cache = kept;
     }
 
-    std::string body = "{\"name\":\"" + name + "\"}";
-    http_request(L"POST", L"/api/chats/remove", body);
-    return true;
+    // 2. Удаляем на сервере
+    std::string body = "{\"name\":\"" + json_escape(name) + "\"}";
+    std::string resp = http_request(L"POST", L"/api/chats/remove", body);
+    return removed || (resp.find("\"ok\":true") != std::string::npos);
 }
 
 static void refresh_chats_impl() {
     std::string resp = http_request(L"GET", L"/api/chats", "");
-    if (resp.empty() || resp.find('[') == std::string::npos) return;
-
-    std::vector<ChatItem> remote;
-    size_t pos = 0;
-    while (true) {
-        size_t b = resp.find('{', pos);
-        if (b == std::string::npos) break;
-        size_t e = resp.find('}', b);
-        if (e == std::string::npos) break;
-        std::string obj = resp.substr(b + 1, e - b - 1);
-        auto field = [&](const std::string& key) {
-            std::string pat = "\"" + key + "\":\"";
-            size_t f = obj.find(pat);
-            if (f == std::string::npos) return std::string();
-            size_t vs = f + pat.size();
-            size_t ve = obj.find('"', vs);
-            return ve == std::string::npos ? std::string() : obj.substr(vs, ve - vs);
-        };
-        ChatItem it;
-        it.name = field("name");
-        it.filePath = field("file");
-        it.desc = field("desc");
-        it.imagePath = field("img");
-        it.url = field("url");
-        if (!it.name.empty() && !it.filePath.empty()) remote.push_back(it);
-        pos = e + 1;
-    }
-
+    auto remote = parse_remote_chats(resp);
     if (remote.empty()) return;
 
-    // добавляем локальные читы, которых нет в remote
-    std::vector<ChatItem> local = Auth::get_chats();
-    for (auto& l : local) {
-        bool exists = false;
-        for (auto& r : remote) {
-            if (r.name == l.name) { exists = true; break; }
-        }
-        if (!exists) remote.push_back(l);
-    }
-
-    std::ofstream out(chats_path(), std::ios::trunc);
-    if (!out) return;
-    for (auto& it : remote) {
-        out << it.name << "\n" << it.filePath << "\n" << it.desc << "\n" << it.imagePath << "\n" << it.url << "\n";
-    }
+    save_local_chats(remote);
+    std::lock_guard<std::mutex> lk(g_cache_mutex);
+    g_chats_cache = remote;
 }
 
 void Auth::refresh_chats(bool blocking) {
@@ -312,6 +372,7 @@ void Auth::refresh_chats(bool blocking) {
     }
 }
 
+// === ПОЛЬЗОВАТЕЛИ ===
 static void refresh_users_impl() {
     std::vector<std::string> list;
     std::string resp = http_request(L"GET", L"/api/users", "");
@@ -337,13 +398,13 @@ static void refresh_users_impl() {
             size_t e = resp.find('}', b);
             if (e == std::string::npos) break;
             std::string obj = resp.substr(b + 1, e - b - 1);
-            auto field = [&](const std::string& key) {
+            auto field = [&](const std::string& key) -> std::string {
                 std::string pat = "\"" + key + "\":\"";
                 size_t f = obj.find(pat);
-                if (f == std::string::npos) return std::string();
+                if (f == std::string::npos) return "";
                 size_t vs = f + pat.size();
                 size_t ve = obj.find('"', vs);
-                return ve == std::string::npos ? std::string() : obj.substr(vs, ve - vs);
+                return ve == std::string::npos ? "" : obj.substr(vs, ve - vs);
             };
             std::string u = field("username"), em = field("email");
             if (!u.empty()) {
