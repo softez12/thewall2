@@ -24,6 +24,7 @@
 #include <atomic>
 #include <mutex>
 #include <fstream>
+#include <algorithm>
 
 #pragma comment(lib, "gdiplus.lib")
 #pragma comment(lib, "winmm.lib")
@@ -85,60 +86,105 @@ struct Theme {
     bool light;
     Gdiplus::Color textMain;
     Gdiplus::Color textDim;
+    Gdiplus::Color glassTop;
+    Gdiplus::Color glassBottom;
+    Gdiplus::Color glassBorder;
+    Gdiplus::Color headerBg;
+    Gdiplus::Color launchA;
+    Gdiplus::Color launchB;
+    Gdiplus::Color adminA;
+    Gdiplus::Color adminB;
+    Gdiplus::Color snow;
 };
 
 static const Theme THEMES[4] = {
     {
         L"дефолт",
-        Gdiplus::Color(255, 201, 184, 255),
-        Gdiplus::Color(255, 169, 139, 255),
-        Gdiplus::Color(255, 180, 150, 255),
-        Gdiplus::Color(255, 10, 10, 13),
-        Gdiplus::Color(255, 18, 18, 22),
-        Gdiplus::Color(90, 160, 160, 175),
-        Gdiplus::Color(90, 120, 120, 135),
+        Gdiplus::Color(255, 235, 75, 88),
+        Gdiplus::Color(255, 165, 40, 55),
+        Gdiplus::Color(255, 230, 70, 85),
+        Gdiplus::Color(255, 10, 12, 22),
+        Gdiplus::Color(255, 18, 14, 30),
+        Gdiplus::Color(80, 60, 110, 230),
+        Gdiplus::Color(70, 230, 60, 85),
         false,
-        Gdiplus::Color(255, 236, 236, 241),
-        Gdiplus::Color(255, 139, 139, 150)
+        Gdiplus::Color(255, 245, 246, 252),
+        Gdiplus::Color(255, 160, 170, 195),
+        Gdiplus::Color(150, 30, 34, 52),
+        Gdiplus::Color(130, 16, 18, 30),
+        Gdiplus::Color(120, 255, 255, 255),
+        Gdiplus::Color(180, 12, 14, 26),
+        Gdiplus::Color(255, 235, 75, 88),
+        Gdiplus::Color(255, 165, 40, 55),
+        Gdiplus::Color(255, 220, 190, 110),
+        Gdiplus::Color(255, 150, 110, 40),
+        Gdiplus::Color(90, 255, 255, 255)
     },
     {
         L"неон",
-        Gdiplus::Color(255, 0, 255, 200),
-        Gdiplus::Color(255, 255, 0, 200),
-        Gdiplus::Color(255, 0, 220, 255),
-        Gdiplus::Color(255, 4, 6, 14),
-        Gdiplus::Color(255, 10, 4, 20),
-        Gdiplus::Color(110, 0, 220, 255),
-        Gdiplus::Color(100, 255, 0, 200),
+        Gdiplus::Color(255, 200, 90, 255),
+        Gdiplus::Color(255, 70, 220, 255),
+        Gdiplus::Color(255, 190, 80, 255),
+        Gdiplus::Color(255, 18, 6, 34),
+        Gdiplus::Color(255, 8, 4, 22),
+        Gdiplus::Color(120, 200, 60, 255),
+        Gdiplus::Color(110, 40, 200, 255),
         false,
-        Gdiplus::Color(255, 240, 255, 255),
-        Gdiplus::Color(255, 160, 200, 210)
+        Gdiplus::Color(255, 245, 230, 255),
+        Gdiplus::Color(255, 175, 150, 220),
+        Gdiplus::Color(170, 40, 14, 70),
+        Gdiplus::Color(150, 16, 6, 40),
+        Gdiplus::Color(170, 200, 90, 255),
+        Gdiplus::Color(180, 14, 6, 30),
+        Gdiplus::Color(255, 200, 80, 255),
+        Gdiplus::Color(255, 110, 60, 220),
+        Gdiplus::Color(255, 70, 220, 255),
+        Gdiplus::Color(255, 30, 140, 220),
+        Gdiplus::Color(120, 230, 180, 255)
     },
     {
         L"летнее",
-        Gdiplus::Color(255, 255, 138, 76),
-        Gdiplus::Color(255, 255, 90, 140),
+        Gdiplus::Color(255, 255, 140, 70),
+        Gdiplus::Color(255, 255, 90, 120),
         Gdiplus::Color(255, 255, 160, 90),
-        Gdiplus::Color(255, 255, 214, 170),
-        Gdiplus::Color(255, 255, 160, 140),
-        Gdiplus::Color(110, 255, 180, 120),
-        Gdiplus::Color(100, 255, 110, 150),
-        true,
-        Gdiplus::Color(255, 40, 20, 20),
-        Gdiplus::Color(255, 120, 80, 70)
+        Gdiplus::Color(255, 110, 95, 100),
+        Gdiplus::Color(255, 40, 70, 90),
+        Gdiplus::Color(160, 255, 170, 90),
+        Gdiplus::Color(140, 255, 110, 130),
+        false,
+        Gdiplus::Color(255, 250, 240, 230),
+        Gdiplus::Color(255, 205, 190, 175),
+        Gdiplus::Color(180, 20, 40, 45),
+        Gdiplus::Color(160, 10, 28, 32),
+        Gdiplus::Color(130, 255, 200, 140),
+        Gdiplus::Color(180, 80, 70, 65),
+        Gdiplus::Color(255, 255, 140, 70),
+        Gdiplus::Color(255, 255, 90, 100),
+        Gdiplus::Color(255, 90, 200, 180),
+        Gdiplus::Color(255, 40, 130, 120),
+        Gdiplus::Color(120, 255, 230, 180)
     },
     {
         L"зимнее",
         Gdiplus::Color(255, 120, 180, 255),
-        Gdiplus::Color(255, 160, 210, 255),
+        Gdiplus::Color(255, 80, 140, 230),
         Gdiplus::Color(255, 150, 200, 255),
-        Gdiplus::Color(255, 225, 238, 255),
-        Gdiplus::Color(255, 190, 210, 240),
-        Gdiplus::Color(110, 160, 210, 255),
-        Gdiplus::Color(100, 130, 170, 230),
-        true,
-        Gdiplus::Color(255, 20, 30, 50),
-        Gdiplus::Color(255, 90, 110, 140)
+        Gdiplus::Color(255, 8, 16, 40),
+        Gdiplus::Color(255, 14, 22, 48),
+        Gdiplus::Color(120, 60, 120, 220),
+        Gdiplus::Color(110, 90, 160, 240),
+        false,
+        Gdiplus::Color(255, 230, 240, 255),
+        Gdiplus::Color(255, 150, 175, 210),
+        Gdiplus::Color(160, 20, 34, 60),
+        Gdiplus::Color(140, 12, 22, 42),
+        Gdiplus::Color(150, 130, 180, 255),
+        Gdiplus::Color(180, 12, 20, 40),
+        Gdiplus::Color(255, 120, 180, 255),
+        Gdiplus::Color(255, 70, 130, 220),
+        Gdiplus::Color(255, 90, 150, 220),
+        Gdiplus::Color(255, 40, 90, 170),
+        Gdiplus::Color(140, 220, 240, 255)
     }
 };
 
@@ -455,30 +501,27 @@ static void soft_shadow(Gdiplus::Graphics& g, Gdiplus::Rect r, int rad, int blur
 
 static void glass_card(Gdiplus::Graphics& g, Gdiplus::Rect r, int rad, bool hi = false) {
     using namespace Gdiplus;
-    soft_shadow(g, r, rad, hi ? 18 : 12, Color(hi ? 90 : 65, 0, 0, 0));
-    if (T().light) {
-        LinearGradientBrush body(
-            PointF((float)r.X, (float)r.Y),
-            PointF((float)r.X, (float)(r.Y + r.Height)),
-            Color(hi ? 235 : 210, 255, 255, 255),
-            Color(hi ? 215 : 190, 240, 244, 252));
-        GraphicsPath p;
-        rrect_path(p, r, rad);
-        g.FillPath(&body, &p);
-    } else {
-        LinearGradientBrush body(
-            PointF((float)r.X, (float)r.Y),
-            PointF((float)r.X, (float)(r.Y + r.Height)),
-            Color(hi ? 150 : 120, 34, 34, 52),
-            Color(hi ? 120 : 90, 16, 16, 26));
-        GraphicsPath p;
-        rrect_path(p, r, rad);
-        g.FillPath(&body, &p);
+    soft_shadow(g, r, rad, hi ? 20 : 14, Color(hi ? 100 : 70, 0, 0, 0));
+
+    Color top = T().glassTop;
+    Color bot = T().glassBottom;
+    if (hi) {
+        top = Color(min(255, (int)top.GetA() + 25), top.GetR(), top.GetG(), top.GetB());
+        bot = Color(min(255, (int)bot.GetA() + 25), bot.GetR(), bot.GetG(), bot.GetB());
     }
-    LinearGradientBrush top(
+
+    LinearGradientBrush body(
+        PointF((float)r.X, (float)r.Y),
+        PointF((float)r.X, (float)(r.Y + r.Height)),
+        top, bot);
+    GraphicsPath p;
+    rrect_path(p, r, rad);
+    g.FillPath(&body, &p);
+
+    LinearGradientBrush hl(
         PointF((float)r.X, (float)r.Y),
         PointF((float)r.X, (float)(r.Y + 70)),
-        Color(30, 255, 255, 255),
+        Color(40, 255, 255, 255),
         Color(0, 255, 255, 255));
     GraphicsPath tp;
     int d = rad * 2;
@@ -486,8 +529,9 @@ static void glass_card(Gdiplus::Graphics& g, Gdiplus::Rect r, int rad, bool hi =
     tp.AddArc(r.X + r.Width - d, r.Y, d, d, 270.0f, 90.0f);
     tp.AddLine(r.X + r.Width, r.Y + 50, r.X, r.Y + 50);
     tp.CloseFigure();
-    g.FillPath(&top, &tp);
-    outline(g, r, rad, Color(hi ? 120 : 75, 255, 255, 255), 1.2f);
+    g.FillPath(&hl, &tp);
+
+    outline(g, r, rad, T().glassBorder, 1.2f);
     outline(g, Rect(r.X + 1, r.Y + 1, r.Width - 2, r.Height - 2), rad,
         Color(35, 255, 255, 255), 1.0f);
 }
@@ -656,59 +700,82 @@ static void build_bg_cache(int W, int H) {
     Graphics g(g_bg_cache);
     g.SetSmoothingMode(SmoothingModeAntiAlias);
 
-    if (T().light) {
-        LinearGradientBrush bg(PointF(0.0f, 0.0f), PointF(0.0f, (float)H),
-            T().bgTop, T().bgBottom);
-        g.FillRectangle(&bg, 0, 0, W, H);
+    LinearGradientBrush bg(PointF(0.0f, 0.0f), PointF((float)W, (float)H),
+        T().bgTop, T().bgBottom);
+    g.FillRectangle(&bg, 0, 0, W, H);
 
+    if (g_theme == THEME_SUMMER) {
         GraphicsPath sun;
-        sun.AddEllipse(W - 260, -160, 420, 420);
+        sun.AddEllipse(W - 420, -180, 620, 620);
         PathGradientBrush sg(&sun);
-        sg.SetCenterPoint(PointF((float)(W - 50), 40.0f));
-        sg.SetCenterColor(T().spot1);
-        Color surround[] = { Color(0, T().spot1.GetR(), T().spot1.GetG(), T().spot1.GetB()) };
+        sg.SetCenterPoint(PointF((float)(W - 120), 80.0f));
+        sg.SetCenterColor(Color(160, 255, 190, 90));
+        Color surround[] = { Color(0, 255, 190, 90) };
         int cnt = 1;
         sg.SetSurroundColors(surround, &cnt);
         g.FillPath(&sg, &sun);
 
-        SolidBrush haze(Color(40, T().bgBottom.GetR(), T().bgBottom.GetG(), T().bgBottom.GetB()));
-        g.FillRectangle(&haze, 0, H - 120, W, 120);
+        SolidBrush cloud(Color(35, 255, 245, 230));
+        g.FillEllipse(&cloud, 80, 150, 220, 60);
+        g.FillEllipse(&cloud, 140, 130, 160, 80);
+        g.FillEllipse(&cloud, W - 520, 120, 260, 60);
+        g.FillEllipse(&cloud, W - 470, 95, 180, 85);
+
+        SolidBrush warm(Color(55, 255, 150, 90));
+        g.FillRectangle(&warm, 0, H - 90, W, 90);
+    } else if (g_theme == THEME_NEON) {
+        GraphicsPath p1;
+        p1.AddEllipse(W - 460, -140, 640, 520);
+        PathGradientBrush g1(&p1);
+        g1.SetCenterPoint(PointF((float)(W - 140), 120.0f));
+        g1.SetCenterColor(Color(140, 200, 60, 255));
+        Color s1[] = { Color(0, 200, 60, 255) };
+        int c1 = 1;
+        g1.SetSurroundColors(s1, &c1);
+        g.FillPath(&g1, &p1);
+
+        GraphicsPath p2;
+        p2.AddEllipse(-120, H - 420, 520, 480);
+        PathGradientBrush g2(&p2);
+        g2.SetCenterPoint(PointF(120.0f, (float)(H - 200)));
+        g2.SetCenterColor(Color(130, 40, 200, 255));
+        Color s2[] = { Color(0, 40, 200, 255) };
+        int c2 = 1;
+        g2.SetSurroundColors(s2, &c2);
+        g.FillPath(&g2, &p2);
+    } else if (g_theme == THEME_WINTER) {
+        GraphicsPath p1;
+        p1.AddEllipse(W / 2 - 420, -220, 840, 520);
+        PathGradientBrush g1(&p1);
+        g1.SetCenterPoint(PointF((float)W / 2, 40.0f));
+        g1.SetCenterColor(Color(130, 70, 130, 230));
+        Color s1[] = { Color(0, 70, 130, 230) };
+        int c1 = 1;
+        g1.SetSurroundColors(s1, &c1);
+        g.FillPath(&g1, &p1);
+
+        SolidBrush ice(Color(70, 30, 60, 120));
+        g.FillRectangle(&ice, 0, H - 100, W, 100);
     } else {
-        bool drew = false;
-        if (!g_bg_path.empty()) {
-            Image img(g_bg_path.c_str());
-            if (img.GetLastStatus() == Ok) {
-                g.DrawImage(&img, 0, 0, W, H);
-                drew = true;
-            }
-        }
-        if (!drew) {
-            LinearGradientBrush bg(PointF(0.0f, 0.0f), PointF((float)W, (float)H),
-                T().bgTop, T().bgBottom);
-            g.FillRectangle(&bg, 0, 0, W, H);
-        }
-        SolidBrush haze(g_theme == THEME_NEON ? Color(90, 4, 6, 14) : Color(85, 8, 10, 22));
-        g.FillRectangle(&haze, 0, 0, W, H);
+        GraphicsPath p1;
+        p1.AddEllipse(40, 20, 420, 360);
+        PathGradientBrush g1(&p1);
+        g1.SetCenterPoint(PointF(250.0f, 200.0f));
+        g1.SetCenterColor(T().spot1);
+        Color s1[] = { Color(0, T().spot1.GetR(), T().spot1.GetG(), T().spot1.GetB()) };
+        int c1 = 1;
+        g1.SetSurroundColors(s1, &c1);
+        g.FillPath(&g1, &p1);
 
-        GraphicsPath bp;
-        bp.AddEllipse(40, 20, 400, 340);
-        PathGradientBrush pg(&bp);
-        pg.SetCenterPoint(PointF(240.0f, 190.0f));
-        pg.SetCenterColor(T().spot1);
-        Color surround[] = { Color(0, T().spot1.GetR(), T().spot1.GetG(), T().spot1.GetB()) };
-        int cnt = 1;
-        pg.SetSurroundColors(surround, &cnt);
-        g.FillPath(&pg, &bp);
-
-        GraphicsPath rp;
-        rp.AddEllipse(660, 360, 340, 320);
-        PathGradientBrush pg2(&rp);
-        pg2.SetCenterPoint(PointF(830.0f, 520.0f));
-        pg2.SetCenterColor(T().spot2);
-        Color surround2[] = { Color(0, T().spot2.GetR(), T().spot2.GetG(), T().spot2.GetB()) };
-        int cnt2 = 1;
-        pg2.SetSurroundColors(surround2, &cnt2);
-        g.FillPath(&pg2, &rp);
+        GraphicsPath p2;
+        p2.AddEllipse(W - 420, H - 420, 460, 420);
+        PathGradientBrush g2(&p2);
+        g2.SetCenterPoint(PointF((float)(W - 180), (float)(H - 200)));
+        g2.SetCenterColor(T().spot2);
+        Color s2[] = { Color(0, T().spot2.GetR(), T().spot2.GetG(), T().spot2.GetB()) };
+        int c2 = 1;
+        g2.SetSurroundColors(s2, &c2);
+        g.FillPath(&g2, &p2);
     }
 
     g_bg_cache_w = W;
@@ -765,13 +832,13 @@ void UI::render(HDC hdc) {
         g_snowY[i] += g_snowV[i] * 1.2f;
         g_snowX[i] += sinf((float)t / 2500.0f + i * 0.6f) * 0.25f;
         if (g_snowY[i] > H) { g_snowY[i] = -4; g_snowX[i] = (float)(rand() % W); }
-        SolidBrush core(Color(90, 255, 255, 255));
+        SolidBrush core(T().snow);
         g.FillEllipse(&core, g_snowX[i], g_snowY[i], g_snowR[i] * 2, g_snowR[i] * 2);
     }
 
-    SolidBrush header(Color(85, 18, 20, 32));
+    SolidBrush header(T().headerBg);
     g.FillRectangle(&header, 0, 0, W, 58);
-    Pen divider(Color(45, 255, 255, 255), 1.0f);
+    Pen divider(Color(50, T().accent1.GetR(), T().accent1.GetG(), T().accent1.GetB()), 1.0f);
     g.DrawLine(&divider, 0, 58, W, 58);
 
     FontFamily ff(L"Segoe UI");
@@ -1063,7 +1130,7 @@ void UI::render(HDC hdc) {
         }
 
         Rect lb(cx + 30, cy + ch - 64, 260, 44);
-        glow_button(g, lb, 10, T().accent1, T().accent2, hit(g_mx, g_my, lb) ? 1.0f : 0.0f, T().accentGlow);
+        glow_button(g, lb, 10, T().launchA, T().launchB, hit(g_mx, g_my, lb) ? 1.0f : 0.0f, T().accentGlow);
         txt_center(g, L"LAUNCH FOR CS2", fBtn, (float)(lb.X + lb.Width / 2), (float)(lb.Y + 12), Color(255, 255, 255, 255));
 
         Rect bb(cx + cw - 190, cy + ch - 64, 160, 44);
@@ -1075,6 +1142,24 @@ void UI::render(HDC hdc) {
     } else {
         txt_center(g, L"Dashboard", fTitle, (float)W / 2, 92.0f, textMain);
         txt_center(g, L"Ваше рабочее пространство", fSub, (float)W / 2, 130.0f, textDim);
+
+        {
+            const int dotY = 158;
+            const int dotR = 4;
+            const int dotGap = 22;
+            const int total = 7;
+            int startDotX = W / 2 - (total - 1) * dotGap / 2;
+            static const int dots[7][3] = {
+                {235, 75, 88}, {255, 180, 70}, {255, 140, 70}, {120, 210, 255},
+                {200, 120, 255}, {120, 255, 180}, {255, 90, 140}
+            };
+            for (int i = 0; i < total; ++i) {
+                SolidBrush b(Color(255, dots[i][0], dots[i][1], dots[i][2]));
+                g.FillEllipse(&b, startDotX + i * dotGap - dotR, dotY - dotR, dotR * 2, dotR * 2);
+            }
+            Pen line(Color(60, 255, 255, 255), 1.0f);
+            g.DrawLine(&line, W / 2 - 220, dotY + 14, W / 2 + 220, dotY + 14);
+        }
 
         int totalW = 900, sideW = 260, workW = 620, gap = 20;
         int startX = (W - totalW) / 2;
@@ -1098,7 +1183,7 @@ void UI::render(HDC hdc) {
         }
 
         Rect lb(startX + 16, topY + colH - 62, sideW - 32, 46);
-        glow_button(g, lb, 10, T().accent1, T().accent2, hit(g_mx, g_my, lb) ? 1.0f : 0.0f, T().accentGlow);
+        glow_button(g, lb, 10, T().launchA, T().launchB, hit(g_mx, g_my, lb) ? 1.0f : 0.0f, T().accentGlow);
         txt_center(g, L"LAUNCH FOR CS2", fBtn, (float)(lb.X + lb.Width / 2), (float)(lb.Y + 13), Color(255, 255, 255, 255));
 
         int wx = startX + sideW + gap;
@@ -1112,9 +1197,9 @@ void UI::render(HDC hdc) {
 
         if (is_admin_user()) {
             Rect ap(wx + workW - 220, topY + colH - 60, 196, 46);
-            glow_button(g, ap, 10, Color(255, 110, 95, 65), Color(255, 70, 60, 40), hit(g_mx, g_my, ap) ? 1.0f : 0.0f, T().accentGlow);
-            outline(g, ap, 10, Color(190, 220, 175, 110), 1.1f);
-            txt_center(g, L"ADMIN PANEL", fBtn, (float)(ap.X + ap.Width / 2), (float)(ap.Y + 13), Color(255, 248, 214, 150));
+            glow_button(g, ap, 10, T().adminA, T().adminB, hit(g_mx, g_my, ap) ? 1.0f : 0.0f, T().adminA);
+            outline(g, ap, 10, Color(180, 255, 255, 255), 1.1f);
+            txt_center(g, L"ADMIN PANEL", fBtn, (float)(ap.X + ap.Width / 2), (float)(ap.Y + 13), Color(255, 255, 250, 235));
         }
 
         std::wstring wn = to_ws(g_acc.username);
