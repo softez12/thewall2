@@ -1,6 +1,5 @@
 #include "auth.hpp"
 #include "crypto.hpp"
-#include "injector.hpp"
 #include "json.hpp"
 
 #include <fstream>
@@ -103,7 +102,6 @@ static std::string http_request(const wchar_t* method, const std::wstring& path,
     return result;
 }
 
-// === локальный кэш ===
 static std::vector<ChatItem> load_local_chats() {
     std::vector<ChatItem> res;
     std::ifstream f(chats_path());
@@ -136,7 +134,6 @@ static void save_local_chats(const std::vector<ChatItem>& items) {
     }
 }
 
-// === парсинг ответа сервера ===
 static std::vector<ChatItem> parse_remote_chats(const std::string& resp) {
     std::vector<ChatItem> remote;
     if (resp.empty() || resp.find('[') == std::string::npos) return remote;
@@ -168,7 +165,16 @@ static std::vector<ChatItem> parse_remote_chats(const std::string& resp) {
     return remote;
 }
 
-// === аккаунты ===
+static void refresh_chats_impl() {
+    std::string resp = http_request(L"GET", L"/api/chats", "");
+    std::vector<ChatItem> remote = parse_remote_chats(resp);
+    if (remote.empty()) return;
+
+    save_local_chats(remote);
+    std::lock_guard<std::mutex> lk(g_cache_mutex);
+    g_chats_cache = remote;
+}
+
 Account Auth::register_account(const std::string& u, const std::string& email, const std::string& p) {
     Account a;
     if (u.empty() || p.empty() || email.empty()) return a;
@@ -267,7 +273,6 @@ Account Auth::load_session() {
 
 void Auth::clear_session() { std::remove(session_path().c_str()); }
 
-// === библиотека читов ===
 std::vector<ChatItem> Auth::get_chats() {
     std::string resp = http_request(L"GET", L"/api/chats", "");
     std::vector<ChatItem> remote = parse_remote_chats(resp);
@@ -356,16 +361,6 @@ bool Auth::remove_chat(const std::string& name) {
     std::string body = "{\"name\":\"" + json_escape(name) + "\"}";
     std::string resp = http_request(L"POST", L"/api/chats/remove", body);
     return removed || (resp.find("\"ok\":true") != std::string::npos);
-}
-
-static void refresh_chats_impl() {
-    std::string resp = http_request(L"GET", L"/api/chats", "");
-    std::vector<ChatItem> remote = parse_remote_chats(resp);
-    if (remote.empty()) return;
-
-    save_local_chats(remote);
-    std::lock_guard<std::mutex> lk(g_cache_mutex);
-    g_chats_cache = remote;
 }
 
 void Auth::refresh_chats(bool blocking) {
