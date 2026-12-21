@@ -743,7 +743,7 @@ void UI::render(HDC hdc) {
 
     g_cur_theme = blended_theme();
 
-    const int W = 1000, H = 700;
+    const int W = 1100, H = 700;
     build_bg_cache(W, H);
 
     if (!g_frame_buffer || g_frame_buffer->GetWidth() != (UINT)W || g_frame_buffer->GetHeight() != (UINT)H) {
@@ -769,13 +769,12 @@ void UI::render(HDC hdc) {
     Color textMain = T().textMain;
     Color textDim = T().textDim;
 
-    // === ВЕРХНЯЯ ШАПКА ===
+    // === ШАПКА ===
     SolidBrush header(T().headerBg);
     g.FillRectangle(&header, 0, 0, W, 76);
     Pen div(Color(40, 255, 255, 255), 1.0f);
     g.DrawLine(&div, 0, 76, W, 76);
 
-    // лого
     rrect(g, Rect(22, 20, 36, 36), 10, T().accent1);
     txt_center(g, L"W", fBtn, 40.0f, 29.0f, Color(255, 255, 255, 255));
 
@@ -787,7 +786,6 @@ void UI::render(HDC hdc) {
     outline(g, verRect, 7, Color(120, T().accent1.GetR(), T().accent1.GetG(), T().accent1.GetB()), 1.0f);
     txt_center(g, L"v2.0", fTiny, 228.0f, 32.0f, textMain);
 
-    // правые кнопки: YT, VK, тема, профиль, выйти, крестик
     Rect ytRect(712, 24, 40, 36);
     rrect(g, ytRect, 10, Color((BYTE)(30 + 120 * g_hover_yt), 40, 44, 60));
     outline(g, ytRect, 10, Color((BYTE)(70 + 80 * g_hover_yt), 255, 255, 255), 1.0f);
@@ -808,7 +806,7 @@ void UI::render(HDC hdc) {
         rrect(g, prof, 10, Color(255, 40, 44, 60));
         outline(g, prof, 10, Color(70, 255, 255, 255), 1.0f);
         std::wstring un = to_ws(g_acc.username);
-        std::wstring ui = un.empty() ? L"USER" : un.substr(0, 2);
+        std::wstring ui = un.empty() ? L"US" : un.substr(0, 2);
         rrect(g, Rect(858, 29, 26, 26), 7, Color(255, 70, 90, 140));
         txt_center(g, ui.c_str(), fTiny, 871.0f, 37.0f, Color(255, 255, 255, 255));
         txt(g, un.c_str(), fTiny, 890.0f, 30.0f, textMain);
@@ -831,7 +829,6 @@ void UI::render(HDC hdc) {
     g.DrawLine(&cp, 1047, 37, 1057, 47);
     g.DrawLine(&cp, 1057, 37, 1047, 47);
 
-    // === КОНТЕНТ ПО ЦЕНТРУ ===
     float pa = g_panel_anim;
     float ease = 1.0f - (1.0f - pa) * (1.0f - pa);
     int slideY = (int)(14.0f * (1.0f - ease));
@@ -914,7 +911,6 @@ void UI::render(HDC hdc) {
 
         txt_center(g, g_status.c_str(), fSmall, (float)W / 2, (float)(cy + ch + 18), T().accent1);
     } else if (g_admin_panel && is_admin_user()) {
-        // === АДМИН ПАНЕЛЬ (только ShowYT) ===
         int totalW = 900, leftW = 300, rightW = 580, gap = 20;
         int startX = (W - totalW) / 2;
         int topY = 120 + slideY, colH = 470;
@@ -1074,8 +1070,7 @@ void UI::render(HDC hdc) {
 
         txt_center(g, g_status.c_str(), fSmall, (float)W / 2, (float)(cy + ch + 18), T().accent1);
     } else {
-        // === ДАШБОРД по дизайну ===
-        // статус клиента
+        // === ДАШБОРД ===
         Rect pill(W / 2 - 105, 92 + slideY, 210, 24);
         rrect(g, pill, 12, Color(60, 30, 34, 48));
         outline(g, pill, 12, Color(60, 255, 255, 255), 1.0f);
@@ -1085,7 +1080,6 @@ void UI::render(HDC hdc) {
         txt_center(g, L"Dashboard", fTitle, (float)W / 2, (float)(124 + slideY), textMain);
         txt_center(g, L"Ваше рабочее пространство", fSub, (float)W / 2, (float)(158 + slideY), textDim);
 
-        // 4 цветные точки
         const int dotY = 184 + slideY;
         const int dotGap = 18;
         static const int dots[4][3] = {
@@ -1097,7 +1091,6 @@ void UI::render(HDC hdc) {
             g.FillEllipse(&b, startDotX + i * dotGap - 4, dotY - 4, 8, 8);
         }
 
-        // левая панель COMMUNITY
         int leftX = 40, leftY = 220 + slideY, leftW = 260, leftH = 380;
         panel_card(g, Rect(leftX, leftY, leftW, leftH), 14);
 
@@ -1107,7 +1100,6 @@ void UI::render(HDC hdc) {
         std::wstring cntTxt = std::to_wstring(g_chats.size()) + L" активных";
         txt_center(g, cntTxt.c_str(), fTiny, (float)(cnt.X + 33), (float)(cnt.Y + 5), textDim);
 
-        // поиск
         Rect srch(leftX + 14, leftY + 40, leftW - 28, 30);
         rrect(g, srch, 8, Color(30, 255, 255, 255));
         outline(g, srch, 8, Color(50, 255, 255, 255), 1.0f);
@@ -1139,7 +1131,6 @@ void UI::render(HDC hdc) {
             }
         }
 
-        // правая панель WORKSPACE
         int rightX = leftX + leftW + 20;
         int rightW = W - rightX - 40;
         panel_card(g, Rect(rightX, leftY, rightW, leftH), 14);
@@ -1151,7 +1142,6 @@ void UI::render(HDC hdc) {
 
         rrect(g, Rect(rightX + 18, leftY + 40, rightW - 36, 1), 1, Color(30, 255, 255, 255));
 
-        // иконка монитора + текст
         Rect mon(rightX + rightW / 2 - 24, leftY + 78, 48, 48);
         rrect(g, mon, 12, Color(40, 60, 66, 86));
         outline(g, mon, 12, Color(80, 255, 255, 255), 1.0f);
@@ -1163,7 +1153,6 @@ void UI::render(HDC hdc) {
         txt_center(g, L"запустить инжектор вместе с CS2.", fTiny,
             (float)(rightX + rightW / 2), (float)(leftY + 178), textDim);
 
-        // три карточки статуса
         int cardY = leftY + 220;
         int cardW = (rightW - 36 - 24) / 3;
         const wchar_t* cardTitles[3] = { L"Процесс CS2", L"Инжектор", L"Защита" };
@@ -1178,14 +1167,14 @@ void UI::render(HDC hdc) {
             txt(g, cardValues[i], fSmall, (float)(c.X + 34), (float)(c.Y + 26), textMain);
         }
 
-        // нижняя статус-строка внутри WORKSPACE
+        // ИСПРАВЛЕНО: .c_str() для wstring
         Rect log(rightX + 18, leftY + leftH - 46, rightW - 36, 30);
         rrect(g, log, 8, Color(40, 50, 26, 34));
         outline(g, log, 8, Color(80, 190, 70, 80), 1.0f);
-        txt(g, L"✓ " + g_status, fTiny, (float)(log.X + 12), (float)(log.Y + 10), Color(255, 235, 120, 130));
+        std::wstring logTxt = L"✓ " + g_status;
+        txt(g, logTxt.c_str(), fTiny, (float)(log.X + 12), (float)(log.Y + 10), Color(255, 235, 120, 130));
         txt_right(g, L"23:14:08", fTiny, (float)(log.X + log.Width - 12), (float)(log.Y + 10), textDim);
 
-        // нижняя полоса
         SolidBrush foot(T().headerBg);
         g.FillRectangle(&foot, 0, H - 74, W, 74);
         Pen fdiv(Color(40, 255, 255, 255), 1.0f);
@@ -1202,13 +1191,11 @@ void UI::render(HDC hdc) {
         rrect(g, f5, 5, Color(60, 255, 255, 255));
         txt_center(g, L"F5", fTiny, (float)(f5.X + 17), (float)(f5.Y + 5), textMain);
 
-        // кнопка LAUNCH FOR CS2
         Rect lb(W - 260, H - 58, 220, 42);
         g_hover_launch = hit(g_mx, g_my, lb) ? 1.0f : 0.0f;
         glow_button(g, lb, 12, T().launchA, T().launchB, g_hover_launch, T().accentGlow);
         txt_center(g, L"LAUNCH FOR CS2", fBtn, (float)(lb.X + lb.Width / 2), (float)(lb.Y + 14), Color(255, 255, 255, 255));
 
-        // админ-панель — только если ShowYT
         if (is_admin_user()) {
             Rect ap(W - 480, H - 58, 200, 42);
             g_hover_admin = hit(g_mx, g_my, ap) ? 1.0f : 0.0f;
@@ -1231,7 +1218,7 @@ void UI::on_click(int x, int y) {
 
     if (g_theme_panel) {
         int cw = 520, ch = 400;
-        int cx = 1000 / 2 - cw / 2, cy = 150;
+        int cx = 1100 / 2 - cw / 2, cy = 150;
         for (int i = 0; i < 4; i++) {
             Rect row(cx + 30, cy + 26 + i * 84, cw - 60, 66);
             if (hit(x, y, row)) {
@@ -1246,7 +1233,7 @@ void UI::on_click(int x, int y) {
                 return;
             }
         }
-        if (x >= 430 && x <= 570 && y >= 610 && y <= 650) {
+        if (x >= 480 && x <= 620 && y >= 610 && y <= 650) {
             g_click_pulse = 1.0f;
             g_theme_panel = false;
         }
@@ -1255,7 +1242,7 @@ void UI::on_click(int x, int y) {
 
     if (!g_logged) {
         int cw = 340, ch = g_reg ? 470 : 370;
-        int cx = 1000 / 2 - cw / 2, cy = g_reg ? 148 : 180;
+        int cx = 1100 / 2 - cw / 2, cy = g_reg ? 148 : 180;
         int fx = cx + 30, fw = cw - 60;
 
         if (x >= fx && x <= fx + fw && y >= cy + 80 && y <= cy + 122) g_field = 0;
@@ -1288,10 +1275,10 @@ void UI::on_click(int x, int y) {
         }
     } else if (g_admin_panel && is_admin_user()) {
         int totalW = 900, leftW = 300, rightW = 580, gap = 20;
-        int startX = (1000 - totalW) / 2;
+        int startX = (1100 - totalW) / 2;
         int topY = 120;
 
-        if (x >= 430 && x <= 570 && y >= 610 && y <= 650) {
+        if (x >= 480 && x <= 620 && y >= 610 && y <= 650) {
             g_click_pulse = 1.0f;
             g_admin_panel = false;
         }
@@ -1372,7 +1359,7 @@ void UI::on_click(int x, int y) {
         }
     } else if (g_chat_view && g_selected_chat >= 0 && g_selected_chat < (int)g_chats.size()) {
         int cw = 760, ch = 460;
-        int cx = 1000 / 2 - cw / 2, cy = 150;
+        int cx = 1100 / 2 - cw / 2, cy = 150;
         if (x >= cx + 30 && x <= cx + 290 && y >= cy + ch - 64 && y <= cy + ch - 20) {
             g_click_pulse = 1.0f;
             const ChatItem& c = g_chats[g_selected_chat];
@@ -1385,8 +1372,8 @@ void UI::on_click(int x, int y) {
             g_chat_view = false;
         }
     } else {
-        // клик по левой панели COMMUNITY
-        int leftX = 40, leftY = 220, leftW = 260;
+        // ИСПРАВЛЕНО: leftH определена локально
+        int leftX = 40, leftY = 220, leftW = 260, leftH = 380;
         if (x >= leftX && x <= leftX + leftW && y >= leftY + 80 && y <= leftY + leftH - 80) {
             int idx = (y - (leftY + 80)) / 40;
             if (idx >= 0 && idx < (int)g_chats.size()) {
@@ -1396,8 +1383,7 @@ void UI::on_click(int x, int y) {
             }
         }
 
-        // LAUNCH FOR CS2
-        if (x >= 740 && x <= 960 && y >= 642 && y <= 684) {
+        if (x >= 840 && x <= 1060 && y >= 642 && y <= 684) {
             g_click_pulse = 1.0f;
             if (g_selected_chat >= 0 && g_selected_chat < (int)g_chats.size()) {
                 const ChatItem& c = g_chats[g_selected_chat];
@@ -1410,8 +1396,7 @@ void UI::on_click(int x, int y) {
             }
         }
 
-        // ADMIN PANEL — только ShowYT
-        if (x >= 520 && x <= 720 && y >= 642 && y <= 684 && is_admin_user()) {
+        if (x >= 620 && x <= 820 && y >= 642 && y <= 684 && is_admin_user()) {
             g_click_pulse = 1.0f;
             g_admin_panel = true;
             g_admin_field = -1;
