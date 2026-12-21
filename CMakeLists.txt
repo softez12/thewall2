@@ -28,7 +28,7 @@ target_link_libraries(TheWall2
 )
 
 if(MSVC)
-    target_compile_options(TheWall2 PRIVATE /MT)
+    target_compile_options(TheWall2 PRIVATE /MT /utf-8)
 endif()
 
 if(EXISTS "${CMAKE_SOURCE_DIR}/resources/bg.png")
