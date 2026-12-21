@@ -12,6 +12,7 @@
 #include <thread>
 #include <atomic>
 #include <mutex>
+#include <chrono>
 
 #pragma comment(lib, "winhttp.lib")
 
@@ -102,6 +103,7 @@ static std::string http_request(const wchar_t* method, const std::wstring& path,
     return result;
 }
 
+// === локальный кэш ===
 static std::vector<ChatItem> load_local_chats() {
     std::vector<ChatItem> res;
     std::ifstream f(chats_path());
@@ -112,7 +114,12 @@ static std::vector<ChatItem> load_local_chats() {
     while (std::getline(f, line)) {
         buf.push_back(line);
         if (buf.size() == 5) {
-            ChatItem it{ buf[0], buf[1], buf[2], buf[3], buf[4] };
+            ChatItem it;
+            it.name = buf[0];
+            it.filePath = buf[1];
+            it.desc = buf[2];
+            it.imagePath = buf[3];
+            it.url = buf[4];
             if (!it.name.empty()) res.push_back(it);
             buf.clear();
         }
@@ -123,12 +130,13 @@ static std::vector<ChatItem> load_local_chats() {
 static void save_local_chats(const std::vector<ChatItem>& items) {
     std::ofstream out(chats_path(), std::ios::trunc);
     if (!out) return;
-    for (auto& it : items) {
+    for (const auto& it : items) {
         out << it.name << "\n" << it.filePath << "\n" << it.desc << "\n"
             << it.imagePath << "\n" << it.url << "\n";
     }
 }
 
+// === парсинг ответа сервера ===
 static std::vector<ChatItem> parse_remote_chats(const std::string& resp) {
     std::vector<ChatItem> remote;
     if (resp.empty() || resp.find('[') == std::string::npos) return remote;
@@ -160,6 +168,7 @@ static std::vector<ChatItem> parse_remote_chats(const std::string& resp) {
     return remote;
 }
 
+// === аккаунты ===
 Account Auth::register_account(const std::string& u, const std::string& email, const std::string& p) {
     Account a;
     if (u.empty() || p.empty() || email.empty()) return a;
@@ -258,9 +267,10 @@ Account Auth::load_session() {
 
 void Auth::clear_session() { std::remove(session_path().c_str()); }
 
+// === библиотека читов ===
 std::vector<ChatItem> Auth::get_chats() {
     std::string resp = http_request(L"GET", L"/api/chats", "");
-    auto remote = parse_remote_chats(resp);
+    std::vector<ChatItem> remote = parse_remote_chats(resp);
 
     if (!remote.empty()) {
         save_local_chats(remote);
@@ -297,7 +307,7 @@ bool Auth::add_chat(const std::string& name, const std::string& filePath,
     }
 
     {
-        auto items = load_local_chats();
+        std::vector<ChatItem> items = load_local_chats();
         bool exists = false;
         for (auto& it : items) {
             if (it.name == name) {
@@ -309,7 +319,15 @@ bool Auth::add_chat(const std::string& name, const std::string& filePath,
                 break;
             }
         }
-        if (!exists) items.push_back({ name, filePath, desc, imagePath, url });
+        if (!exists) {
+            ChatItem ni;
+            ni.name = name;
+            ni.filePath = filePath;
+            ni.desc = desc;
+            ni.imagePath = imagePath;
+            ni.url = url;
+            items.push_back(ni);
+        }
         save_local_chats(items);
 
         std::lock_guard<std::mutex> lk(g_cache_mutex);
@@ -322,10 +340,10 @@ bool Auth::add_chat(const std::string& name, const std::string& filePath,
 bool Auth::remove_chat(const std::string& name) {
     if (name.empty()) return false;
 
-    auto items = load_local_chats();
+    std::vector<ChatItem> items = load_local_chats();
     std::vector<ChatItem> kept;
     bool removed = false;
-    for (auto& it : items) {
+    for (const auto& it : items) {
         if (it.name == name) { removed = true; continue; }
         kept.push_back(it);
     }
@@ -342,7 +360,7 @@ bool Auth::remove_chat(const std::string& name) {
 
 static void refresh_chats_impl() {
     std::string resp = http_request(L"GET", L"/api/chats", "");
-    auto remote = parse_remote_chats(resp);
+    std::vector<ChatItem> remote = parse_remote_chats(resp);
     if (remote.empty()) return;
 
     save_local_chats(remote);
