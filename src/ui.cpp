@@ -9,7 +9,6 @@
 #include <objidl.h>
 #include <gdiplus.h>
 #include <mmsystem.h>
-#include <mciapi.h>
 #include <commctrl.h>
 #include <windowsx.h>
 #include <dwmapi.h>
@@ -50,16 +49,21 @@ static int g_admin_field = -1;
 static ULONG_PTR g_token = 0;
 static int g_mx = -1, g_my = -1;
 static float g_snowX[40], g_snowY[40], g_snowV[40], g_snowR[40];
-static std::wstring g_click_sound;
 static std::wstring g_bg_path;
 
+// === анимации ===
 static float g_anim_alpha = 0.0f;
 static float g_hover_yt = 0.0f, g_hover_vk = 0.0f, g_hover_logout = 0.0f, g_hover_close = 0.0f, g_hover_theme = 0.0f;
 static float g_panel_anim = 0.0f;
+static float g_window_alpha = 0.0f;
+static float g_click_pulse = 0.0f;
 static int g_last_screen = -1;
+static float g_theme_blend = 1.0f;
+static int g_prev_theme = 0;
 
 static Gdiplus::Bitmap* g_bg_cache = nullptr;
 static int g_bg_cache_w = 0, g_bg_cache_h = 0;
+static int g_bg_last_theme = -1;
 static Gdiplus::Bitmap* g_frame_buffer = nullptr;
 
 static std::atomic<bool> g_inject_busy{ false };
@@ -187,7 +191,39 @@ static const Theme THEMES[4] = {
     }
 };
 
-static Theme& T() { return const_cast<Theme&>(THEMES[g_theme]); }
+static Gdiplus::Color lerp_color(const Gdiplus::Color& a, const Gdiplus::Color& b, float t) {
+    auto L = [&](int x, int y) { return (BYTE)(x + (y - x) * t + 0.5f); };
+    return Gdiplus::Color(L(a.GetA(), b.GetA()), L(a.GetR(), b.GetR()), L(a.GetG(), b.GetG()), L(a.GetB(), b.GetB()));
+}
+
+static Theme blended_theme() {
+    if (g_theme_blend >= 0.999f) return THEMES[g_theme];
+    const Theme& a = THEMES[g_prev_theme];
+    const Theme& b = THEMES[g_theme];
+    Theme r = b;
+    r.accent1 = lerp_color(a.accent1, b.accent1, g_theme_blend);
+    r.accent2 = lerp_color(a.accent2, b.accent2, g_theme_blend);
+    r.accentGlow = lerp_color(a.accentGlow, b.accentGlow, g_theme_blend);
+    r.bgTop = lerp_color(a.bgTop, b.bgTop, g_theme_blend);
+    r.bgBottom = lerp_color(a.bgBottom, b.bgBottom, g_theme_blend);
+    r.spot1 = lerp_color(a.spot1, b.spot1, g_theme_blend);
+    r.spot2 = lerp_color(a.spot2, b.spot2, g_theme_blend);
+    r.textMain = lerp_color(a.textMain, b.textMain, g_theme_blend);
+    r.textDim = lerp_color(a.textDim, b.textDim, g_theme_blend);
+    r.glassTop = lerp_color(a.glassTop, b.glassTop, g_theme_blend);
+    r.glassBottom = lerp_color(a.glassBottom, b.glassBottom, g_theme_blend);
+    r.glassBorder = lerp_color(a.glassBorder, b.glassBorder, g_theme_blend);
+    r.headerBg = lerp_color(a.headerBg, b.headerBg, g_theme_blend);
+    r.launchA = lerp_color(a.launchA, b.launchA, g_theme_blend);
+    r.launchB = lerp_color(a.launchB, b.launchB, g_theme_blend);
+    r.adminA = lerp_color(a.adminA, b.adminA, g_theme_blend);
+    r.adminB = lerp_color(a.adminB, b.adminB, g_theme_blend);
+    r.snow = lerp_color(a.snow, b.snow, g_theme_blend);
+    return r;
+}
+
+static Theme g_cur_theme;
+static Theme& T() { return g_cur_theme; }
 
 static std::wstring theme_path() {
     wchar_t p[MAX_PATH];
@@ -203,21 +239,13 @@ static void load_theme() {
     int v = 0;
     f >> v;
     if (v >= 0 && v < 4) g_theme = v;
+    g_prev_theme = g_theme;
+    g_theme_blend = 1.0f;
 }
 
 static void save_theme() {
     std::ofstream f(theme_path(), std::ios::trunc);
     f << g_theme;
-}
-
-static bool is_audio_ext(const std::wstring& p) {
-    if (p.size() < 4) return false;
-    size_t dot = p.find_last_of(L'.');
-    if (dot == std::wstring::npos) return false;
-    std::wstring e = p.substr(dot + 1);
-    for (auto& c : e) c = (wchar_t)towlower(c);
-    return e == L"mp3" || e == L"wav" || e == L"ogg" || e == L"m4a" ||
-           e == L"wma" || e == L"aac" || e == L"flac";
 }
 
 static std::wstring exe_dir() {
@@ -246,32 +274,6 @@ static std::wstring cheat_dll_path() {
     return cheats_dir() + L"\\cheat.dll";
 }
 
-static std::wstring find_audio_in_dir(const std::wstring& dir) {
-    WIN32_FIND_DATAW fd;
-    HANDLE h = FindFirstFileW((dir + L"\\*").c_str(), &fd);
-    if (h == INVALID_HANDLE_VALUE) return L"";
-    std::wstring best;
-    do {
-        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
-        std::wstring name = fd.cFileName;
-        if (is_audio_ext(name)) { best = dir + L"\\" + name; break; }
-    } while (FindNextFileW(h, &fd));
-    FindClose(h);
-    return best;
-}
-
-static std::wstring find_click_sound() {
-    std::wstring dir = exe_dir();
-    std::vector<std::wstring> dirs = {
-        dir + L"\\resources", dir, L"resources", L"..\\resources", L"..\\..\\resources"
-    };
-    for (auto& d : dirs) {
-        std::wstring found = find_audio_in_dir(d);
-        if (!found.empty()) return found;
-    }
-    return L"";
-}
-
 static std::wstring find_bg() {
     std::wstring dir = exe_dir();
     std::vector<std::wstring> cands = {
@@ -286,27 +288,6 @@ static std::wstring find_bg() {
         if (a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY)) return c;
     }
     return L"";
-}
-
-static void click() {
-    if (g_click_sound.empty()) g_click_sound = find_click_sound();
-    if (!g_click_sound.empty()) {
-        std::wstring ext = g_click_sound.substr(g_click_sound.find_last_of(L'.') + 1);
-        for (auto& c : ext) c = (wchar_t)towlower(c);
-        if (ext == L"wav") {
-            PlaySoundW(g_click_sound.c_str(), nullptr, SND_FILENAME | SND_ASYNC | SND_NODEFAULT);
-            return;
-        }
-        std::thread([] {
-            std::wstring mci = L"open \"" + g_click_sound + L"\" type mpegvideo alias click";
-            if (mciSendStringW(mci.c_str(), nullptr, 0, nullptr) == 0) {
-                mciSendStringW(L"play click from 0", nullptr, 0, nullptr);
-                mciSendStringW(L"close click", nullptr, 0, nullptr);
-            }
-        }).detach();
-        return;
-    }
-    PlaySoundW(L"Windows Ding", nullptr, SND_ALIAS | SND_ASYNC | SND_NODEFAULT);
 }
 
 static std::wstring to_ws(const std::string& s) {
@@ -384,7 +365,6 @@ static std::wstring resolve_dll_path(const std::wstring& raw) {
 
 static bool download_file(const std::wstring& url, const std::wstring& outPath, std::string& err) {
     std::wstring finalUrl = direct_download_url(url);
-
     URL_COMPONENTS uc{};
     uc.dwStructSize = sizeof(uc);
     wchar_t host[256] = { 0 };
@@ -542,6 +522,14 @@ static void glass_card(Gdiplus::Graphics& g, Gdiplus::Rect r, int rad, bool hi =
 static void glow_button(Gdiplus::Graphics& g, Gdiplus::Rect r, int rad,
                         Gdiplus::Color c1, Gdiplus::Color c2, float hover, Gdiplus::Color glow) {
     using namespace Gdiplus;
+
+    // сжатие кнопки при нажатии
+    if (g_click_pulse > 0.01f) {
+        int sx = (int)(r.Width * 0.03f * g_click_pulse);
+        int sy = (int)(r.Height * 0.03f * g_click_pulse);
+        r = Rect(r.X + sx / 2, r.Y + sy / 2, r.Width - sx, r.Height - sy);
+    }
+
     if (hover > 0.01f) {
         for (int i = 10; i >= 1; --i) {
             int a = (int)((3 + (10 - i) * 2) * hover);
@@ -695,8 +683,7 @@ static void inject_async(const std::wstring& dllRaw, const std::wstring& url, co
 
 static void build_bg_cache(int W, int H) {
     using namespace Gdiplus;
-    static int last_theme = -1;
-    if (g_bg_cache && g_bg_cache_w == W && g_bg_cache_h == H && last_theme == g_theme) return;
+    if (g_bg_cache && g_bg_cache_w == W && g_bg_cache_h == H && g_bg_last_theme == g_theme) return;
     if (g_bg_cache) { delete g_bg_cache; g_bg_cache = nullptr; }
 
     g_bg_cache = new Bitmap(W, H, PixelFormat32bppPARGB);
@@ -783,7 +770,7 @@ static void build_bg_cache(int W, int H) {
 
     g_bg_cache_w = W;
     g_bg_cache_h = H;
-    last_theme = g_theme;
+    g_bg_last_theme = g_theme;
 }
 
 static void update_animations() {
@@ -801,6 +788,9 @@ static void update_animations() {
     int screen = g_theme_panel ? 5 : (!g_logged ? 0 : (g_admin_panel ? 1 : (g_chat_view ? 2 : 3)));
     if (screen != g_last_screen) { g_panel_anim = 0.0f; g_last_screen = screen; }
     approach(g_panel_anim, 1.0f, 0.12f);
+
+    approach(g_theme_blend, 1.0f, 0.08f);
+    approach(g_click_pulse, 0.0f, 0.12f);
 }
 
 void UI::render(HDC hdc) {
@@ -815,6 +805,8 @@ void UI::render(HDC hdc) {
             g_pending_status.clear();
         }
     }
+
+    g_cur_theme = blended_theme();
 
     const int W = 1000, H = 700;
     build_bg_cache(W, H);
@@ -839,7 +831,6 @@ void UI::render(HDC hdc) {
         g.FillEllipse(&core, g_snowX[i], g_snowY[i], g_snowR[i] * 2, g_snowR[i] * 2);
     }
 
-    // шапка без белой линии
     SolidBrush header(T().headerBg);
     g.FillRectangle(&header, 0, 0, W, 58);
 
@@ -893,13 +884,18 @@ void UI::render(HDC hdc) {
     txt(g, L"СОСТОЯНИЕ КЛИЕНТА", fLabel, (float)(W / 2 - 88), 73.0f, textDim);
     txt(g, L"Готов", fSmall, (float)(W / 2 + 34), 73.0f, textMain);
 
-    if (g_theme_panel) {
-        txt_center(g, L"Темы", fTitle, (float)W / 2, 86.0f, textMain);
-        txt_center(g, L"выбери тему интерфейса", fSub, (float)W / 2, 124.0f, textDim);
+    // === содержимое панели с анимацией всплытия ===
+    float pa = g_panel_anim;
+    float ease = 1.0f - (1.0f - pa) * (1.0f - pa);
+    int slideY = (int)(18.0f * (1.0f - ease));
 
+    if (g_theme_panel) {
         int cw = 520, ch = 400;
-        int cx = W / 2 - cw / 2, cy = 160;
+        int cx = W / 2 - cw / 2, cy = 160 + slideY;
         glass_card(g, Rect(cx, cy, cw, ch), 16, true);
+
+        txt_center(g, L"Темы", fTitle, (float)W / 2, (float)(86 + slideY), textMain);
+        txt_center(g, L"выбери тему интерфейса", fSub, (float)W / 2, (float)(124 + slideY), textDim);
 
         for (int i = 0; i < 4; i++) {
             int y = cy + 26 + i * 84;
@@ -916,23 +912,21 @@ void UI::render(HDC hdc) {
             rrect_path(rp, row, 12);
             g.FillPath(&rb, &rp);
             outline(g, row, 12, active ? Color(230, 255, 255, 255) : Color(70, 255, 255, 255), active ? 1.6f : 1.0f);
-
             txt_center(g, THEMES[i].name, fBtn, (float)(row.X + row.Width / 2), (float)(row.Y + 22),
                 Color(255, 248, 249, 253));
         }
 
-        Rect back(W / 2 - 70, 610, 140, 40);
+        Rect back(W / 2 - 70, 610 + slideY, 140, 40);
         rrect(g, back, 10, Color(255, 38, 40, 54));
         outline(g, back, 10, Color(120, 255, 255, 255), 1.1f);
         txt_center(g, L"BACK", fBtn, (float)(back.X + back.Width / 2), (float)(back.Y + 12), Color(255, 240, 243, 251));
     } else if (!g_logged) {
-        txt_center(g, L"С возвращением", fTitle, (float)W / 2, 86.0f, textMain);
-        txt_center(g, L"Войдите, чтобы продолжить работу", fSub, (float)W / 2, 124.0f, textDim);
-
         int cw = 340, ch = g_reg ? 470 : 370;
-        int cx = W / 2 - cw / 2, cy = g_reg ? 148 : 180;
+        int cx = W / 2 - cw / 2, cy = (g_reg ? 148 : 180) + slideY;
         glass_card(g, Rect(cx, cy, cw, ch), 16, true);
 
+        txt_center(g, L"С возвращением", fTitle, (float)W / 2, (float)(86 + slideY), textMain);
+        txt_center(g, L"Войдите, чтобы продолжить работу", fSub, (float)W / 2, (float)(124 + slideY), textDim);
         txt_center(g, g_reg ? L"Регистрация" : L"Войти", fBtn, (float)W / 2, cy + 22.0f, textMain);
 
         int fx = cx + 30, fw = cw - 60;
@@ -981,20 +975,19 @@ void UI::render(HDC hdc) {
 
         txt_center(g, g_status.c_str(), fSmall, (float)W / 2, (float)(cy + ch + 18), T().accent1);
     } else if (g_admin_panel) {
-        txt_center(g, L"Admin Panel", fTitle, (float)W / 2, 78.0f, textMain);
-        txt_center(g, L"Управление библиотекой и юзерами", fSub, (float)W / 2, 110.0f, textDim);
-
         int totalW = 900, leftW = 300, rightW = 580, gap = 20;
         int startX = (W - totalW) / 2;
-        int topY = 130, colH = 470;
+        int topY = 130 + slideY, colH = 470;
+
+        txt_center(g, L"Admin Panel", fTitle, (float)W / 2, (float)(78 + slideY), textMain);
+        txt_center(g, L"Управление библиотекой и юзерами", fSub, (float)W / 2, (float)(110 + slideY), textDim);
 
         glass_card(g, Rect(startX, topY, leftW, colH), 16);
         txt(g, L"USERS", fLabel, (float)(startX + 20), (float)(topY + 18), textDim);
 
         auto users = Auth::list_users();
         if (users.empty()) {
-            txt(g, L"Нет юзеров", fSmall,
-                (float)(startX + 20), (float)(topY + 50), textDim);
+            txt(g, L"Нет юзеров", fSmall, (float)(startX + 20), (float)(topY + 50), textDim);
         } else {
             for (size_t i = 0; i < users.size() && i < 14; i++) {
                 std::wstring u = to_ws(users[i]);
@@ -1075,12 +1068,12 @@ void UI::render(HDC hdc) {
                 Color(255, 255, 210, 215));
         }
 
-        Rect back(W / 2 - 70, 610, 140, 40);
+        Rect back(W / 2 - 70, 610 + slideY, 140, 40);
         rrect(g, back, 10, Color(255, 38, 40, 54));
         outline(g, back, 10, Color(120, 255, 255, 255), 1.1f);
         txt_center(g, L"BACK", fBtn, (float)(back.X + back.Width / 2), (float)(back.Y + 12), Color(255, 240, 243, 251));
 
-        txt_center(g, g_status.c_str(), fSmall, (float)W / 2, 668.0f, T().accent1);
+        txt_center(g, g_status.c_str(), fSmall, (float)W / 2, (float)(668 + slideY), T().accent1);
     } else if (g_chat_view && g_selected_chat >= 0 && g_selected_chat < (int)g_chats.size()) {
         const ChatItem& c = g_chats[g_selected_chat];
         std::wstring wn = to_ws(c.name);
@@ -1089,12 +1082,12 @@ void UI::render(HDC hdc) {
         std::wstring wi = to_ws(c.imagePath);
         std::wstring wu = to_ws(c.url);
 
-        txt_center(g, wn.c_str(), fTitle, (float)W / 2, 92.0f, textMain);
-        txt_center(g, L"Описание и запуск", fSub, (float)W / 2, 130.0f, textDim);
-
         int cw = 760, ch = 460;
-        int cx = W / 2 - cw / 2, cy = 160;
+        int cx = W / 2 - cw / 2, cy = 160 + slideY;
         glass_card(g, Rect(cx, cy, cw, ch), 16, true);
+
+        txt_center(g, wn.c_str(), fTitle, (float)W / 2, (float)(92 + slideY), textMain);
+        txt_center(g, L"Описание и запуск", fSub, (float)W / 2, (float)(130 + slideY), textDim);
 
         int tx = cx + 30;
         txt(g, L"NAME", fLabel, (float)tx, (float)(cy + 24), textDim);
@@ -1142,11 +1135,15 @@ void UI::render(HDC hdc) {
 
         txt_center(g, g_status.c_str(), fSmall, (float)W / 2, (float)(cy + ch + 18), T().accent1);
     } else {
-        txt_center(g, L"Dashboard", fTitle, (float)W / 2, 92.0f, textMain);
-        txt_center(g, L"Ваше рабочее пространство", fSub, (float)W / 2, 130.0f, textDim);
+        int totalW = 900, sideW = 260, workW = 620, gap = 20;
+        int startX = (W - totalW) / 2;
+        int topY = 160 + slideY, colH = 480;
+
+        txt_center(g, L"Dashboard", fTitle, (float)W / 2, (float)(92 + slideY), textMain);
+        txt_center(g, L"Ваше рабочее пространство", fSub, (float)W / 2, (float)(130 + slideY), textDim);
 
         {
-            const int dotY = 158;
+            const int dotY = 158 + slideY;
             const int dotR = 4;
             const int dotGap = 22;
             const int total = 7;
@@ -1162,10 +1159,6 @@ void UI::render(HDC hdc) {
             Pen line(Color(60, 255, 255, 255), 1.0f);
             g.DrawLine(&line, W / 2 - 220, dotY + 14, W / 2 + 220, dotY + 14);
         }
-
-        int totalW = 900, sideW = 260, workW = 620, gap = 20;
-        int startX = (W - totalW) / 2;
-        int topY = 160, colH = 480;
 
         glass_card(g, Rect(startX, topY, sideW, colH), 16);
         txt(g, L"COMMUNITY", fLabel, (float)(startX + 20), (float)(topY + 20), textDim);
@@ -1214,11 +1207,11 @@ void UI::render(HDC hdc) {
 
 void UI::on_click(int x, int y) {
     using namespace Gdiplus;
-    if (hit_theme(x, y)) { click(); g_theme_panel = !g_theme_panel; return; }
-    if (hit_yt(x, y)) { click(); open_url(YT_URL); return; }
-    if (hit_vk(x, y)) { click(); open_url(VK_URL); return; }
-    if (g_logged && hit_logout(x, y)) { click(); logout(); InvalidateRect(g_hwnd, nullptr, FALSE); return; }
-    if (hit_close(x, y)) { click(); DestroyWindow(g_hwnd); return; }
+    if (hit_theme(x, y)) { g_click_pulse = 1.0f; g_theme_panel = !g_theme_panel; return; }
+    if (hit_yt(x, y)) { g_click_pulse = 1.0f; open_url(YT_URL); return; }
+    if (hit_vk(x, y)) { g_click_pulse = 1.0f; open_url(VK_URL); return; }
+    if (g_logged && hit_logout(x, y)) { g_click_pulse = 1.0f; logout(); InvalidateRect(g_hwnd, nullptr, FALSE); return; }
+    if (hit_close(x, y)) { g_click_pulse = 1.0f; DestroyWindow(g_hwnd); return; }
 
     if (g_theme_panel) {
         int cw = 520, ch = 400;
@@ -1226,16 +1219,19 @@ void UI::on_click(int x, int y) {
         for (int i = 0; i < 4; i++) {
             Gdiplus::Rect row(cx + 30, cy + 26 + i * 84, cw - 60, 66);
             if (hit(x, y, row)) {
-                click();
+                g_click_pulse = 1.0f;
+                g_prev_theme = g_theme;
                 g_theme = i;
+                g_theme_blend = 0.0f;
                 save_theme();
                 g_theme_panel = false;
+                g_bg_last_theme = -1;
                 InvalidateRect(g_hwnd, nullptr, FALSE);
                 return;
             }
         }
         if (x >= 430 && x <= 570 && y >= 610 && y <= 650) {
-            click();
+            g_click_pulse = 1.0f;
             g_theme_panel = false;
         }
         return;
@@ -1253,7 +1249,7 @@ void UI::on_click(int x, int y) {
 
         int btnY = cy + ch - 104;
         if (x >= fx && x <= fx + fw && y >= btnY && y <= btnY + 42) {
-            click();
+            g_click_pulse = 1.0f;
             g_acc = g_reg ? Auth::register_account(g_user, g_email, g_pass)
                           : Auth::login(g_user, g_pass);
             if (g_acc.valid) {
@@ -1267,7 +1263,7 @@ void UI::on_click(int x, int y) {
             }
         }
         else if (x >= cx && x <= cx + cw && y >= cy + ch - 58 && y <= cy + ch - 18) {
-            click();
+            g_click_pulse = 1.0f;
             g_reg = !g_reg;
             g_field = 0;
             g_status = g_reg
@@ -1280,7 +1276,7 @@ void UI::on_click(int x, int y) {
         int topY = 130;
 
         if (x >= 430 && x <= 570 && y >= 610 && y <= 650) {
-            click();
+            g_click_pulse = 1.0f;
             g_admin_panel = false;
         }
         else {
@@ -1291,7 +1287,7 @@ void UI::on_click(int x, int y) {
                 int ly = topY + 394 + (int)i * 22;
                 if (x >= rfx + rfw - 52 && x <= rfx + rfw - 4 &&
                     y >= ly - 2 && y <= ly + 16) {
-                    click();
+                    g_click_pulse = 1.0f;
                     if (Auth::remove_chat(g_chats[i].name)) {
                         g_chats = Auth::get_chats();
                         if (g_selected_chat >= (int)g_chats.size()) g_selected_chat = -1;
@@ -1306,7 +1302,7 @@ void UI::on_click(int x, int y) {
 
             if (x >= rfx + rfw - 92 && x <= rfx + rfw &&
                 y >= topY + 112 && y <= topY + 142) {
-                click();
+                g_click_pulse = 1.0f;
                 std::wstring picked = browse_file(
                     L"DLL Files (*.dll)\0*.dll\0All Files (*.*)\0*.*\0",
                     L"Выбери DLL");
@@ -1317,7 +1313,7 @@ void UI::on_click(int x, int y) {
 
             if (x >= rfx + rfw - 92 && x <= rfx + rfw &&
                 y >= topY + 274 && y <= topY + 304) {
-                click();
+                g_click_pulse = 1.0f;
                 std::wstring picked = browse_file(
                     L"Images (*.png;*.jpg;*.jpeg;*.bmp)\0*.png;*.jpg;*.jpeg;*.bmp\0All Files (*.*)\0*.*\0",
                     L"Выбери скриншот");
@@ -1333,7 +1329,7 @@ void UI::on_click(int x, int y) {
                 else if (y >= topY + 220 && y <= topY + 252) g_admin_field = 3;
                 else if (y >= topY + 274 && y <= topY + 304) g_admin_field = 4;
                 else if (y >= topY + 316 && y <= topY + 352) {
-                    click();
+                    g_click_pulse = 1.0f;
                     std::string savedPath = g_chat_path_input;
 
                     if (savedPath.empty() && !g_chat_url_input.empty()) {
@@ -1362,19 +1358,19 @@ void UI::on_click(int x, int y) {
         int cw = 760, ch = 460;
         int cx = 1000 / 2 - cw / 2, cy = 160;
         if (x >= cx + 30 && x <= cx + 290 && y >= cy + ch - 64 && y <= cy + ch - 20) {
-            click();
+            g_click_pulse = 1.0f;
             const ChatItem& c = g_chats[g_selected_chat];
             std::wstring dll = to_ws(c.filePath);
             std::wstring url = to_ws(c.url);
             std::wstring name = to_ws(c.name);
             inject_async(dll, url, name);
         } else if (x >= cx + cw - 190 && x <= cx + cw - 30 && y >= cy + ch - 64 && y <= cy + ch - 20) {
-            click();
+            g_click_pulse = 1.0f;
             g_chat_view = false;
         }
     } else {
         if (x >= 50 && x <= 270 && y >= 620 && y <= 666) {
-            click();
+            g_click_pulse = 1.0f;
             if (g_selected_chat >= 0 && g_selected_chat < (int)g_chats.size()) {
                 const ChatItem& c = g_chats[g_selected_chat];
                 std::wstring dll = to_ws(c.filePath);
@@ -1386,7 +1382,7 @@ void UI::on_click(int x, int y) {
             }
         }
         else if (x >= 760 && x <= 960 && y >= 620 && y <= 666 && is_admin_user()) {
-            click();
+            g_click_pulse = 1.0f;
             g_admin_panel = true;
             g_admin_field = -1;
             g_status.clear();
@@ -1396,7 +1392,7 @@ void UI::on_click(int x, int y) {
         else if (x >= 50 && x <= 270 && y >= 230 && y <= 620) {
             int idx = (y - 230) / 52;
             if (idx >= 0 && idx < (int)g_chats.size()) {
-                click();
+                g_click_pulse = 1.0f;
                 g_selected_chat = idx;
                 g_chat_view = true;
             }
@@ -1439,6 +1435,7 @@ LRESULT CALLBACK UI::wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         load_theme();
         init_snow();
         g_bg_path = find_bg();
+        g_theme_blend = 1.0f;
         SetTimer(hwnd, 1, 16, nullptr);
         InvalidateRect(hwnd, nullptr, FALSE);
         return 0;
@@ -1455,7 +1452,6 @@ LRESULT CALLBACK UI::wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
     case WM_LBUTTONDOWN: {
         int x = GET_X_LPARAM(lParam);
         int y = GET_Y_LPARAM(lParam);
-        // перетаскивание окна за шапку
         if (y < 58 && x < 700) {
             ReleaseCapture();
             SendMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, 0);
