@@ -839,10 +839,9 @@ void UI::render(HDC hdc) {
         g.FillEllipse(&core, g_snowX[i], g_snowY[i], g_snowR[i] * 2, g_snowR[i] * 2);
     }
 
+    // шапка без белой линии
     SolidBrush header(T().headerBg);
     g.FillRectangle(&header, 0, 0, W, 58);
-    Pen divider(Color(50, T().accent1.GetR(), T().accent1.GetG(), T().accent1.GetB()), 1.0f);
-    g.DrawLine(&divider, 0, 58, W, 58);
 
     FontFamily ff(L"Segoe UI");
     Font fBrand(&ff, 18, FontStyleBold, UnitPixel);
@@ -1432,6 +1431,9 @@ static std::string* current_field() {
 
 LRESULT CALLBACK UI::wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     switch (msg) {
+    case WM_NCCALCSIZE:
+        return 0;
+
     case WM_CREATE:
         g_hwnd = hwnd;
         load_theme();
@@ -1450,9 +1452,18 @@ LRESULT CALLBACK UI::wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         g_my = GET_Y_LPARAM(lParam);
         return 0;
 
-    case WM_LBUTTONDOWN:
-        UI::on_click(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam));
+    case WM_LBUTTONDOWN: {
+        int x = GET_X_LPARAM(lParam);
+        int y = GET_Y_LPARAM(lParam);
+        // перетаскивание окна за шапку
+        if (y < 58 && x < 700) {
+            ReleaseCapture();
+            SendMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, 0);
+            return 0;
+        }
+        UI::on_click(x, y);
         return 0;
+    }
 
     case WM_ERASEBKGND:
         return 1;
@@ -1511,13 +1522,10 @@ int UI::run(HINSTANCE hInst, int nCmdShow) {
     wc.hbrBackground = (HBRUSH)CreateSolidBrush(RGB(10, 10, 13));
     RegisterClassW(&wc);
 
-    RECT rc{ 0, 0, 1000, 700 };
-    AdjustWindowRect(&rc, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU, FALSE);
-
     HWND hwnd = CreateWindowExW(0, L"TheWall2UI", L"The Wall 2.0",
-        WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU,
+        WS_POPUP,
         CW_USEDEFAULT, CW_USEDEFAULT,
-        rc.right - rc.left, rc.bottom - rc.top,
+        1000, 700,
         nullptr, nullptr, hInst, nullptr);
     if (!hwnd) return 0;
 
