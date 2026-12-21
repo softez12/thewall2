@@ -43,16 +43,19 @@ static bool g_theme_panel = false;
 static std::wstring g_status = L"";
 static std::vector<ChatItem> g_chats;
 static int g_selected_chat = -1;
-static std::string g_search_query;
 static std::string g_chat_name_input, g_chat_path_input,
                    g_chat_desc_input, g_chat_img_input, g_chat_url_input;
 static int g_admin_field = -1;
 static ULONG_PTR g_token = 0;
 static int g_mx = -1, g_my = -1;
 
+// === режим инжекта ===
+static InjectMode g_inject_mode = InjectMode::Auto;
+
 // === анимации ===
 static float g_hover_yt = 0.0f, g_hover_vk = 0.0f, g_hover_logout = 0.0f, g_hover_close = 0.0f, g_hover_theme = 0.0f;
 static float g_hover_launch = 0.0f, g_hover_admin = 0.0f;
+static float g_hover_mode_auto = 0.0f, g_hover_mode_man = 0.0f;
 static float g_panel_anim = 0.0f;
 static float g_click_pulse = 0.0f;
 static float g_theme_blend = 1.0f;
@@ -61,8 +64,7 @@ static int g_last_screen = -1;
 
 // === анимация инжекта ===
 static std::atomic<float> g_inject_progress{ 0.0f };
-static std::atomic<int>   g_inject_phase{ 0 }; // 0 idle, 1 downloading, 2 injecting, 3 done, 4 error
-static std::wstring g_inject_text = L"";
+static std::atomic<int>   g_inject_phase{ 0 }; // 0 idle, 1 download, 2 inject, 3 done, 4 error
 
 static Gdiplus::Bitmap* g_bg_cache = nullptr;
 static int g_bg_cache_w = 0, g_bg_cache_h = 0;
@@ -77,7 +79,6 @@ static const wchar_t* YT_URL = L"https://www.youtube.com/@The_Wall_Community-Off
 static const wchar_t* VK_URL = L"https://vk.ru/club244311821";
 static const wchar_t* ADMIN_NAME = L"ShowYT";
 
-// === 3 темы: неон (0), зимняя (1), летняя (2) ===
 enum ThemeId { THEME_NEON = 0, THEME_WINTER = 1, THEME_SUMMER = 2 };
 static int g_theme = THEME_NEON;
 
@@ -101,7 +102,6 @@ struct Theme {
 };
 
 static const Theme THEMES[3] = {
-    // 0. НЕОН
     {
         L"неон",
         Gdiplus::Color(255, 255, 70, 220),
@@ -120,7 +120,6 @@ static const Theme THEMES[3] = {
         Gdiplus::Color(255, 30, 140, 220),
         Gdiplus::Color(255, 70, 255, 220)
     },
-    // 1. ЗИМНЯЯ
     {
         L"зимняя",
         Gdiplus::Color(255, 120, 190, 255),
@@ -139,7 +138,6 @@ static const Theme THEMES[3] = {
         Gdiplus::Color(255, 40, 110, 190),
         Gdiplus::Color(255, 110, 220, 255)
     },
-    // 2. ЛЕТНЯЯ
     {
         L"летняя",
         Gdiplus::Color(255, 255, 150, 70),
@@ -538,17 +536,17 @@ static bool fetch_cheat_now(const std::string& url, std::wstring& outPath) {
     return download_file(wurl, outPath, err);
 }
 
-// ==== АНИМАЦИЯ ИНЖЕКТА ====
+// === АНИМАЦИЯ + РЕЖИМ ИНЖЕКТА ===
 static void inject_async(const std::wstring& dllRaw, const std::wstring& url, const std::wstring& name) {
     (void)name;
     if (g_inject_busy.exchange(true)) return;
 
     g_inject_progress = 0.0f;
     g_inject_phase = 1;
-    g_inject_text = L"скачивание...";
 
-    std::thread([dllRaw, url] {
-        // прогресс загрузки
+    InjectMode mode = g_inject_mode;
+
+    std::thread([dllRaw, url, mode] {
         for (int i = 0; i < 30; ++i) {
             g_inject_progress = (float)i / 100.0f;
             std::this_thread::sleep_for(std::chrono::milliseconds(15));
@@ -566,7 +564,6 @@ static void inject_async(const std::wstring& dllRaw, const std::wstring& url, co
             if (g_hwnd) PostMessageW(g_hwnd, WM_APP + 1, 0, 0);
             if (!download_file(url, target, err)) {
                 g_inject_phase = 4;
-                g_inject_text = L"ошибка загрузки";
                 {
                     std::lock_guard<std::mutex> lk(g_status_mutex);
                     g_pending_status = std::wstring(L"ошибка загрузки: ") + to_ws(err);
@@ -578,9 +575,7 @@ static void inject_async(const std::wstring& dllRaw, const std::wstring& url, co
             dll = target;
         }
 
-        // переход к инжекту
         g_inject_phase = 2;
-        g_inject_text = L"инжект...";
         for (int i = 30; i < 90; ++i) {
             g_inject_progress = (float)i / 100.0f;
             std::this_thread::sleep_for(std::chrono::milliseconds(12));
@@ -589,7 +584,6 @@ static void inject_async(const std::wstring& dllRaw, const std::wstring& url, co
         DWORD attr = GetFileAttributesW(dll.c_str());
         if (attr == INVALID_FILE_ATTRIBUTES || (attr & FILE_ATTRIBUTE_DIRECTORY)) {
             g_inject_phase = 4;
-            g_inject_text = L"dll не найден";
             std::lock_guard<std::mutex> lk(g_status_mutex);
             g_pending_status = std::wstring(L"ошибка: файл DLL не найден: ") + dll;
             g_inject_busy.store(false);
@@ -597,15 +591,15 @@ static void inject_async(const std::wstring& dllRaw, const std::wstring& url, co
             return;
         }
 
-        InjectResult r = Injector::inject(L"cs2.exe", dll);
+        InjectResult r = Injector::inject(L"cs2.exe", dll, 0, mode);
         std::wstring msg;
         if (r.ok) {
             g_inject_phase = 3;
-            g_inject_text = L"успешно";
-            msg = std::wstring(L"инжект выполнен");
+            msg = (mode == InjectMode::ManualMap)
+                ? std::wstring(L"manual map выполнен")
+                : std::wstring(L"инжект выполнен");
         } else {
             g_inject_phase = 4;
-            g_inject_text = L"ошибка";
             msg = std::wstring(L"ошибка: ") + to_ws(r.error);
         }
         for (int i = 90; i <= 100; ++i) {
@@ -636,7 +630,6 @@ static void build_bg_cache(int W, int H) {
     g.FillRectangle(&bg, 0, 0, W, H);
 
     if (g_theme == THEME_NEON) {
-        // неоновая сетка + два цветных пятна
         Pen grid(Color(18, 255, 255, 255), 1.0f);
         for (int x = 0; x < W; x += 40) g.DrawLine(&grid, x, 0, x, H);
         for (int y = 0; y < H; y += 40) g.DrawLine(&grid, 0, y, W, y);
@@ -661,7 +654,6 @@ static void build_bg_cache(int W, int H) {
         g2.SetSurroundColors(s2, &c2);
         g.FillPath(&g2, &p2);
     } else if (g_theme == THEME_WINTER) {
-        // луна справа сверху + снежинки
         GraphicsPath moon;
         moon.AddEllipse(W - 360, 40, 180, 180);
         PathGradientBrush mg(&moon);
@@ -672,7 +664,6 @@ static void build_bg_cache(int W, int H) {
         mg.SetSurroundColors(s1, &c1);
         g.FillPath(&mg, &moon);
 
-        // мягкий ореол луны
         GraphicsPath halo;
         halo.AddEllipse(W - 440, -40, 340, 340);
         PathGradientBrush hg(&halo);
@@ -683,7 +674,6 @@ static void build_bg_cache(int W, int H) {
         hg.SetSurroundColors(s2, &c2);
         g.FillPath(&hg, &halo);
 
-        // ёлки по бокам
         SolidBrush treeDark(Color(255, 14, 28, 32));
         auto drawTree = [&](int bx, int by, int s) {
             PointF t1[] = { PointF((float)bx, (float)(by - s * 0.45f)),
@@ -700,7 +690,6 @@ static void build_bg_cache(int W, int H) {
         drawTree(W - 120, 640, 320);
         drawTree(W - 240, 670, 210);
 
-        // снежинки
         for (int i = 0; i < 40; ++i) {
             int x = (i * 97) % W;
             int y = (i * 53) % H;
@@ -708,12 +697,10 @@ static void build_bg_cache(int W, int H) {
             g.FillEllipse(&sb, x, y, 2, 2);
         }
     } else {
-        // летняя: закат, море, пальмы, солнце
         LinearGradientBrush sky(PointF(0.0f, 0.0f), PointF(0.0f, (float)(H * 0.65f)),
             Color(255, 36, 40, 88), Color(255, 230, 150, 110));
         g.FillRectangle(&sky, 0, 0, W, (int)(H * 0.65f));
 
-        // солнце
         GraphicsPath sun;
         sun.AddEllipse(W / 2 - 90, 80, 180, 180);
         PathGradientBrush sg(&sun);
@@ -724,7 +711,6 @@ static void build_bg_cache(int W, int H) {
         sg.SetSurroundColors(s1, &c1);
         g.FillPath(&sg, &sun);
 
-        // ореол солнца
         GraphicsPath sh;
         sh.AddEllipse(W / 2 - 220, -50, 440, 440);
         PathGradientBrush shg(&sh);
@@ -735,12 +721,10 @@ static void build_bg_cache(int W, int H) {
         shg.SetSurroundColors(s2, &c2);
         g.FillPath(&shg, &sh);
 
-        // море
         LinearGradientBrush sea(PointF(0.0f, (float)(H * 0.65f)), PointF(0.0f, (float)H),
             Color(255, 20, 60, 80), Color(255, 8, 20, 32));
         g.FillRectangle(&sea, 0, (int)(H * 0.65f), W, H - (int)(H * 0.65f));
 
-        // пальмы
         auto drawPalm = [&](int tx, int ty, int dir) {
             Pen trunk(Color(255, 20, 14, 18), 14.0f);
             trunk.SetStartCap(LineCapRound);
@@ -749,7 +733,6 @@ static void build_bg_cache(int W, int H) {
             Pen trunk2(Color(255, 26, 18, 22), 10.0f);
             g.DrawLine(&trunk2, tx, ty, tx + dir * 30, ty - 200);
             int cx = tx + dir * 30, cy = ty - 200;
-            SolidBrush leaf(Color(255, 16, 120, 80));
             for (int a = -80; a <= 80; a += 40) {
                 double rad = a * 3.14159 / 180.0;
                 int lx = cx + (int)(dir * 90 * cos(rad));
@@ -779,6 +762,10 @@ static void update_animations() {
     approach(g_hover_theme,  hit_theme(g_mx, g_my) ? 1.0f : 0.0f, 0.14f);
     approach(g_hover_logout, (g_logged && hit_logout(g_mx, g_my)) ? 1.0f : 0.0f, 0.14f);
     approach(g_hover_close,  hit_close(g_mx, g_my) ? 1.0f : 0.0f, 0.14f);
+
+    // режим инжекта: AUTO/MANUAL (координаты под окно 1100x700)
+    approach(g_hover_mode_auto, (g_mx >= 860 && g_mx <= 930 && g_my >= 234 && g_my <= 256) ? 1.0f : 0.0f, 0.14f);
+    approach(g_hover_mode_man,  (g_mx >= 936 && g_mx <= 1026 && g_my >= 234 && g_my <= 256) ? 1.0f : 0.0f, 0.14f);
 
     int screen = g_theme_panel ? 5 : (!g_logged ? 0 : (g_admin_panel ? 1 : (g_chat_view ? 2 : 3)));
     if (screen != g_last_screen) { g_panel_anim = 0.0f; g_last_screen = screen; }
@@ -1195,6 +1182,19 @@ void UI::render(HDC hdc) {
         panel_card(g, Rect(rightX, leftY, rightW, leftH), 14);
 
         txt(g, L"WORKSPACE", fLabel, (float)(rightX + 18), (float)(leftY + 16), textDim);
+
+        // переключатель AUTO / MANUAL MAP
+        Rect modeAuto(860, 234, 70, 22);
+        Rect modeMan (936, 234, 90, 22);
+        bool autoSel = (g_inject_mode == InjectMode::Auto);
+        bool manSel  = (g_inject_mode == InjectMode::ManualMap);
+        rrect(g, modeAuto, 7, autoSel ? T().accent1 : Color(40 + (int)(60 * g_hover_mode_auto), 255, 255, 255));
+        rrect(g, modeMan,  7, manSel  ? T().accent1 : Color(40 + (int)(60 * g_hover_mode_man), 255, 255, 255));
+        outline(g, modeAuto, 7, Color(70, 255, 255, 255), 1.0f);
+        outline(g, modeMan,  7, Color(70, 255, 255, 255), 1.0f);
+        txt_center(g, L"AUTO",   fTiny, (float)(modeAuto.X + 35), (float)(modeAuto.Y + 6), autoSel ? Color(255,255,255,255) : textMain);
+        txt_center(g, L"MANUAL", fTiny, (float)(modeMan.X  + 45), (float)(modeMan.Y  + 6), manSel  ? Color(255,255,255,255) : textMain);
+
         Rect stBadge(rightX + rightW - 120, leftY + 12, 104, 18);
         rrect(g, stBadge, 6, Color(50, 255, 255, 255));
         txt_center(g, L"Ожидание выбора", fTiny, (float)(stBadge.X + 52), (float)(stBadge.Y + 5), textDim);
@@ -1233,7 +1233,6 @@ void UI::render(HDC hdc) {
         txt(g, logTxt.c_str(), fTiny, (float)(log.X + 12), (float)(log.Y + 10), Color(255, 235, 120, 130));
         txt_right(g, L"23:14:08", fTiny, (float)(log.X + log.Width - 12), (float)(log.Y + 10), textDim);
 
-        // === АНИМАЦИЯ ИНЖЕКТА поверх карточки ===
         if (g_inject_phase > 0) {
             int ovX = rightX + rightW / 2 - 220;
             int ovY = leftY + 190;
@@ -1243,7 +1242,7 @@ void UI::render(HDC hdc) {
 
             std::wstring phaseTxt = L"";
             if (g_inject_phase == 1) phaseTxt = L"скачивание cheat.dll...";
-            else if (g_inject_phase == 2) phaseTxt = L"инжект...";
+            else if (g_inject_phase == 2) phaseTxt = (g_inject_mode == InjectMode::ManualMap) ? L"manual map..." : L"инжект...";
             else if (g_inject_phase == 3) phaseTxt = L"инжект выполнен";
             else if (g_inject_phase == 4) phaseTxt = L"ошибка инжекта";
             txt_center(g, phaseTxt.c_str(), fBtn, (float)(ovX + 220), (float)(ovY + 14), textMain);
@@ -1465,6 +1464,16 @@ void UI::on_click(int x, int y) {
                 g_selected_chat = idx;
                 g_chat_view = true;
             }
+        }
+
+        // переключатель AUTO / MANUAL MAP
+        if (x >= 860 && x <= 930 && y >= 234 && y <= 256) {
+            g_inject_mode = InjectMode::Auto;
+            g_click_pulse = 1.0f;
+        }
+        if (x >= 936 && x <= 1026 && y >= 234 && y <= 256) {
+            g_inject_mode = InjectMode::ManualMap;
+            g_click_pulse = 1.0f;
         }
 
         if (x >= 840 && x <= 1060 && y >= 642 && y <= 684) {
