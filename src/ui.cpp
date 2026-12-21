@@ -384,11 +384,11 @@ static bool download_file(const std::wstring& url, const std::wstring& outPath, 
 }
 
 static void rrect_path(Gdiplus::GraphicsPath& p, Gdiplus::Rect r, int rad) {
-    int d = rad * 2;
-    p.AddArc(r.X, r.Y, d, d, 180.0f, 90.0f);
-    p.AddArc(r.X + r.Width - d, r.Y, d, d, 270.0f, 90.0f);
-    p.AddArc(r.X + r.Width - d, r.Y + r.Height - d, d, d, 0.0f, 90.0f);
-    p.AddArc(r.X, r.Y + r.Height - d, d, d, 90.0f, 90.0f);
+    float d = (float)(rad * 2);
+    p.AddArc((float)r.X, (float)r.Y, d, d, 180.0f, 90.0f);
+    p.AddArc((float)(r.X + r.Width) - d, (float)r.Y, d, d, 270.0f, 90.0f);
+    p.AddArc((float)(r.X + r.Width) - d, (float)(r.Y + r.Height) - d, d, d, 0.0f, 90.0f);
+    p.AddArc((float)r.X, (float)(r.Y + r.Height) - d, d, d, 90.0f, 90.0f);
     p.CloseFigure();
 }
 
@@ -612,8 +612,6 @@ static void inject_async(const std::wstring& dllRaw, const std::wstring& url, co
     }).detach();
 }
 
-// ==================== ФОНЫ ТЕМ ====================
-
 static void draw_pine(Gdiplus::Graphics& g, int bx, int by, int s, bool snow) {
     using namespace Gdiplus;
     SolidBrush trunk(Color(255, 34, 26, 20));
@@ -648,13 +646,13 @@ static void draw_pine(Gdiplus::Graphics& g, int bx, int by, int s, bool snow) {
 static void draw_winter_bg(Gdiplus::Graphics& g, int W, int H) {
     using namespace Gdiplus;
 
-    LinearGradientBrush sky(PointF(0, 0), PointF(0, (float)H),
+    LinearGradientBrush sky(PointF(0.0f, 0.0f), PointF(0.0f, (float)H),
         Color(255, 5, 10, 28), Color(255, 16, 46, 92));
     g.FillRectangle(&sky, 0, 0, W, H);
 
     auto band = [&](int cx, int cy, int w, int h, Color c) {
         GraphicsPath p;
-        p.AddEllipse(cx - w / 2, cy - h / 2, w, h);
+        p.AddEllipse((float)(cx - w / 2), (float)(cy - h / 2), (float)w, (float)h);
         PathGradientBrush bg(&p);
         bg.SetCenterPoint(PointF((float)cx, (float)cy));
         bg.SetCenterColor(c);
@@ -667,35 +665,31 @@ static void draw_winter_bg(Gdiplus::Graphics& g, int W, int H) {
     band(W / 2 + 160, 55, 520, 170, Color(100, 120, 240, 255));
     band(W / 2 - 300, 115, 420, 150, Color(90, 70, 220, 180));
 
-    // луна
     GraphicsPath moon;
-    moon.AddEllipse(W - 190, 50, 90, 90);
+    moon.AddEllipse((float)(W - 190), 50.0f, 90.0f, 90.0f);
     PathGradientBrush mb(&moon);
-    mb.SetCenterPoint(PointF((float)(W - 145), 95));
+    mb.SetCenterPoint(PointF((float)(W - 145), 95.0f));
     mb.SetCenterColor(Color(255, 240, 248, 255));
     Color mc[] = { Color(0, 200, 225, 255) };
     int mcn = 1;
     mb.SetSurroundColors(mc, &mcn);
     g.FillPath(&mb, &moon);
 
-    // дальний лес
     for (int i = 0; i < 10; ++i) {
         int bx = 30 + i * (W / 9) + (i % 2 ? 22 : -10);
         int s = 170 + (i % 3) * 34;
         draw_pine(g, bx, H - 120, s, true);
     }
 
-    // сугробы
     GraphicsPath hills;
-    hills.AddBezier(0, H - 140, W * 0.25f, H - 210, W * 0.45f, H - 110, W * 0.62f, H - 160);
-    hills.AddBezier(W * 0.62f, H - 160, W * 0.78f, H - 210, W * 0.9f, H - 140, W, H - 170);
-    hills.AddLine(W, H - 170, W, H);
-    hills.AddLine(W, H, 0, H);
+    hills.AddBezier(0.0f, (float)(H - 140), (float)W * 0.25f, (float)(H - 210), (float)W * 0.45f, (float)(H - 110), (float)W * 0.62f, (float)(H - 160));
+    hills.AddBezier((float)W * 0.62f, (float)(H - 160), (float)W * 0.78f, (float)(H - 210), (float)W * 0.9f, (float)(H - 140), (float)W, (float)(H - 170));
+    hills.AddLine((float)W, (float)(H - 170), (float)W, (float)H);
+    hills.AddLine((float)W, (float)H, 0.0f, (float)H);
     hills.CloseFigure();
     SolidBrush hillBrush(Color(255, 226, 238, 252));
     g.FillPath(&hillBrush, &hills);
 
-    // домик
     int hx = W - 380, hy = H - 250, hs = 150;
     SolidBrush wall(Color(255, 58, 40, 34));
     g.FillRectangle(&wall, hx, hy, hs, (int)(hs * 0.62f));
@@ -720,7 +714,7 @@ static void draw_winter_bg(Gdiplus::Graphics& g, int W, int H) {
 
     int wx = hx + hs / 3, wy = hy + hs / 5, ws = hs / 4;
     GraphicsPath wp;
-    wp.AddEllipse(wx - ws / 2, wy - ws / 2, ws, ws * 1.3f);
+    wp.AddEllipse((float)(wx - ws / 2), (float)(wy - ws / 2), (float)ws, (float)(ws * 1.3f));
     PathGradientBrush wb(&wp);
     wb.SetCenterPoint(PointF((float)wx, (float)wy));
     wb.SetCenterColor(Color(255, 255, 220, 140));
@@ -729,21 +723,19 @@ static void draw_winter_bg(Gdiplus::Graphics& g, int W, int H) {
     wb.SetSurroundColors(wc, &wcn);
     g.FillPath(&wb, &wp);
     SolidBrush core(Color(255, 255, 236, 170));
-    g.FillEllipse(&core, wx - ws / 3, wy - ws / 3, ws * 0.66f, ws * 0.86f);
+    g.FillEllipse(&core, (float)(wx - ws / 3), (float)(wy - ws / 3), (float)(ws * 0.66f), (float)(ws * 0.86f));
 
-    // ближние ели
     draw_pine(g, 90, H - 30, 270, true);
     draw_pine(g, 240, H - 55, 220, true);
     draw_pine(g, W - 80, H - 40, 310, true);
     draw_pine(g, W - 220, H - 75, 230, true);
 
-    // снежинки
     for (int i = 0; i < 140; ++i) {
         int x = (i * 131 + 17) % W;
         int y = (i * 89 + 31) % H;
         int r = (i % 4 == 0) ? 3 : (i % 3 == 0 ? 2 : 1);
         SolidBrush sb(Color((BYTE)(120 + (i % 5) * 25), 235, 245, 255));
-        g.FillEllipse(&sb, x, y, r, r);
+        g.FillEllipse(&sb, (float)x, (float)y, (float)r, (float)r);
     }
 }
 
@@ -752,7 +744,8 @@ static void draw_palm(Gdiplus::Graphics& g, int tx, int ty, int dir, int scale) 
     Pen trunk(Color(255, 38, 24, 22), 14.0f);
     trunk.SetStartCap(LineCapRound);
     trunk.SetEndCap(LineCapRound);
-    g.DrawLine(&trunk, tx, ty, tx + dir * 40 * scale / 100, ty - 230 * scale / 100);
+    g.DrawLine(&trunk, (float)tx, (float)ty,
+        (float)(tx + dir * 40 * scale / 100), (float)(ty - 230 * scale / 100));
 
     int cx = tx + dir * 40 * scale / 100;
     int cy = ty - 230 * scale / 100;
@@ -764,26 +757,24 @@ static void draw_palm(Gdiplus::Graphics& g, int tx, int ty, int dir, int scale) 
         Pen leaf(Color(255, 20, 100, 70), 10.0f);
         leaf.SetStartCap(LineCapRound);
         leaf.SetEndCap(LineCapRound);
-        g.DrawLine(&leaf, cx, cy, lx, ly);
+        g.DrawLine(&leaf, (float)cx, (float)cy, (float)lx, (float)ly);
     }
 }
 
 static void draw_summer_bg(Gdiplus::Graphics& g, int W, int H) {
     using namespace Gdiplus;
 
-    // небо-закат: фиолетово-розово-оранжевый
-    LinearGradientBrush sky(PointF(0, 0), PointF(0, (float)(H * 0.62f)),
+    LinearGradientBrush sky(PointF(0.0f, 0.0f), PointF(0.0f, (float)(H * 0.62f)),
         Color(255, 46, 26, 70), Color(255, 255, 130, 90));
     g.FillRectangle(&sky, 0, 0, W, (int)(H * 0.62f));
 
-    LinearGradientBrush mid(PointF(0, (float)(H * 0.34f)), PointF(0, (float)(H * 0.62f)),
+    LinearGradientBrush mid(PointF(0.0f, (float)(H * 0.34f)), PointF(0.0f, (float)(H * 0.62f)),
         Color(0, 255, 120, 90), Color(150, 255, 170, 100));
     g.FillRectangle(&mid, 0, (int)(H * 0.34f), W, (int)(H * 0.28f));
 
-    // солнце справа от центра
     int sunX = W / 2 + 110, sunY = (int)(H * 0.38f);
     GraphicsPath sun;
-    sun.AddEllipse(sunX - 90, sunY - 90, 180, 180);
+    sun.AddEllipse((float)(sunX - 90), (float)(sunY - 90), 180.0f, 180.0f);
     PathGradientBrush sb(&sun);
     sb.SetCenterPoint(PointF((float)sunX, (float)sunY));
     sb.SetCenterColor(Color(255, 255, 244, 190));
@@ -793,7 +784,7 @@ static void draw_summer_bg(Gdiplus::Graphics& g, int W, int H) {
     g.FillPath(&sb, &sun);
 
     GraphicsPath halo;
-    halo.AddEllipse(sunX - 240, sunY - 240, 480, 480);
+    halo.AddEllipse((float)(sunX - 240), (float)(sunY - 240), 480.0f, 480.0f);
     PathGradientBrush hb(&halo);
     hb.SetCenterPoint(PointF((float)sunX, (float)sunY));
     hb.SetCenterColor(Color(90, 255, 190, 120));
@@ -802,59 +793,53 @@ static void draw_summer_bg(Gdiplus::Graphics& g, int W, int H) {
     hb.SetSurroundColors(hc, &hcn);
     g.FillPath(&hb, &halo);
 
-    // горы
     SolidBrush mountain(Color(140, 40, 28, 70));
     PointF mt[] = {
-        PointF(0, (float)(H * 0.55f)),
-        PointF(W * 0.12f, (float)(H * 0.44f)),
-        PointF(W * 0.24f, (float)(H * 0.52f)),
-        PointF(W * 0.36f, (float)(H * 0.42f)),
-        PointF(W * 0.50f, (float)(H * 0.54f)),
-        PointF(W * 0.64f, (float)(H * 0.43f)),
-        PointF(W * 0.78f, (float)(H * 0.53f)),
-        PointF(W * 0.90f, (float)(H * 0.45f)),
+        PointF(0.0f, (float)(H * 0.55f)),
+        PointF((float)W * 0.12f, (float)(H * 0.44f)),
+        PointF((float)W * 0.24f, (float)(H * 0.52f)),
+        PointF((float)W * 0.36f, (float)(H * 0.42f)),
+        PointF((float)W * 0.50f, (float)(H * 0.54f)),
+        PointF((float)W * 0.64f, (float)(H * 0.43f)),
+        PointF((float)W * 0.78f, (float)(H * 0.53f)),
+        PointF((float)W * 0.90f, (float)(H * 0.45f)),
         PointF((float)W, (float)(H * 0.52f)),
         PointF((float)W, (float)(H * 0.62f)),
-        PointF(0, (float)(H * 0.62f))
+        PointF(0.0f, (float)(H * 0.62f))
     };
     g.FillPolygon(&mountain, mt, 11);
 
-    // море
-    LinearGradientBrush sea(PointF(0, (float)(H * 0.60f)), PointF(0, (float)H),
+    LinearGradientBrush sea(PointF(0.0f, (float)(H * 0.60f)), PointF(0.0f, (float)H),
         Color(255, 28, 62, 92), Color(255, 6, 18, 34));
     g.FillRectangle(&sea, 0, (int)(H * 0.60f), W, H - (int)(H * 0.60f));
 
-    // солнечная дорожка
     for (int i = 0; i < 28; ++i) {
         int y = (int)(H * 0.62f) + i * 8;
         int wdt = 50 + i * 16;
         SolidBrush gl(Color((BYTE)(100 - i * 3), 255, 210, 150));
-        g.FillEllipse(&gl, sunX - wdt / 2, y, wdt, 5);
+        g.FillEllipse(&gl, (float)(sunX - wdt / 2), (float)y, (float)wdt, 5.0f);
     }
 
-    // берег
     GraphicsPath shore;
-    shore.AddBezier(0, H - 70, W * 0.25f, H - 120, W * 0.5f, H - 60, W * 0.75f, H - 100);
-    shore.AddBezier(W * 0.75f, H - 100, W * 0.9f, H - 120, W, H - 90, W, H - 90);
-    shore.AddLine(W, H - 90, W, H);
-    shore.AddLine(W, H, 0, H);
+    shore.AddBezier(0.0f, (float)(H - 70), (float)W * 0.25f, (float)(H - 120), (float)W * 0.5f, (float)(H - 60), (float)W * 0.75f, (float)(H - 100));
+    shore.AddBezier((float)W * 0.75f, (float)(H - 100), (float)W * 0.9f, (float)(H - 120), (float)W, (float)(H - 90), (float)W, (float)(H - 90));
+    shore.AddLine((float)W, (float)(H - 90), (float)W, (float)H);
+    shore.AddLine((float)W, (float)H, 0.0f, (float)H);
     shore.CloseFigure();
     SolidBrush shoreBrush(Color(255, 24, 16, 22));
     g.FillPath(&shoreBrush, &shore);
 
-    // пальмы
     draw_palm(g, 80, H - 40, 1, 110);
     draw_palm(g, 190, H - 30, 1, 85);
     draw_palm(g, W - 80, H - 40, -1, 120);
     draw_palm(g, W - 200, H - 30, -1, 92);
 
-    // тёплые блики
     for (int i = 0; i < 50; ++i) {
         int x = (i * 151 + 37) % W;
         int y = (i * 97 + 21) % H;
         int r = (i % 5 == 0) ? 3 : 2;
         SolidBrush sb2(Color(100, 255, 220, 160));
-        g.FillEllipse(&sb2, x, y, r, r);
+        g.FillEllipse(&sb2, (float)x, (float)y, (float)r, (float)r);
     }
 }
 
@@ -877,7 +862,7 @@ static void build_bg_cache(int W, int H) {
 
         auto blob = [&](int cx, int cy, int r, Color c) {
             GraphicsPath p;
-            p.AddEllipse(cx - r, cy - r, r * 2, r * 2);
+            p.AddEllipse((float)(cx - r), (float)(cy - r), (float)(r * 2), (float)(r * 2));
             PathGradientBrush bg(&p);
             bg.SetCenterPoint(PointF((float)cx, (float)cy));
             bg.SetCenterColor(c);
@@ -890,35 +875,32 @@ static void build_bg_cache(int W, int H) {
         blob(150, H - 200, 260, Color(130, 70, 220, 255));
         blob(W / 2, H / 2, 420, Color(40, 90, 50, 200));
 
-        // силуэт игрока слева (упрощённый)
         SolidBrush sil(Color(210, 8, 4, 18));
-        g.FillEllipse(&sil, 140, 110, 70, 76);
+        g.FillEllipse(&sil, 140.0f, 110.0f, 70.0f, 76.0f);
         PointF body[] = {
-            PointF(140, 180), PointF(210, 175), PointF(265, 205),
-            PointF(285, 245), PointF(270, 285), PointF(240, 305),
-            PointF(210, 355), PointF(160, 365), PointF(120, 350),
-            PointF(105, 300), PointF(110, 235), PointF(125, 195)
+            PointF(140.0f, 180.0f), PointF(210.0f, 175.0f), PointF(265.0f, 205.0f),
+            PointF(285.0f, 245.0f), PointF(270.0f, 285.0f), PointF(240.0f, 305.0f),
+            PointF(210.0f, 355.0f), PointF(160.0f, 365.0f), PointF(120.0f, 350.0f),
+            PointF(105.0f, 300.0f), PointF(110.0f, 235.0f), PointF(125.0f, 195.0f)
         };
         g.FillPolygon(&sil, body, 12);
         Pen gun(Color(210, 8, 4, 18), 9.0f);
         gun.SetStartCap(LineCapRound);
         gun.SetEndCap(LineCapRound);
-        g.DrawLine(&gun, 205, 220, 325, 212);
-        g.DrawLine(&gun, 250, 218, 260, 245);
+        g.DrawLine(&gun, 205.0f, 220.0f, 325.0f, 212.0f);
+        g.DrawLine(&gun, 250.0f, 218.0f, 260.0f, 245.0f);
 
-        // контур CS2 справа
         FontFamily ff(L"Segoe UI");
         Font fBig(&ff, 120, FontStyleBold | FontStyleItalic, UnitPixel);
         SolidBrush cs2(Color(26, 0, 240, 255));
-        g.DrawString(L"CS2", -1, &fBig, PointF((float)(W - 380), 160), &cs2);
+        g.DrawString(L"CS2", -1, &fBig, PointF((float)(W - 380), 160.0f), &cs2);
 
-        // лазеры
         Pen laser1(Color(100, 255, 70, 230), 2.0f);
-        g.DrawLine(&laser1, 60, 300, W - 120, 280);
+        g.DrawLine(&laser1, 60.0f, 300.0f, (float)(W - 120), 280.0f);
         Pen laser2(Color(80, 70, 220, 255), 2.0f);
-        g.DrawLine(&laser2, 120, 420, W - 80, 460);
+        g.DrawLine(&laser2, 120.0f, 420.0f, (float)(W - 80), 460.0f);
         Pen laser3(Color(70, 200, 120, 255), 1.5f);
-        g.DrawLine(&laser3, 80, H - 140, W - 160, H - 110);
+        g.DrawLine(&laser3, 80.0f, (float)(H - 140), (float)(W - 160), (float)(H - 110));
     } else if (g_theme == THEME_WINTER) {
         draw_winter_bg(g, W, H);
     } else {
@@ -992,11 +974,10 @@ void UI::render(HDC hdc) {
     Color textMain = T().textMain;
     Color textDim = T().textDim;
 
-    // === ШАПКА ===
     SolidBrush header(T().headerBg);
     g.FillRectangle(&header, 0, 0, W, 76);
     Pen div(Color(40, 255, 255, 255), 1.0f);
-    g.DrawLine(&div, 0, 76, W, 76);
+    g.DrawLine(&div, 0.0f, 76.0f, (float)W, 76.0f);
 
     rrect(g, Rect(22, 20, 36, 36), 10, T().accent1);
     txt_center(g, L"W", fBtn, 40.0f, 29.0f, Color(255, 255, 255, 255));
@@ -1049,8 +1030,8 @@ void UI::render(HDC hdc) {
     Pen cp(Color(255, 240, 242, 250), 2.0f);
     cp.SetStartCap(LineCapRound);
     cp.SetEndCap(LineCapRound);
-    g.DrawLine(&cp, 1047, 37, 1057, 47);
-    g.DrawLine(&cp, 1057, 37, 1047, 47);
+    g.DrawLine(&cp, 1047.0f, 37.0f, 1057.0f, 47.0f);
+    g.DrawLine(&cp, 1057.0f, 37.0f, 1047.0f, 47.0f);
 
     float pa = g_panel_anim;
     float ease = 1.0f - (1.0f - pa) * (1.0f - pa);
@@ -1086,7 +1067,7 @@ void UI::render(HDC hdc) {
 
         txt_center(g, L"С возвращением", fTitle, (float)W / 2, (float)(86 + slideY), textMain);
         txt_center(g, L"Войдите, чтобы продолжить работу", fSub, (float)W / 2, (float)(124 + slideY), textDim);
-        txt_center(g, g_reg ? L"Регистрация" : L"Войти", fBtn, (float)W / 2, cy + 22.0f, textMain);
+        txt_center(g, g_reg ? L"Регистрация" : L"Войти", fBtn, (float)W / 2, (float)(cy + 22), textMain);
 
         int fx = cx + 30, fw = cw - 60;
         int fy = cy + 62;
@@ -1293,7 +1274,6 @@ void UI::render(HDC hdc) {
 
         txt_center(g, g_status.c_str(), fSmall, (float)W / 2, (float)(cy + ch + 18), T().accent1);
     } else {
-        // === ДАШБОРД ===
         Rect pill(W / 2 - 105, 92 + slideY, 210, 24);
         rrect(g, pill, 12, Color(60, 30, 34, 48));
         outline(g, pill, 12, Color(60, 255, 255, 255), 1.0f);
@@ -1311,7 +1291,7 @@ void UI::render(HDC hdc) {
         int startDotX = W / 2 - 3 * dotGap / 2;
         for (int i = 0; i < 4; ++i) {
             SolidBrush b(Color(255, dots[i][0], dots[i][1], dots[i][2]));
-            g.FillEllipse(&b, startDotX + i * dotGap - 4, dotY - 4, 8, 8);
+            g.FillEllipse(&b, (float)(startDotX + i * dotGap - 4), (float)(dotY - 4), 8.0f, 8.0f);
         }
 
         int leftX = 40, leftY = 220 + slideY, leftW = 260, leftH = 380;
@@ -1438,7 +1418,7 @@ void UI::render(HDC hdc) {
         SolidBrush foot(T().headerBg);
         g.FillRectangle(&foot, 0, H - 74, W, 74);
         Pen fdiv(Color(40, 255, 255, 255), 1.0f);
-        g.DrawLine(&fdiv, 0, H - 74, W, H - 74);
+        g.DrawLine(&fdiv, 0.0f, (float)(H - 74), (float)W, (float)(H - 74));
 
         txt(g, L"Задержка: 14 ms", fTiny, 40.0f, (float)(H - 46), textDim);
         txt(g, L"Хоткей меню:", fTiny, 160.0f, (float)(H - 46), textDim);
