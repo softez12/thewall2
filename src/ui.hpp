@@ -1,5 +1,6 @@
 #pragma once
 #include <windows.h>
+#include "auth.hpp"
 
 class UI {
 public:
