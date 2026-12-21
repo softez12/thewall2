@@ -460,8 +460,8 @@ static void glass_card(Gdiplus::Graphics& g, Gdiplus::Rect r, int rad, bool hi =
         LinearGradientBrush body(
             PointF((float)r.X, (float)r.Y),
             PointF((float)r.X, (float)(r.Y + r.Height)),
-            Color(hi ? 225 : 200, 255, 255, 255),
-            Color(hi ? 205 : 180, 240, 244, 252));
+            Color(hi ? 235 : 210, 255, 255, 255),
+            Color(hi ? 215 : 190, 240, 244, 252));
         GraphicsPath p;
         rrect_path(p, r, rad);
         g.FillPath(&body, &p);
@@ -469,8 +469,8 @@ static void glass_card(Gdiplus::Graphics& g, Gdiplus::Rect r, int rad, bool hi =
         LinearGradientBrush body(
             PointF((float)r.X, (float)r.Y),
             PointF((float)r.X, (float)(r.Y + r.Height)),
-            Color(hi ? 130 : 110, 34, 34, 52),
-            Color(hi ? 105 : 85, 16, 16, 26));
+            Color(hi ? 150 : 120, 34, 34, 52),
+            Color(hi ? 120 : 90, 16, 16, 26));
         GraphicsPath p;
         rrect_path(p, r, rad);
         g.FillPath(&body, &p);
@@ -487,7 +487,7 @@ static void glass_card(Gdiplus::Graphics& g, Gdiplus::Rect r, int rad, bool hi =
     tp.AddLine(r.X + r.Width, r.Y + 50, r.X, r.Y + 50);
     tp.CloseFigure();
     g.FillPath(&top, &tp);
-    outline(g, r, rad, Color(hi ? 110 : 70, 255, 255, 255), 1.2f);
+    outline(g, r, rad, Color(hi ? 120 : 75, 255, 255, 255), 1.2f);
     outline(g, Rect(r.X + 1, r.Y + 1, r.Width - 2, r.Height - 2), rad,
         Color(35, 255, 255, 255), 1.0f);
 }
