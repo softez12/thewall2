@@ -1,14 +1,10 @@
 #pragma once
 #include <windows.h>
-#include <string>
-#include <vector>
-#include "auth.hpp"
 
 class UI {
 public:
-    static int run(HINSTANCE, int);
-    static LRESULT CALLBACK WndProc(HWND, UINT, WPARAM, LPARAM);
-    static void render(HDC);
-    static void on_click(int, int);
-    static void on_key(wchar_t);
+    static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
+    static int run(HINSTANCE hInst, int nCmdShow);
+    static void render(HDC hdc);
+    static void on_click(int x, int y);
 };
