@@ -24,7 +24,6 @@
 #include <atomic>
 #include <mutex>
 #include <fstream>
-#include <algorithm>
 
 #pragma comment(lib, "gdiplus.lib")
 #pragma comment(lib, "winmm.lib")
@@ -506,8 +505,12 @@ static void glass_card(Gdiplus::Graphics& g, Gdiplus::Rect r, int rad, bool hi =
     Color top = T().glassTop;
     Color bot = T().glassBottom;
     if (hi) {
-        top = Color(min(255, (int)top.GetA() + 25), top.GetR(), top.GetG(), top.GetB());
-        bot = Color(min(255, (int)bot.GetA() + 25), bot.GetR(), bot.GetG(), bot.GetB());
+        int ta = (int)top.GetA() + 25;
+        int ba = (int)bot.GetA() + 25;
+        if (ta > 255) ta = 255;
+        if (ba > 255) ba = 255;
+        top = Color(ta, top.GetR(), top.GetG(), top.GetB());
+        bot = Color(ba, bot.GetR(), bot.GetG(), bot.GetB());
     }
 
     LinearGradientBrush body(
