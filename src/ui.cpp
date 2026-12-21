@@ -70,7 +70,6 @@ static const wchar_t* YT_URL = L"https://youtube.com/";
 static const wchar_t* VK_URL = L"https://vk.com/";
 static const wchar_t* ADMIN_NAME = L"ShowYT";
 
-// === темы ===
 enum ThemeId { THEME_DEFAULT = 0, THEME_NEON = 1, THEME_SUMMER = 2, THEME_WINTER = 3 };
 static int g_theme = THEME_DEFAULT;
 
@@ -1351,6 +1350,7 @@ LRESULT CALLBACK UI::wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         init_snow();
         g_bg_path = find_bg();
         SetTimer(hwnd, 1, 16, nullptr);
+        InvalidateRect(hwnd, nullptr, FALSE);
         return 0;
 
     case WM_TIMER:
@@ -1365,6 +1365,17 @@ LRESULT CALLBACK UI::wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
     case WM_LBUTTONDOWN:
         UI::on_click(GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam));
         return 0;
+
+    case WM_ERASEBKGND:
+        return 1;
+
+    case WM_PAINT: {
+        PAINTSTRUCT ps;
+        HDC hdc = BeginPaint(hwnd, &ps);
+        UI::render(hdc);
+        EndPaint(hwnd, &ps);
+        return 0;
+    }
 
     case WM_CHAR: {
         wchar_t ch = (wchar_t)wParam;
@@ -1425,6 +1436,7 @@ int UI::run(HINSTANCE hInst, int nCmdShow) {
     g_hwnd = hwnd;
     ShowWindow(hwnd, nCmdShow);
     UpdateWindow(hwnd);
+    InvalidateRect(hwnd, nullptr, FALSE);
 
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0)) {
