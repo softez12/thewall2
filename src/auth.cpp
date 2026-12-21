@@ -12,6 +12,7 @@
 #include <atomic>
 #include <mutex>
 #include <chrono>
+#include <cstdio>
 
 #pragma comment(lib, "winhttp.lib")
 
