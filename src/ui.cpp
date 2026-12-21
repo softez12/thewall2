@@ -661,7 +661,6 @@ static void build_bg_cache(int W, int H) {
             T().bgTop, T().bgBottom);
         g.FillRectangle(&bg, 0, 0, W, H);
 
-        // мягкое солнце/лёд в правом верхнем углу
         GraphicsPath sun;
         sun.AddEllipse(W - 260, -160, 420, 420);
         PathGradientBrush sg(&sun);
@@ -1118,7 +1117,6 @@ void UI::render(HDC hdc) {
             txt_center(g, L"ADMIN PANEL", fBtn, (float)(ap.X + ap.Width / 2), (float)(ap.Y + 13), Color(255, 248, 214, 150));
         }
 
-        // ник — справа, привязан к правому краю, не уезжает
         std::wstring wn = to_ws(g_acc.username);
         txt_right(g, wn.c_str(), fSmall, (float)(W - 34), 73.0f, textMain);
     }
@@ -1344,7 +1342,8 @@ static std::string* current_field() {
     return nullptr;
 }
 
-LRESULT UI::wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+// ИСПРАВЛЕНО: UI::wnd_proc вместо wnd_proc
+LRESULT CALLBACK UI::wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     switch (msg) {
     case WM_CREATE:
         g_hwnd = hwnd;
@@ -1380,7 +1379,6 @@ LRESULT UI::wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     case WM_KEYDOWN: {
         std::string* f = current_field();
         if (f && wParam == VK_BACK && !f->empty()) {
-            // удаляем последний utf8-символ
             if ((*f)[f->size() - 1] & 0x80) {
                 while (!f->empty() && ((*f)[f->size() - 1] & 0xC0) == 0x80) f->pop_back();
             }
@@ -1401,6 +1399,7 @@ LRESULT UI::wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     return DefWindowProcW(hwnd, msg, wParam, lParam);
 }
 
+// ИСПРАВЛЕНО: UI::run вместо run
 int UI::run(HINSTANCE hInst, int nCmdShow) {
     Gdiplus::GdiplusStartupInput gsi;
     ULONG_PTR token = 0;
