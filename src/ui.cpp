@@ -1,4 +1,5 @@
 #include "ui.hpp"
+#include "auth.hpp"
 #include "injector.hpp"
 #include "crypto.hpp"
 #include "json.hpp"
@@ -1342,7 +1343,6 @@ static std::string* current_field() {
     return nullptr;
 }
 
-// ИСПРАВЛЕНО: UI::wnd_proc вместо wnd_proc
 LRESULT CALLBACK UI::wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     switch (msg) {
     case WM_CREATE:
@@ -1399,7 +1399,6 @@ LRESULT CALLBACK UI::wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
     return DefWindowProcW(hwnd, msg, wParam, lParam);
 }
 
-// ИСПРАВЛЕНО: UI::run вместо run
 int UI::run(HINSTANCE hInst, int nCmdShow) {
     Gdiplus::GdiplusStartupInput gsi;
     ULONG_PTR token = 0;
