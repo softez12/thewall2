@@ -612,6 +612,8 @@ static void inject_async(const std::wstring& dllRaw, const std::wstring& url, co
     }).detach();
 }
 
+// ==================== ФОНЫ ТЕМ ====================
+
 static void draw_pine(Gdiplus::Graphics& g, int bx, int by, int s, bool snow) {
     using namespace Gdiplus;
     SolidBrush trunk(Color(255, 34, 26, 20));
