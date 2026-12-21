@@ -50,13 +50,19 @@ static int g_admin_field = -1;
 static ULONG_PTR g_token = 0;
 static int g_mx = -1, g_my = -1;
 
+// === анимации ===
 static float g_hover_yt = 0.0f, g_hover_vk = 0.0f, g_hover_logout = 0.0f, g_hover_close = 0.0f, g_hover_theme = 0.0f;
-static float g_hover_launch = 0.0f, g_hover_admin = 0.0f, g_hover_search = 0.0f;
+static float g_hover_launch = 0.0f, g_hover_admin = 0.0f;
 static float g_panel_anim = 0.0f;
 static float g_click_pulse = 0.0f;
-static int g_last_screen = -1;
 static float g_theme_blend = 1.0f;
 static int g_prev_theme = 0;
+static int g_last_screen = -1;
+
+// === анимация инжекта ===
+static std::atomic<float> g_inject_progress{ 0.0f };
+static std::atomic<int>   g_inject_phase{ 0 }; // 0 idle, 1 downloading, 2 injecting, 3 done, 4 error
+static std::wstring g_inject_text = L"";
 
 static Gdiplus::Bitmap* g_bg_cache = nullptr;
 static int g_bg_cache_w = 0, g_bg_cache_h = 0;
@@ -71,8 +77,9 @@ static const wchar_t* YT_URL = L"https://www.youtube.com/@The_Wall_Community-Off
 static const wchar_t* VK_URL = L"https://vk.ru/club244311821";
 static const wchar_t* ADMIN_NAME = L"ShowYT";
 
-enum ThemeId { THEME_DEFAULT = 0, THEME_NEON = 1, THEME_SUMMER = 2, THEME_WINTER = 3 };
-static int g_theme = THEME_DEFAULT;
+// === 3 темы: неон (0), зимняя (1), летняя (2) ===
+enum ThemeId { THEME_NEON = 0, THEME_WINTER = 1, THEME_SUMMER = 2 };
+static int g_theme = THEME_NEON;
 
 struct Theme {
     const wchar_t* name;
@@ -81,8 +88,6 @@ struct Theme {
     Gdiplus::Color accentGlow;
     Gdiplus::Color bgTop;
     Gdiplus::Color bgBottom;
-    Gdiplus::Color spot1;
-    Gdiplus::Color spot2;
     Gdiplus::Color textMain;
     Gdiplus::Color textDim;
     Gdiplus::Color panel;
@@ -93,93 +98,65 @@ struct Theme {
     Gdiplus::Color adminA;
     Gdiplus::Color adminB;
     Gdiplus::Color success;
-    Gdiplus::Color snow;
 };
 
-static const Theme THEMES[4] = {
-    {
-        L"дефолт",
-        Gdiplus::Color(255, 240, 78, 92),
-        Gdiplus::Color(255, 180, 40, 55),
-        Gdiplus::Color(255, 240, 80, 95),
-        Gdiplus::Color(255, 10, 11, 16),
-        Gdiplus::Color(255, 14, 16, 24),
-        Gdiplus::Color(80, 60, 90, 200),
-        Gdiplus::Color(70, 220, 60, 80),
-        Gdiplus::Color(255, 240, 242, 248),
-        Gdiplus::Color(255, 145, 150, 170),
-        Gdiplus::Color(255, 16, 18, 26),
-        Gdiplus::Color(90, 255, 255, 255),
-        Gdiplus::Color(200, 12, 13, 20),
-        Gdiplus::Color(255, 240, 78, 92),
-        Gdiplus::Color(255, 175, 40, 55),
-        Gdiplus::Color(255, 220, 190, 110),
-        Gdiplus::Color(255, 150, 110, 40),
-        Gdiplus::Color(255, 80, 220, 140),
-        Gdiplus::Color(90, 255, 255, 255)
-    },
+static const Theme THEMES[3] = {
+    // 0. НЕОН
     {
         L"неон",
-        Gdiplus::Color(255, 200, 90, 255),
+        Gdiplus::Color(255, 255, 70, 220),
         Gdiplus::Color(255, 70, 220, 255),
-        Gdiplus::Color(255, 190, 80, 255),
-        Gdiplus::Color(255, 14, 5, 28),
-        Gdiplus::Color(255, 8, 4, 20),
-        Gdiplus::Color(120, 200, 60, 255),
-        Gdiplus::Color(110, 40, 200, 255),
-        Gdiplus::Color(255, 245, 235, 255),
-        Gdiplus::Color(255, 175, 155, 215),
+        Gdiplus::Color(255, 200, 90, 255),
+        Gdiplus::Color(255, 10, 4, 18),
+        Gdiplus::Color(255, 16, 6, 28),
+        Gdiplus::Color(255, 248, 235, 255),
+        Gdiplus::Color(255, 175, 150, 215),
         Gdiplus::Color(255, 22, 10, 38),
-        Gdiplus::Color(120, 190, 90, 255),
-        Gdiplus::Color(200, 18, 8, 32),
-        Gdiplus::Color(255, 200, 80, 255),
+        Gdiplus::Color(150, 200, 90, 255),
+        Gdiplus::Color(200, 14, 6, 26),
+        Gdiplus::Color(255, 255, 70, 200),
         Gdiplus::Color(255, 110, 60, 220),
         Gdiplus::Color(255, 70, 220, 255),
         Gdiplus::Color(255, 30, 140, 220),
-        Gdiplus::Color(255, 90, 255, 190),
-        Gdiplus::Color(120, 230, 180, 255)
+        Gdiplus::Color(255, 70, 255, 220)
     },
+    // 1. ЗИМНЯЯ
     {
-        L"летнее",
-        Gdiplus::Color(255, 255, 150, 80),
-        Gdiplus::Color(255, 255, 100, 130),
-        Gdiplus::Color(255, 255, 165, 95),
-        Gdiplus::Color(255, 90, 75, 85),
-        Gdiplus::Color(255, 35, 60, 80),
-        Gdiplus::Color(150, 255, 170, 90),
-        Gdiplus::Color(130, 255, 110, 130),
-        Gdiplus::Color(255, 250, 240, 230),
-        Gdiplus::Color(255, 200, 185, 170),
-        Gdiplus::Color(255, 24, 36, 42),
-        Gdiplus::Color(110, 255, 200, 140),
-        Gdiplus::Color(180, 70, 60, 60),
-        Gdiplus::Color(255, 255, 150, 80),
-        Gdiplus::Color(255, 255, 100, 110),
-        Gdiplus::Color(255, 100, 210, 180),
-        Gdiplus::Color(255, 40, 130, 120),
-        Gdiplus::Color(255, 120, 220, 140),
-        Gdiplus::Color(120, 255, 230, 180)
-    },
-    {
-        L"зимнее",
-        Gdiplus::Color(255, 120, 180, 255),
-        Gdiplus::Color(255, 80, 140, 230),
-        Gdiplus::Color(255, 150, 200, 255),
-        Gdiplus::Color(255, 8, 16, 40),
-        Gdiplus::Color(255, 14, 22, 48),
-        Gdiplus::Color(120, 60, 120, 220),
-        Gdiplus::Color(110, 90, 160, 240),
-        Gdiplus::Color(255, 230, 240, 255),
+        L"зимняя",
+        Gdiplus::Color(255, 120, 190, 255),
+        Gdiplus::Color(255, 70, 130, 220),
+        Gdiplus::Color(255, 150, 210, 255),
+        Gdiplus::Color(255, 10, 16, 34),
+        Gdiplus::Color(255, 14, 24, 46),
+        Gdiplus::Color(255, 235, 242, 255),
         Gdiplus::Color(255, 150, 175, 210),
         Gdiplus::Color(255, 14, 24, 50),
-        Gdiplus::Color(120, 130, 180, 255),
-        Gdiplus::Color(200, 12, 20, 42),
-        Gdiplus::Color(255, 120, 180, 255),
-        Gdiplus::Color(255, 70, 130, 220),
-        Gdiplus::Color(255, 90, 150, 220),
-        Gdiplus::Color(255, 40, 90, 170),
-        Gdiplus::Color(255, 100, 220, 255),
-        Gdiplus::Color(140, 220, 240, 255)
+        Gdiplus::Color(150, 130, 180, 255),
+        Gdiplus::Color(200, 10, 16, 34),
+        Gdiplus::Color(255, 120, 190, 255),
+        Gdiplus::Color(255, 70, 120, 210),
+        Gdiplus::Color(255, 90, 190, 255),
+        Gdiplus::Color(255, 40, 110, 190),
+        Gdiplus::Color(255, 110, 220, 255)
+    },
+    // 2. ЛЕТНЯЯ
+    {
+        L"летняя",
+        Gdiplus::Color(255, 255, 150, 70),
+        Gdiplus::Color(255, 255, 100, 130),
+        Gdiplus::Color(255, 255, 180, 90),
+        Gdiplus::Color(255, 56, 30, 34),
+        Gdiplus::Color(255, 70, 44, 50),
+        Gdiplus::Color(255, 255, 245, 235),
+        Gdiplus::Color(255, 210, 180, 165),
+        Gdiplus::Color(255, 26, 20, 24),
+        Gdiplus::Color(150, 255, 180, 110),
+        Gdiplus::Color(180, 40, 26, 30),
+        Gdiplus::Color(255, 255, 100, 90),
+        Gdiplus::Color(255, 255, 70, 130),
+        Gdiplus::Color(255, 100, 220, 180),
+        Gdiplus::Color(255, 40, 150, 130),
+        Gdiplus::Color(255, 140, 230, 150)
     }
 };
 
@@ -198,8 +175,6 @@ static Theme blended_theme() {
     r.accentGlow = lerp_color(a.accentGlow, b.accentGlow, g_theme_blend);
     r.bgTop = lerp_color(a.bgTop, b.bgTop, g_theme_blend);
     r.bgBottom = lerp_color(a.bgBottom, b.bgBottom, g_theme_blend);
-    r.spot1 = lerp_color(a.spot1, b.spot1, g_theme_blend);
-    r.spot2 = lerp_color(a.spot2, b.spot2, g_theme_blend);
     r.textMain = lerp_color(a.textMain, b.textMain, g_theme_blend);
     r.textDim = lerp_color(a.textDim, b.textDim, g_theme_blend);
     r.panel = lerp_color(a.panel, b.panel, g_theme_blend);
@@ -210,7 +185,6 @@ static Theme blended_theme() {
     r.adminA = lerp_color(a.adminA, b.adminA, g_theme_blend);
     r.adminB = lerp_color(a.adminB, b.adminB, g_theme_blend);
     r.success = lerp_color(a.success, b.success, g_theme_blend);
-    r.snow = lerp_color(a.snow, b.snow, g_theme_blend);
     return r;
 }
 
@@ -230,7 +204,7 @@ static void load_theme() {
     if (!f) return;
     int v = 0;
     f >> v;
-    if (v >= 0 && v < 4) g_theme = v;
+    if (v >= 0 && v < 3) g_theme = v;
     g_prev_theme = g_theme;
     g_theme_blend = 1.0f;
 }
@@ -449,7 +423,7 @@ static void panel_card(Gdiplus::Graphics& g, Gdiplus::Rect r, int rad, bool high
     using namespace Gdiplus;
     soft_shadow(g, r, rad, 16, Color(70, 0, 0, 0));
     rrect(g, r, rad, T().panel);
-    outline(g, r, rad, highlight ? Color(140, 255, 255, 255) : T().panelBorder, 1.1f);
+    outline(g, r, rad, highlight ? Color(150, 255, 255, 255) : T().panelBorder, 1.1f);
     outline(g, Rect(r.X + 1, r.Y + 1, r.Width - 2, r.Height - 2), rad,
         Color(22, 255, 255, 255), 1.0f);
 }
@@ -534,8 +508,8 @@ static void logout() {
 static bool hit_yt(int x, int y)     { return x >= 712 && x <= 752 && y >= 24 && y <= 60; }
 static bool hit_vk(int x, int y)     { return x >= 762 && x <= 802 && y >= 24 && y <= 60; }
 static bool hit_theme(int x, int y)  { return x >= 812 && x <= 844 && y >= 24 && y <= 60; }
-static bool hit_logout(int x, int y) { return x >= 850 && x <= 950 && y >= 24 && y <= 60; }
-static bool hit_close(int x, int y)  { return x >= 960 && x <= 996 && y >= 24 && y <= 60; }
+static bool hit_logout(int x, int y) { return x >= 952 && x <= 1030 && y >= 24 && y <= 60; }
+static bool hit_close(int x, int y)  { return x >= 1034 && x <= 1070 && y >= 24 && y <= 60; }
 
 static void open_url(const wchar_t* url) {
     ShellExecuteW(nullptr, L"open", url, nullptr, nullptr, SW_SHOWNORMAL);
@@ -564,10 +538,22 @@ static bool fetch_cheat_now(const std::string& url, std::wstring& outPath) {
     return download_file(wurl, outPath, err);
 }
 
+// ==== АНИМАЦИЯ ИНЖЕКТА ====
 static void inject_async(const std::wstring& dllRaw, const std::wstring& url, const std::wstring& name) {
     (void)name;
     if (g_inject_busy.exchange(true)) return;
+
+    g_inject_progress = 0.0f;
+    g_inject_phase = 1;
+    g_inject_text = L"скачивание...";
+
     std::thread([dllRaw, url] {
+        // прогресс загрузки
+        for (int i = 0; i < 30; ++i) {
+            g_inject_progress = (float)i / 100.0f;
+            std::this_thread::sleep_for(std::chrono::milliseconds(15));
+        }
+
         std::wstring dll = resolve_dll_path(dllRaw);
 
         if (!url.empty()) {
@@ -579,8 +565,12 @@ static void inject_async(const std::wstring& dllRaw, const std::wstring& url, co
             }
             if (g_hwnd) PostMessageW(g_hwnd, WM_APP + 1, 0, 0);
             if (!download_file(url, target, err)) {
-                std::lock_guard<std::mutex> lk(g_status_mutex);
-                g_pending_status = std::wstring(L"ошибка загрузки: ") + to_ws(err);
+                g_inject_phase = 4;
+                g_inject_text = L"ошибка загрузки";
+                {
+                    std::lock_guard<std::mutex> lk(g_status_mutex);
+                    g_pending_status = std::wstring(L"ошибка загрузки: ") + to_ws(err);
+                }
                 g_inject_busy.store(false);
                 if (g_hwnd) PostMessageW(g_hwnd, WM_APP + 1, 0, 0);
                 return;
@@ -588,8 +578,18 @@ static void inject_async(const std::wstring& dllRaw, const std::wstring& url, co
             dll = target;
         }
 
+        // переход к инжекту
+        g_inject_phase = 2;
+        g_inject_text = L"инжект...";
+        for (int i = 30; i < 90; ++i) {
+            g_inject_progress = (float)i / 100.0f;
+            std::this_thread::sleep_for(std::chrono::milliseconds(12));
+        }
+
         DWORD attr = GetFileAttributesW(dll.c_str());
         if (attr == INVALID_FILE_ATTRIBUTES || (attr & FILE_ATTRIBUTE_DIRECTORY)) {
+            g_inject_phase = 4;
+            g_inject_text = L"dll не найден";
             std::lock_guard<std::mutex> lk(g_status_mutex);
             g_pending_status = std::wstring(L"ошибка: файл DLL не найден: ") + dll;
             g_inject_busy.store(false);
@@ -599,8 +599,20 @@ static void inject_async(const std::wstring& dllRaw, const std::wstring& url, co
 
         InjectResult r = Injector::inject(L"cs2.exe", dll);
         std::wstring msg;
-        if (r.ok) msg = std::wstring(L"инжект выполнен");
-        else msg = std::wstring(L"ошибка: ") + to_ws(r.error);
+        if (r.ok) {
+            g_inject_phase = 3;
+            g_inject_text = L"успешно";
+            msg = std::wstring(L"инжект выполнен");
+        } else {
+            g_inject_phase = 4;
+            g_inject_text = L"ошибка";
+            msg = std::wstring(L"ошибка: ") + to_ws(r.error);
+        }
+        for (int i = 90; i <= 100; ++i) {
+            g_inject_progress = (float)i / 100.0f;
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+
         {
             std::lock_guard<std::mutex> lk(g_status_mutex);
             g_pending_status = msg;
@@ -623,86 +635,133 @@ static void build_bg_cache(int W, int H) {
         T().bgTop, T().bgBottom);
     g.FillRectangle(&bg, 0, 0, W, H);
 
-    if (g_theme == THEME_SUMMER) {
-        GraphicsPath sun;
-        sun.AddEllipse(W - 520, -260, 760, 760);
-        PathGradientBrush sg(&sun);
-        sg.SetCenterPoint(PointF((float)(W - 160), 20.0f));
-        sg.SetCenterColor(Color(120, 255, 190, 90));
-        Color surround[] = { Color(0, 255, 190, 90) };
-        int cnt = 1;
-        sg.SetSurroundColors(surround, &cnt);
-        g.FillPath(&sg, &sun);
+    if (g_theme == THEME_NEON) {
+        // неоновая сетка + два цветных пятна
+        Pen grid(Color(18, 255, 255, 255), 1.0f);
+        for (int x = 0; x < W; x += 40) g.DrawLine(&grid, x, 0, x, H);
+        for (int y = 0; y < H; y += 40) g.DrawLine(&grid, 0, y, W, y);
 
-        GraphicsPath low;
-        low.AddEllipse(-200, H - 320, W + 400, 520);
-        PathGradientBrush lg(&low);
-        lg.SetCenterPoint(PointF((float)W / 2, (float)(H - 40)));
-        lg.SetCenterColor(Color(55, 255, 140, 80));
-        Color s2[] = { Color(0, 255, 140, 80) };
-        int c2 = 1;
-        lg.SetSurroundColors(s2, &c2);
-        g.FillPath(&lg, &low);
-    } else if (g_theme == THEME_NEON) {
         GraphicsPath p1;
-        p1.AddEllipse(W - 460, -140, 640, 520);
+        p1.AddEllipse(W - 520, -160, 760, 620);
         PathGradientBrush g1(&p1);
-        g1.SetCenterPoint(PointF((float)(W - 140), 120.0f));
-        g1.SetCenterColor(Color(120, 200, 60, 255));
-        Color s1[] = { Color(0, 200, 60, 255) };
+        g1.SetCenterPoint(PointF((float)(W - 140), 140.0f));
+        g1.SetCenterColor(Color(130, 255, 70, 220));
+        Color s1[] = { Color(0, 255, 70, 220) };
         int c1 = 1;
         g1.SetSurroundColors(s1, &c1);
         g.FillPath(&g1, &p1);
 
         GraphicsPath p2;
-        p2.AddEllipse(-120, H - 420, 520, 480);
+        p2.AddEllipse(-160, H - 440, 560, 520);
         PathGradientBrush g2(&p2);
-        g2.SetCenterPoint(PointF(120.0f, (float)(H - 200)));
-        g2.SetCenterColor(Color(110, 40, 200, 255));
-        Color s2[] = { Color(0, 40, 200, 255) };
+        g2.SetCenterPoint(PointF(140.0f, (float)(H - 220)));
+        g2.SetCenterColor(Color(120, 70, 220, 255));
+        Color s2[] = { Color(0, 70, 220, 255) };
         int c2 = 1;
         g2.SetSurroundColors(s2, &c2);
         g.FillPath(&g2, &p2);
     } else if (g_theme == THEME_WINTER) {
-        GraphicsPath p1;
-        p1.AddEllipse(W / 2 - 420, -220, 840, 520);
-        PathGradientBrush g1(&p1);
-        g1.SetCenterPoint(PointF((float)W / 2, 40.0f));
-        g1.SetCenterColor(Color(110, 70, 130, 230));
-        Color s1[] = { Color(0, 70, 130, 230) };
+        // луна справа сверху + снежинки
+        GraphicsPath moon;
+        moon.AddEllipse(W - 360, 40, 180, 180);
+        PathGradientBrush mg(&moon);
+        mg.SetCenterPoint(PointF((float)(W - 250), 110.0f));
+        mg.SetCenterColor(Color(220, 220, 235, 255));
+        Color s1[] = { Color(0, 190, 210, 240) };
         int c1 = 1;
-        g1.SetSurroundColors(s1, &c1);
-        g.FillPath(&g1, &p1);
+        mg.SetSurroundColors(s1, &c1);
+        g.FillPath(&mg, &moon);
 
-        GraphicsPath low;
-        low.AddEllipse(-200, H - 260, W + 400, 460);
-        PathGradientBrush lg(&low);
-        lg.SetCenterPoint(PointF((float)W / 2, (float)(H - 20)));
-        lg.SetCenterColor(Color(40, 30, 60, 120));
-        Color s2[] = { Color(0, 30, 60, 120) };
+        // мягкий ореол луны
+        GraphicsPath halo;
+        halo.AddEllipse(W - 440, -40, 340, 340);
+        PathGradientBrush hg(&halo);
+        hg.SetCenterPoint(PointF((float)(W - 270), 130.0f));
+        hg.SetCenterColor(Color(60, 150, 190, 255));
+        Color s2[] = { Color(0, 150, 190, 255) };
         int c2 = 1;
-        lg.SetSurroundColors(s2, &c2);
-        g.FillPath(&lg, &low);
+        hg.SetSurroundColors(s2, &c2);
+        g.FillPath(&hg, &halo);
+
+        // ёлки по бокам
+        SolidBrush treeDark(Color(255, 14, 28, 32));
+        auto drawTree = [&](int bx, int by, int s) {
+            PointF t1[] = { PointF((float)bx, (float)(by - s * 0.45f)),
+                            PointF((float)(bx - s * 0.28f), (float)by),
+                            PointF((float)(bx + s * 0.28f), (float)by) };
+            g.FillPolygon(&treeDark, t1, 3);
+            PointF t2[] = { PointF((float)bx, (float)(by - s * 0.62f)),
+                            PointF((float)(bx - s * 0.20f), (float)(by - s * 0.18f)),
+                            PointF((float)(bx + s * 0.20f), (float)(by - s * 0.18f)) };
+            g.FillPolygon(&treeDark, t2, 3);
+        };
+        drawTree(120, 620, 300);
+        drawTree(240, 650, 220);
+        drawTree(W - 120, 640, 320);
+        drawTree(W - 240, 670, 210);
+
+        // снежинки
+        for (int i = 0; i < 40; ++i) {
+            int x = (i * 97) % W;
+            int y = (i * 53) % H;
+            SolidBrush sb(Color(90, 220, 235, 255));
+            g.FillEllipse(&sb, x, y, 2, 2);
+        }
     } else {
-        GraphicsPath p1;
-        p1.AddEllipse(40, 20, 420, 360);
-        PathGradientBrush g1(&p1);
-        g1.SetCenterPoint(PointF(250.0f, 200.0f));
-        g1.SetCenterColor(T().spot1);
-        Color s1[] = { Color(0, T().spot1.GetR(), T().spot1.GetG(), T().spot1.GetB()) };
-        int c1 = 1;
-        g1.SetSurroundColors(s1, &c1);
-        g.FillPath(&g1, &p1);
+        // летняя: закат, море, пальмы, солнце
+        LinearGradientBrush sky(PointF(0.0f, 0.0f), PointF(0.0f, (float)(H * 0.65f)),
+            Color(255, 36, 40, 88), Color(255, 230, 150, 110));
+        g.FillRectangle(&sky, 0, 0, W, (int)(H * 0.65f));
 
-        GraphicsPath p2;
-        p2.AddEllipse(W - 420, H - 420, 460, 420);
-        PathGradientBrush g2(&p2);
-        g2.SetCenterPoint(PointF((float)(W - 180), (float)(H - 200)));
-        g2.SetCenterColor(T().spot2);
-        Color s2[] = { Color(0, T().spot2.GetR(), T().spot2.GetG(), T().spot2.GetB()) };
+        // солнце
+        GraphicsPath sun;
+        sun.AddEllipse(W / 2 - 90, 80, 180, 180);
+        PathGradientBrush sg(&sun);
+        sg.SetCenterPoint(PointF((float)W / 2, 170.0f));
+        sg.SetCenterColor(Color(255, 255, 230, 160));
+        Color s1[] = { Color(0, 255, 200, 130) };
+        int c1 = 1;
+        sg.SetSurroundColors(s1, &c1);
+        g.FillPath(&sg, &sun);
+
+        // ореол солнца
+        GraphicsPath sh;
+        sh.AddEllipse(W / 2 - 220, -50, 440, 440);
+        PathGradientBrush shg(&sh);
+        shg.SetCenterPoint(PointF((float)W / 2, 170.0f));
+        shg.SetCenterColor(Color(90, 255, 190, 120));
+        Color s2[] = { Color(0, 255, 190, 120) };
         int c2 = 1;
-        g2.SetSurroundColors(s2, &c2);
-        g.FillPath(&g2, &p2);
+        shg.SetSurroundColors(s2, &c2);
+        g.FillPath(&shg, &sh);
+
+        // море
+        LinearGradientBrush sea(PointF(0.0f, (float)(H * 0.65f)), PointF(0.0f, (float)H),
+            Color(255, 20, 60, 80), Color(255, 8, 20, 32));
+        g.FillRectangle(&sea, 0, (int)(H * 0.65f), W, H - (int)(H * 0.65f));
+
+        // пальмы
+        auto drawPalm = [&](int tx, int ty, int dir) {
+            Pen trunk(Color(255, 20, 14, 18), 14.0f);
+            trunk.SetStartCap(LineCapRound);
+            trunk.SetEndCap(LineCapRound);
+            g.DrawLine(&trunk, tx, ty, tx + dir * 30, ty - 200);
+            Pen trunk2(Color(255, 26, 18, 22), 10.0f);
+            g.DrawLine(&trunk2, tx, ty, tx + dir * 30, ty - 200);
+            int cx = tx + dir * 30, cy = ty - 200;
+            SolidBrush leaf(Color(255, 16, 120, 80));
+            for (int a = -80; a <= 80; a += 40) {
+                double rad = a * 3.14159 / 180.0;
+                int lx = cx + (int)(dir * 90 * cos(rad));
+                int ly = cy + (int)(90 * sin(rad));
+                Pen lp(Color(255, 16, 120, 80), 9.0f);
+                lp.SetStartCap(LineCapRound);
+                lp.SetEndCap(LineCapRound);
+                g.DrawLine(&lp, cx, cy, lx, ly);
+            }
+        };
+        drawPalm(90, H - 40, 1);
+        drawPalm(W - 90, H - 40, -1);
     }
 
     g_bg_cache_w = W;
@@ -834,14 +893,14 @@ void UI::render(HDC hdc) {
     int slideY = (int)(14.0f * (1.0f - ease));
 
     if (g_theme_panel) {
-        int cw = 520, ch = 400;
+        int cw = 520, ch = 340;
         int cx = W / 2 - cw / 2, cy = 150 + slideY;
         panel_card(g, Rect(cx, cy, cw, ch), 16, true);
 
         txt_center(g, L"Темы", fTitle, (float)W / 2, (float)(80 + slideY), textMain);
         txt_center(g, L"выбери тему интерфейса", fSub, (float)W / 2, (float)(118 + slideY), textDim);
 
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < 3; i++) {
             int y = cy + 26 + i * 84;
             Rect row(cx + 30, y, cw - 60, 66);
             bool active = (g_theme == i);
@@ -1167,13 +1226,39 @@ void UI::render(HDC hdc) {
             txt(g, cardValues[i], fSmall, (float)(c.X + 34), (float)(c.Y + 26), textMain);
         }
 
-        // ИСПРАВЛЕНО: .c_str() для wstring
         Rect log(rightX + 18, leftY + leftH - 46, rightW - 36, 30);
         rrect(g, log, 8, Color(40, 50, 26, 34));
         outline(g, log, 8, Color(80, 190, 70, 80), 1.0f);
         std::wstring logTxt = L"✓ " + g_status;
         txt(g, logTxt.c_str(), fTiny, (float)(log.X + 12), (float)(log.Y + 10), Color(255, 235, 120, 130));
         txt_right(g, L"23:14:08", fTiny, (float)(log.X + log.Width - 12), (float)(log.Y + 10), textDim);
+
+        // === АНИМАЦИЯ ИНЖЕКТА поверх карточки ===
+        if (g_inject_phase > 0) {
+            int ovX = rightX + rightW / 2 - 220;
+            int ovY = leftY + 190;
+            Rect ov(ovX, ovY, 440, 90);
+            rrect(g, ov, 14, Color(210, 10, 12, 20));
+            outline(g, ov, 14, Color(120, T().accent1.GetR(), T().accent1.GetG(), T().accent1.GetB()), 1.4f);
+
+            std::wstring phaseTxt = L"";
+            if (g_inject_phase == 1) phaseTxt = L"скачивание cheat.dll...";
+            else if (g_inject_phase == 2) phaseTxt = L"инжект...";
+            else if (g_inject_phase == 3) phaseTxt = L"инжект выполнен";
+            else if (g_inject_phase == 4) phaseTxt = L"ошибка инжекта";
+            txt_center(g, phaseTxt.c_str(), fBtn, (float)(ovX + 220), (float)(ovY + 14), textMain);
+
+            Rect bar(ovX + 30, ovY + 42, 380, 14);
+            rrect(g, bar, 7, Color(60, 255, 255, 255));
+            int fillW = (int)(bar.Width * std::max(0.0f, std::min(1.0f, g_inject_progress.load())));
+            if (fillW > 2) {
+                rrect(g, Rect(bar.X, bar.Y, fillW, bar.Height), 7,
+                    g_inject_phase == 4 ? Color(255, 240, 78, 92) : T().accent1);
+            }
+            int pct = (int)(g_inject_progress.load() * 100.0f);
+            txt_center(g, (std::to_wstring(pct) + L"%").c_str(), fTiny,
+                (float)(ovX + 220), (float)(ovY + 64), textDim);
+        }
 
         SolidBrush foot(T().headerBg);
         g.FillRectangle(&foot, 0, H - 74, W, 74);
@@ -1217,9 +1302,9 @@ void UI::on_click(int x, int y) {
     if (hit_close(x, y)) { g_click_pulse = 1.0f; DestroyWindow(g_hwnd); return; }
 
     if (g_theme_panel) {
-        int cw = 520, ch = 400;
+        int cw = 520, ch = 340;
         int cx = 1100 / 2 - cw / 2, cy = 150;
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < 3; i++) {
             Rect row(cx + 30, cy + 26 + i * 84, cw - 60, 66);
             if (hit(x, y, row)) {
                 g_click_pulse = 1.0f;
@@ -1372,7 +1457,6 @@ void UI::on_click(int x, int y) {
             g_chat_view = false;
         }
     } else {
-        // ИСПРАВЛЕНО: leftH определена локально
         int leftX = 40, leftY = 220, leftW = 260, leftH = 380;
         if (x >= leftX && x <= leftX + leftW && y >= leftY + 80 && y <= leftY + leftH - 80) {
             int idx = (y - (leftY + 80)) / 40;
