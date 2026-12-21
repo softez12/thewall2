@@ -1,35 +1,40 @@
 #pragma once
-#include <windows.h>
 #include <string>
 #include <vector>
 
-enum class InjectMode {
-    Auto = 0,
-    ManualMap = 1
+struct Account {
+    std::string username;
+    std::string email;
+    bool is_admin = false;
+    bool valid = false;
+    std::string token;
 };
 
-struct InjectResult {
-    bool ok = false;
-    std::string error;
-    DWORD pid = 0;
+struct ChatItem {
+    std::string name;
+    std::string filePath;
+    std::string desc;
+    std::string imagePath;
+    std::string url;
 };
 
-class Injector {
+class Auth {
 public:
-    static DWORD find_process(const std::wstring& name);
-    static bool is_process_running(const std::wstring& name);
-    static std::wstring process_name_from_pid(DWORD pid);
+    static Account register_account(const std::string& user, const std::string& email, const std::string& pass);
+    static Account login(const std::string& user, const std::string& pass);
+    static Account load_session();
+    static bool save_session(const Account& acc);
+    static void clear_session();
 
-    static InjectResult inject(const std::wstring& processName, const std::wstring& dllPath,
-                               DWORD pid = 0, InjectMode mode = InjectMode::Auto);
+    static std::vector<ChatItem> get_chats();
+    static bool add_chat(const std::string& name, const std::string& filePath,
+                         const std::string& desc = "", const std::string& imagePath = "",
+                         const std::string& url = "");
+    static bool remove_chat(const std::string& name);
+    static void refresh_chats(bool blocking = false);
 
-    static bool wait_for_process(const std::wstring& name, DWORD timeoutMs, DWORD& outPid);
-    static bool wait_for_window(const std::wstring& name, const std::wstring& title,
-                                DWORD timeoutMs, DWORD& outPid);
-    static int kill_process(const std::wstring& name);
-    static std::wstring steam_path();
-    static bool launch(const std::wstring& target, const std::wstring& args);
+    static void refresh_users(bool blocking = false);
+    static std::vector<std::string> list_users();
 
-    static std::string wide_to_utf8(const std::wstring& w);
-    static std::wstring utf8_to_wide(const std::string& s);
+    static bool set_admin_by_email(const Account& actor, const std::string& email, bool admin);
 };
