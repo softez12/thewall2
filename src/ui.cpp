@@ -986,7 +986,7 @@ void UI::render(HDC hdc) {
         if (users.empty()) {
             txt(g, L"Нет юзеров", fSmall, (float)(startX + 20), (float)(topY + 50), textDim);
         } else {
-            for (size_t i = 0; i < users.size() && i < 14; i++) {
+            for (size_t i = 0; i < users.size() && i < 10; i++) {
                 std::wstring u = to_ws(users[i]);
                 txt(g, u.c_str(), fSmall, (float)(startX + 20), (float)(topY + 50 + (int)i * 26), textMain);
             }
@@ -1052,7 +1052,7 @@ void UI::render(HDC hdc) {
 
         rrect(g, Rect(rfx, topY + 362, rfw, 1), 1, Color(45, 255, 255, 255));
         txt(g, L"LIBRARY", fLabel, (float)rfx, (float)(topY + 374), textDim);
-        for (size_t i = 0; i < g_chats.size() && i < 3; i++) {
+        for (size_t i = 0; i < g_chats.size() && i < 10; i++) {
             int ly = topY + 394 + (int)i * 22;
             std::wstring n = to_ws(g_chats[i].name);
             txt(g, n.c_str(), fSmall, (float)rfx, (float)ly, textMain);
@@ -1163,14 +1163,14 @@ void UI::render(HDC hdc) {
         if (g_chats.empty()) {
             txt(g, L"Нет читов", fSmall, (float)(startX + 20), (float)(topY + 60), textDim);
         } else {
-            for (size_t i = 0; i < g_chats.size() && i < 7; i++) {
-                int y = topY + 56 + (int)i * 52;
+            for (size_t i = 0; i < g_chats.size() && i < 10; i++) {
+                int y = topY + 56 + (int)i * 42;
                 bool sel = ((int)i == g_selected_chat);
-                Rect cr(startX + 16, y, sideW - 32, 44);
+                Rect cr(startX + 16, y, sideW - 32, 36);
                 rrect(g, cr, 9, sel ? Color(120, T().accent1.GetR(), T().accent1.GetG(), T().accent1.GetB()) : Color(38, 255, 255, 255));
                 if (sel) outline(g, cr, 9, T().accent1, 1.2f);
                 std::wstring n = to_ws(g_chats[i].name);
-                txt(g, n.c_str(), fSmall, (float)(cr.X + 14), (float)(cr.Y + 14), textMain);
+                txt(g, n.c_str(), fSmall, (float)(cr.X + 14), (float)(cr.Y + 10), textMain);
             }
         }
 
@@ -1280,7 +1280,7 @@ void UI::on_click(int x, int y) {
             int rx = startX + leftW + gap;
             int rfx = rx + 20, rfw = rightW - 40;
 
-            for (size_t i = 0; i < g_chats.size() && i < 3; i++) {
+            for (size_t i = 0; i < g_chats.size() && i < 10; i++) {
                 int ly = topY + 394 + (int)i * 22;
                 if (x >= rfx + rfw - 52 && x <= rfx + rfw - 4 &&
                     y >= ly - 2 && y <= ly + 16) {
@@ -1387,7 +1387,7 @@ void UI::on_click(int x, int y) {
             Auth::refresh_chats(false);
         }
         else if (x >= 50 && x <= 270 && y >= 230 && y <= 620) {
-            int idx = (y - 230) / 52;
+            int idx = (y - 230) / 42;
             if (idx >= 0 && idx < (int)g_chats.size()) {
                 g_click_pulse = 1.0f;
                 g_selected_chat = idx;
