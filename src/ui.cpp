@@ -66,7 +66,6 @@ static std::atomic<int>   g_inject_phase{ 0 };
 static Gdiplus::Bitmap* g_bg_cache = nullptr;
 static int g_bg_cache_w = 0, g_bg_cache_h = 0;
 static int g_bg_last_theme = -1;
-static bool g_bg_last_logged = false;
 static Gdiplus::Bitmap* g_frame_buffer = nullptr;
 
 static std::atomic<bool> g_inject_busy{ false };
@@ -773,28 +772,16 @@ static void draw_summer_bg(Gdiplus::Graphics& g, int W, int H) {
     draw_palm(g, W - 200, H - 30, -1, 92);
 }
 
-static void build_bg_cache(int W, int H, bool use_image) {
+static void build_bg_cache(int W, int H) {
     using namespace Gdiplus;
     if (g_bg_cache && g_bg_cache_w == W && g_bg_cache_h == H &&
-        g_bg_last_theme == g_theme && g_bg_last_logged == use_image) return;
+        g_bg_last_theme == g_theme) return;
     if (g_bg_cache) { delete g_bg_cache; g_bg_cache = nullptr; }
 
     g_bg_cache = new Bitmap(W, H, PixelFormat32bppPARGB);
     Graphics g(g_bg_cache);
     g.SetSmoothingMode(SmoothingModeAntiAlias);
     g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
-
-    if (use_image) {
-        if (Bitmap* png = load_theme_png(g_theme)) {
-            g.DrawImage(png, 0, 0, W, H);
-            delete png;
-            g_bg_cache_w = W;
-            g_bg_cache_h = H;
-            g_bg_last_theme = g_theme;
-            g_bg_last_logged = use_image;
-            return;
-        }
-    }
 
     LinearGradientBrush base(PointF(0.0f, 0.0f), PointF(0.0f, (float)H), T().bgTop, T().bgBottom);
     g.FillRectangle(&base, 0, 0, W, H);
@@ -812,7 +799,6 @@ static void build_bg_cache(int W, int H, bool use_image) {
     g_bg_cache_w = W;
     g_bg_cache_h = H;
     g_bg_last_theme = g_theme;
-    g_bg_last_logged = use_image;
 }
 
 static void update_animations() {
@@ -853,7 +839,7 @@ void UI::render(HDC hdc) {
 
     const int W = 1100, H = 700;
 
-    build_bg_cache(W, H, g_logged);
+    build_bg_cache(W, H);
 
     if (!g_frame_buffer || g_frame_buffer->GetWidth() != (UINT)W || g_frame_buffer->GetHeight() != (UINT)H) {
         if (g_frame_buffer) { delete g_frame_buffer; g_frame_buffer = nullptr; }
@@ -878,14 +864,13 @@ void UI::render(HDC hdc) {
     Color textMain = T().textMain;
     Color textDim = T().textDim;
 
-    // ===== Если залогинен и есть PNG — рисуем только картинку (без дублей UI) =====
-    bool usePngOnly = false;
+    // ===== Если на дашборде есть PNG — рисуем только его =====
+    bool pngOnly = false;
     if (g_logged && !g_theme_panel && !g_admin_panel && !g_chat_view) {
         std::wstring p = theme_png_path(g_theme);
-        usePngOnly = (GetFileAttributesW(p.c_str()) != INVALID_FILE_ATTRIBUTES);
+        pngOnly = (GetFileAttributesW(p.c_str()) != INVALID_FILE_ATTRIBUTES);
     }
-
-    if (usePngOnly) {
+    if (pngOnly) {
         Graphics out(hdc);
         out.DrawImage(g_frame_buffer, 0, 0);
         return;
@@ -1192,7 +1177,6 @@ void UI::render(HDC hdc) {
 
         txt_center(g, g_status.c_str(), fSmall, (float)W / 2, (float)(cy + ch + 18), T().accent1);
     } else {
-        // ===== ДАШБОРД (процедурный, если PNG нет) =====
         Rect pill(W / 2 - 105, 92 + slideY, 210, 24);
         rrect(g, pill, 12, Color(60, 30, 34, 48));
         outline(g, pill, 12, Color(60, 255, 255, 255), 1.0f);
