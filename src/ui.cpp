@@ -853,7 +853,6 @@ void UI::render(HDC hdc) {
 
     const int W = 1100, H = 700;
 
-    // PNG-фон только в залогиненном состоянии (дашборд/админка/карточка)
     build_bg_cache(W, H, g_logged);
 
     if (!g_frame_buffer || g_frame_buffer->GetWidth() != (UINT)W || g_frame_buffer->GetHeight() != (UINT)H) {
@@ -878,6 +877,19 @@ void UI::render(HDC hdc) {
 
     Color textMain = T().textMain;
     Color textDim = T().textDim;
+
+    // ===== Если залогинен и есть PNG — рисуем только картинку (без дублей UI) =====
+    bool usePngOnly = false;
+    if (g_logged && !g_theme_panel && !g_admin_panel && !g_chat_view) {
+        std::wstring p = theme_png_path(g_theme);
+        usePngOnly = (GetFileAttributesW(p.c_str()) != INVALID_FILE_ATTRIBUTES);
+    }
+
+    if (usePngOnly) {
+        Graphics out(hdc);
+        out.DrawImage(g_frame_buffer, 0, 0);
+        return;
+    }
 
     // ===== ШАПКА =====
     SolidBrush header(T().headerBg);
@@ -967,7 +979,6 @@ void UI::render(HDC hdc) {
         outline(g, back, 10, Color(120, 255, 255, 255), 1.0f);
         txt_center(g, L"BACK", fBtn, (float)(back.X + back.Width / 2), (float)(back.Y + 12), textMain);
     } else if (!g_logged) {
-        // ===== ЭКРАН ВХОДА — самостоятельный, без PNG =====
         int cw = 340, ch = g_reg ? 470 : 370;
         int cx = W / 2 - cw / 2, cy = (g_reg ? 148 : 180) + slideY;
         panel_card(g, Rect(cx, cy, cw, ch), 16, true);
@@ -1181,7 +1192,7 @@ void UI::render(HDC hdc) {
 
         txt_center(g, g_status.c_str(), fSmall, (float)W / 2, (float)(cy + ch + 18), T().accent1);
     } else {
-        // ===== ДАШБОРД =====
+        // ===== ДАШБОРД (процедурный, если PNG нет) =====
         Rect pill(W / 2 - 105, 92 + slideY, 210, 24);
         rrect(g, pill, 12, Color(60, 30, 34, 48));
         outline(g, pill, 12, Color(60, 255, 255, 255), 1.0f);
