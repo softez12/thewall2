@@ -66,6 +66,7 @@ static std::atomic<int>   g_inject_phase{ 0 };
 static Gdiplus::Bitmap* g_bg_cache = nullptr;
 static int g_bg_cache_w = 0, g_bg_cache_h = 0;
 static int g_bg_last_theme = -1;
+static bool g_bg_last_logged = false;
 static Gdiplus::Bitmap* g_frame_buffer = nullptr;
 
 static std::atomic<bool> g_inject_busy{ false };
@@ -498,6 +499,7 @@ static void logout() {
     g_selected_chat = -1;
     g_field = 0;
     g_status = L"вы вышли из аккаунта";
+    g_bg_last_theme = -1;
 }
 
 static bool hit_yt(int x, int y)     { return x >= 712 && x <= 752 && y >= 24 && y <= 60; }
@@ -612,7 +614,7 @@ static void inject_async(const std::wstring& dllRaw, const std::wstring& url, co
     }).detach();
 }
 
-// ==================== ФОНЫ (картинка + фолбэк) ====================
+// ==================== ФОНЫ ====================
 static std::wstring theme_png_path(int id) {
     const wchar_t* files[3] = {
         L"resources\\theme_neon.png",
@@ -773,7 +775,8 @@ static void draw_summer_bg(Gdiplus::Graphics& g, int W, int H) {
 
 static void build_bg_cache(int W, int H, bool use_image) {
     using namespace Gdiplus;
-    if (g_bg_cache && g_bg_cache_w == W && g_bg_cache_h == H && g_bg_last_theme == g_theme) return;
+    if (g_bg_cache && g_bg_cache_w == W && g_bg_cache_h == H &&
+        g_bg_last_theme == g_theme && g_bg_last_logged == use_image) return;
     if (g_bg_cache) { delete g_bg_cache; g_bg_cache = nullptr; }
 
     g_bg_cache = new Bitmap(W, H, PixelFormat32bppPARGB);
@@ -788,6 +791,7 @@ static void build_bg_cache(int W, int H, bool use_image) {
             g_bg_cache_w = W;
             g_bg_cache_h = H;
             g_bg_last_theme = g_theme;
+            g_bg_last_logged = use_image;
             return;
         }
     }
@@ -808,6 +812,7 @@ static void build_bg_cache(int W, int H, bool use_image) {
     g_bg_cache_w = W;
     g_bg_cache_h = H;
     g_bg_last_theme = g_theme;
+    g_bg_last_logged = use_image;
 }
 
 static void update_animations() {
@@ -848,8 +853,7 @@ void UI::render(HDC hdc) {
 
     const int W = 1100, H = 700;
 
-    // Картинку-фон используем ТОЛЬКО когда залогинен (дашборд/админка/карточка).
-    // На экране входа — процедурный фон, чтобы не было дублей.
+    // PNG-фон только в залогиненном состоянии (дашборд/админка/карточка)
     build_bg_cache(W, H, g_logged);
 
     if (!g_frame_buffer || g_frame_buffer->GetWidth() != (UINT)W || g_frame_buffer->GetHeight() != (UINT)H) {
@@ -875,7 +879,7 @@ void UI::render(HDC hdc) {
     Color textMain = T().textMain;
     Color textDim = T().textDim;
 
-    // ===== ШАПКА (всегда) =====
+    // ===== ШАПКА =====
     SolidBrush header(T().headerBg);
     g.FillRectangle(&header, 0, 0, W, 76);
     Pen div(Color(40, 255, 255, 255), 1.0f);
@@ -939,7 +943,6 @@ void UI::render(HDC hdc) {
     float ease = 1.0f - (1.0f - pa) * (1.0f - pa);
     int slideY = (int)(14.0f * (1.0f - ease));
 
-    // ===== ЭКРАНЫ =====
     if (g_theme_panel) {
         int cw = 520, ch = 340;
         int cx = W / 2 - cw / 2, cy = 150 + slideY;
@@ -964,7 +967,7 @@ void UI::render(HDC hdc) {
         outline(g, back, 10, Color(120, 255, 255, 255), 1.0f);
         txt_center(g, L"BACK", fBtn, (float)(back.X + back.Width / 2), (float)(back.Y + 12), textMain);
     } else if (!g_logged) {
-        // === ЭКРАН ВХОДА — без картинки, чисто UI ===
+        // ===== ЭКРАН ВХОДА — самостоятельный, без PNG =====
         int cw = 340, ch = g_reg ? 470 : 370;
         int cx = W / 2 - cw / 2, cy = (g_reg ? 148 : 180) + slideY;
         panel_card(g, Rect(cx, cy, cw, ch), 16, true);
@@ -1178,7 +1181,7 @@ void UI::render(HDC hdc) {
 
         txt_center(g, g_status.c_str(), fSmall, (float)W / 2, (float)(cy + ch + 18), T().accent1);
     } else {
-        // === ДАШБОРД ===
+        // ===== ДАШБОРД =====
         Rect pill(W / 2 - 105, 92 + slideY, 210, 24);
         rrect(g, pill, 12, Color(60, 30, 34, 48));
         outline(g, pill, 12, Color(60, 255, 255, 255), 1.0f);
