@@ -66,6 +66,7 @@ static std::atomic<int>   g_inject_phase{ 0 };
 static Gdiplus::Bitmap* g_bg_cache = nullptr;
 static int g_bg_cache_w = 0, g_bg_cache_h = 0;
 static int g_bg_last_theme = -1;
+static bool g_bg_last_logged = false;
 static Gdiplus::Bitmap* g_frame_buffer = nullptr;
 
 static std::atomic<bool> g_inject_busy{ false };
@@ -632,46 +633,15 @@ static Gdiplus::Bitmap* load_theme_png(int id) {
     return bmp;
 }
 
-static void draw_pine(Gdiplus::Graphics& g, int bx, int by, int s, bool snow) {
+// Процедурный фолбэк без уродливых ёлок — просто градиент + мягкие акценты
+static void draw_soft_bg(Gdiplus::Graphics& g, int W, int H) {
     using namespace Gdiplus;
-    SolidBrush trunk(Color(255, 34, 26, 20));
-    g.FillRectangle(&trunk, (float)(bx - s / 14), (float)(by - s / 7), (float)(s / 7), (float)(s / 7));
+    LinearGradientBrush base(PointF(0.0f, 0.0f), PointF(0.0f, (float)H), T().bgTop, T().bgBottom);
+    g.FillRectangle(&base, 0, 0, W, H);
 
-    auto tier = [&](int y, int w) {
-        PointF pts[] = {
-            PointF((float)bx, (float)(y - s * 0.36f)),
-            PointF((float)(bx - w), (float)y),
-            PointF((float)(bx + w), (float)y)
-        };
-        SolidBrush dark(Color(255, 14, 42, 46));
-        g.FillPolygon(&dark, pts, 3);
-
-        if (snow) {
-            PointF snowPts[] = {
-                PointF((float)bx, (float)(y - s * 0.36f)),
-                PointF((float)(bx - w * 0.78f), (float)(y - s * 0.07f)),
-                PointF((float)(bx - w * 0.15f), (float)(y - s * 0.14f)),
-                PointF((float)(bx + w * 0.20f), (float)(y - s * 0.06f)),
-                PointF((float)(bx + w * 0.75f), (float)(y - s * 0.08f))
-            };
-            SolidBrush sb(Color(225, 228, 242, 255));
-            g.FillPolygon(&sb, snowPts, 5);
-        }
-    };
-    tier(by - s * 0.22f, s * 0.34f);
-    tier(by - s * 0.55f, s * 0.27f);
-    tier(by - s * 0.88f, s * 0.19f);
-}
-
-static void draw_winter_bg(Gdiplus::Graphics& g, int W, int H) {
-    using namespace Gdiplus;
-    LinearGradientBrush sky(PointF(0.0f, 0.0f), PointF(0.0f, (float)H),
-        Color(255, 5, 10, 28), Color(255, 16, 46, 92));
-    g.FillRectangle(&sky, 0, 0, W, H);
-
-    auto band = [&](int cx, int cy, int w, int h, Color c) {
+    auto blob = [&](int cx, int cy, int r, Color c) {
         GraphicsPath p;
-        p.AddEllipse((float)(cx - w / 2), (float)(cy - h / 2), (float)w, (float)h);
+        p.AddEllipse((float)(cx - r), (float)(cy - r), (float)(r * 2), (float)(r * 2));
         PathGradientBrush bg(&p);
         bg.SetCenterPoint(PointF((float)cx, (float)cy));
         bg.SetCenterColor(c);
@@ -680,102 +650,14 @@ static void draw_winter_bg(Gdiplus::Graphics& g, int W, int H) {
         bg.SetSurroundColors(s, &cnt);
         g.FillPath(&bg, &p);
     };
-    band(W / 2 - 120, 75, 780, 210, Color(130, 80, 255, 190));
-    band(W / 2 + 160, 55, 520, 170, Color(100, 120, 240, 255));
-    band(W / 2 - 300, 115, 420, 150, Color(90, 70, 220, 180));
-
-    GraphicsPath moon;
-    moon.AddEllipse((float)(W - 190), 50.0f, 90.0f, 90.0f);
-    PathGradientBrush mb(&moon);
-    mb.SetCenterPoint(PointF((float)(W - 145), 95.0f));
-    mb.SetCenterColor(Color(255, 240, 248, 255));
-    Color mc[] = { Color(0, 200, 225, 255) };
-    int mcn = 1;
-    mb.SetSurroundColors(mc, &mcn);
-    g.FillPath(&mb, &moon);
-
-    for (int i = 0; i < 10; ++i) {
-        int bx = 30 + i * (W / 9) + (i % 2 ? 22 : -10);
-        int s = 170 + (i % 3) * 34;
-        draw_pine(g, bx, H - 120, s, true);
-    }
-
-    GraphicsPath hills;
-    hills.AddBezier(0.0f, (float)(H - 140), (float)W * 0.25f, (float)(H - 210), (float)W * 0.45f, (float)(H - 110), (float)W * 0.62f, (float)(H - 160));
-    hills.AddBezier((float)W * 0.62f, (float)(H - 160), (float)W * 0.78f, (float)(H - 210), (float)W * 0.9f, (float)(H - 140), (float)W, (float)(H - 170));
-    hills.AddLine((float)W, (float)(H - 170), (float)W, (float)H);
-    hills.AddLine((float)W, (float)H, 0.0f, (float)H);
-    hills.CloseFigure();
-    SolidBrush hillBrush(Color(255, 226, 238, 252));
-    g.FillPath(&hillBrush, &hills);
-
-    draw_pine(g, 90, H - 30, 270, true);
-    draw_pine(g, 240, H - 55, 220, true);
-    draw_pine(g, W - 80, H - 40, 310, true);
-    draw_pine(g, W - 220, H - 75, 230, true);
-
-    for (int i = 0; i < 140; ++i) {
-        int x = (i * 131 + 17) % W;
-        int y = (i * 89 + 31) % H;
-        int r = (i % 4 == 0) ? 3 : (i % 3 == 0 ? 2 : 1);
-        SolidBrush sb(Color((BYTE)(120 + (i % 5) * 25), 235, 245, 255));
-        g.FillEllipse(&sb, (float)x, (float)y, (float)r, (float)r);
-    }
+    blob(W - 160, 120, 300, Color(120, T().accent1.GetR(), T().accent1.GetG(), T().accent1.GetB()));
+    blob(140, H - 180, 260, Color(110, T().accent2.GetR(), T().accent2.GetG(), T().accent2.GetB()));
 }
 
-static void draw_palm(Gdiplus::Graphics& g, int tx, int ty, int dir, int scale) {
-    using namespace Gdiplus;
-    Pen trunk(Color(255, 38, 24, 22), 14.0f);
-    trunk.SetStartCap(LineCapRound);
-    trunk.SetEndCap(LineCapRound);
-    g.DrawLine(&trunk, (float)tx, (float)ty,
-        (float)(tx + dir * 40 * scale / 100), (float)(ty - 230 * scale / 100));
-
-    int cx = tx + dir * 40 * scale / 100;
-    int cy = ty - 230 * scale / 100;
-
-    for (int a = -85; a <= 85; a += 32) {
-        double rad = a * 3.14159 / 180.0;
-        int lx = cx + (int)(dir * 120 * cos(rad) * scale / 100);
-        int ly = cy + (int)(105 * sin(rad) * scale / 100);
-        Pen leaf(Color(255, 20, 100, 70), 10.0f);
-        leaf.SetStartCap(LineCapRound);
-        leaf.SetEndCap(LineCapRound);
-        g.DrawLine(&leaf, (float)cx, (float)cy, (float)lx, (float)ly);
-    }
-}
-
-static void draw_summer_bg(Gdiplus::Graphics& g, int W, int H) {
-    using namespace Gdiplus;
-    LinearGradientBrush sky(PointF(0.0f, 0.0f), PointF(0.0f, (float)(H * 0.62f)),
-        Color(255, 46, 26, 70), Color(255, 255, 130, 90));
-    g.FillRectangle(&sky, 0, 0, W, (int)(H * 0.62f));
-
-    int sunX = W / 2 + 110, sunY = (int)(H * 0.38f);
-    GraphicsPath sun;
-    sun.AddEllipse((float)(sunX - 90), (float)(sunY - 90), 180.0f, 180.0f);
-    PathGradientBrush sb(&sun);
-    sb.SetCenterPoint(PointF((float)sunX, (float)sunY));
-    sb.SetCenterColor(Color(255, 255, 244, 190));
-    Color sc[] = { Color(0, 255, 200, 130) };
-    int scn = 1;
-    sb.SetSurroundColors(sc, &scn);
-    g.FillPath(&sb, &sun);
-
-    LinearGradientBrush sea(PointF(0.0f, (float)(H * 0.60f)), PointF(0.0f, (float)H),
-        Color(255, 28, 62, 92), Color(255, 6, 18, 34));
-    g.FillRectangle(&sea, 0, (int)(H * 0.60f), W, H - (int)(H * 0.60f));
-
-    draw_palm(g, 80, H - 40, 1, 110);
-    draw_palm(g, 190, H - 30, 1, 85);
-    draw_palm(g, W - 80, H - 40, -1, 120);
-    draw_palm(g, W - 200, H - 30, -1, 92);
-}
-
-static void build_bg_cache(int W, int H) {
+static void build_bg_cache(int W, int H, bool use_png) {
     using namespace Gdiplus;
     if (g_bg_cache && g_bg_cache_w == W && g_bg_cache_h == H &&
-        g_bg_last_theme == g_theme) return;
+        g_bg_last_theme == g_theme && g_bg_last_logged == use_png) return;
     if (g_bg_cache) { delete g_bg_cache; g_bg_cache = nullptr; }
 
     g_bg_cache = new Bitmap(W, H, PixelFormat32bppPARGB);
@@ -783,22 +665,24 @@ static void build_bg_cache(int W, int H) {
     g.SetSmoothingMode(SmoothingModeAntiAlias);
     g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
 
-    LinearGradientBrush base(PointF(0.0f, 0.0f), PointF(0.0f, (float)H), T().bgTop, T().bgBottom);
-    g.FillRectangle(&base, 0, 0, W, H);
-
-    if (g_theme == THEME_NEON) {
-        Pen grid(Color(20, 255, 255, 255), 1.0f);
-        for (int x = 0; x < W; x += 42) g.DrawLine(&grid, (float)x, 0.0f, (float)x, (float)H);
-        for (int y = 0; y < H; y += 42) g.DrawLine(&grid, 0.0f, (float)y, (float)W, (float)y);
-    } else if (g_theme == THEME_WINTER) {
-        draw_winter_bg(g, W, H);
-    } else {
-        draw_summer_bg(g, W, H);
+    if (use_png) {
+        if (Bitmap* png = load_theme_png(g_theme)) {
+            g.DrawImage(png, 0, 0, W, H);
+            delete png;
+            g_bg_cache_w = W;
+            g_bg_cache_h = H;
+            g_bg_last_theme = g_theme;
+            g_bg_last_logged = use_png;
+            return;
+        }
     }
+
+    draw_soft_bg(g, W, H);
 
     g_bg_cache_w = W;
     g_bg_cache_h = H;
     g_bg_last_theme = g_theme;
+    g_bg_last_logged = use_png;
 }
 
 static void update_animations() {
@@ -839,7 +723,9 @@ void UI::render(HDC hdc) {
 
     const int W = 1100, H = 700;
 
-    build_bg_cache(W, H);
+    // PNG — только фон для дашборда, экран входа всегда процедурный
+    bool usePng = g_logged && !g_theme_panel && !g_admin_panel && !g_chat_view;
+    build_bg_cache(W, H, usePng);
 
     if (!g_frame_buffer || g_frame_buffer->GetWidth() != (UINT)W || g_frame_buffer->GetHeight() != (UINT)H) {
         if (g_frame_buffer) { delete g_frame_buffer; g_frame_buffer = nullptr; }
@@ -863,18 +749,6 @@ void UI::render(HDC hdc) {
 
     Color textMain = T().textMain;
     Color textDim = T().textDim;
-
-    // ===== Если на дашборде есть PNG — рисуем только его =====
-    bool pngOnly = false;
-    if (g_logged && !g_theme_panel && !g_admin_panel && !g_chat_view) {
-        std::wstring p = theme_png_path(g_theme);
-        pngOnly = (GetFileAttributesW(p.c_str()) != INVALID_FILE_ATTRIBUTES);
-    }
-    if (pngOnly) {
-        Graphics out(hdc);
-        out.DrawImage(g_frame_buffer, 0, 0);
-        return;
-    }
 
     // ===== ШАПКА =====
     SolidBrush header(T().headerBg);
