@@ -613,7 +613,7 @@ static void inject_async(const std::wstring& dllRaw, const std::wstring& url, co
     }).detach();
 }
 
-// ==================== ФОНЫ / ПОИСК PNG ====================
+// ==================== PNG ПОИСК И ФОН ====================
 static const wchar_t* theme_file_name(int id) {
     switch (id) {
         case THEME_NEON:   return L"theme_neon.png";
@@ -623,7 +623,6 @@ static const wchar_t* theme_file_name(int id) {
     }
 }
 
-// Ищем PNG в нескольких местах: рядом с exe, в resources, в ..\resources и т.д.
 static std::wstring find_theme_png(int id) {
     std::wstring fn = theme_file_name(id);
     std::wstring dir = exe_dir();
@@ -652,11 +651,6 @@ static Gdiplus::Bitmap* load_theme_png(int id) {
     return bmp;
 }
 
-static bool theme_png_exists(int id) {
-    return !find_theme_png(id).empty();
-}
-
-// Процедурный фон (без ёлок/палок) — мягкий градиент + акценты
 static void draw_soft_bg(Gdiplus::Graphics& g, int W, int H) {
     using namespace Gdiplus;
     LinearGradientBrush base(PointF(0.0f, 0.0f), PointF(0.0f, (float)H), T().bgTop, T().bgBottom);
@@ -677,7 +671,7 @@ static void draw_soft_bg(Gdiplus::Graphics& g, int W, int H) {
     blob(140, H - 180, 280, Color(110, T().accent2.GetR(), T().accent2.GetG(), T().accent2.GetB()));
 }
 
-static void build_bg_cache(int W, int H, bool use_png) {
+static void build_bg_cache(int W, int H) {
     using namespace Gdiplus;
     if (g_bg_cache && g_bg_cache_w == W && g_bg_cache_h == H &&
         g_bg_last_theme == g_theme) return;
@@ -688,17 +682,17 @@ static void build_bg_cache(int W, int H, bool use_png) {
     g.SetSmoothingMode(SmoothingModeAntiAlias);
     g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
 
-    if (use_png) {
-        if (Bitmap* png = load_theme_png(g_theme)) {
-            g.DrawImage(png, 0, 0, W, H);
-            delete png;
-            g_bg_cache_w = W;
-            g_bg_cache_h = H;
-            g_bg_last_theme = g_theme;
-            return;
-        }
+    // Сначала пробуем PNG для текущей темы (для любой из трёх)
+    if (Bitmap* png = load_theme_png(g_theme)) {
+        g.DrawImage(png, 0, 0, W, H);
+        delete png;
+        g_bg_cache_w = W;
+        g_bg_cache_h = H;
+        g_bg_last_theme = g_theme;
+        return;
     }
 
+    // Если PNG нет — мягкий градиент
     draw_soft_bg(g, W, H);
 
     g_bg_cache_w = W;
@@ -744,11 +738,7 @@ void UI::render(HDC hdc) {
 
     const int W = 1100, H = 700;
 
-    // PNG используется ТОЛЬКО на дашборде как полностью готовый экран.
-    // Экран входа / админка / карточка / панель тем — процедурные.
-    bool dashboardPng = g_logged && !g_theme_panel && !g_admin_panel && !g_chat_view && theme_png_exists(g_theme);
-
-    build_bg_cache(W, H, dashboardPng);
+    build_bg_cache(W, H);
 
     if (!g_frame_buffer || g_frame_buffer->GetWidth() != (UINT)W || g_frame_buffer->GetHeight() != (UINT)H) {
         if (g_frame_buffer) { delete g_frame_buffer; g_frame_buffer = nullptr; }
@@ -760,13 +750,6 @@ void UI::render(HDC hdc) {
     g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
 
     g.DrawImage(g_bg_cache, 0, 0, W, H);
-
-    // Если дашборд с PNG — рисуем ТОЛЬКО картинку, без UI поверх
-    if (dashboardPng) {
-        Graphics out(hdc);
-        out.DrawImage(g_frame_buffer, 0, 0);
-        return;
-    }
 
     FontFamily ff(L"Segoe UI");
     Font fBrand(&ff, 15, FontStyleBold, UnitPixel);
