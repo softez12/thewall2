@@ -612,7 +612,7 @@ static void inject_async(const std::wstring& dllRaw, const std::wstring& url, co
     }).detach();
 }
 
-// ==================== ФОНЫ: грузим PNG, если есть ====================
+// ==================== ФОНЫ (картинка + фолбэк) ====================
 static std::wstring theme_png_path(int id) {
     const wchar_t* files[3] = {
         L"resources\\theme_neon.png",
@@ -631,7 +631,6 @@ static Gdiplus::Bitmap* load_theme_png(int id) {
     return bmp;
 }
 
-// ---- процедурный фолбэк, если PNG нет ----
 static void draw_pine(Gdiplus::Graphics& g, int bx, int by, int s, bool snow) {
     using namespace Gdiplus;
     SolidBrush trunk(Color(255, 34, 26, 20));
@@ -772,29 +771,26 @@ static void draw_summer_bg(Gdiplus::Graphics& g, int W, int H) {
     draw_palm(g, W - 200, H - 30, -1, 92);
 }
 
-static void build_bg_cache(int W, int H) {
+static void build_bg_cache(int W, int H, bool use_image) {
     using namespace Gdiplus;
     if (g_bg_cache && g_bg_cache_w == W && g_bg_cache_h == H && g_bg_last_theme == g_theme) return;
     if (g_bg_cache) { delete g_bg_cache; g_bg_cache = nullptr; }
 
-    // 1) пробуем PNG
-    if (Bitmap* png = load_theme_png(g_theme)) {
-        g_bg_cache = new Bitmap(W, H, PixelFormat32bppPARGB);
-        Graphics g(g_bg_cache);
-        g.SetSmoothingMode(SmoothingModeAntiAlias);
-        g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
-        g.DrawImage(png, 0, 0, W, H);
-        delete png;
-        g_bg_cache_w = W;
-        g_bg_cache_h = H;
-        g_bg_last_theme = g_theme;
-        return;
-    }
-
-    // 2) фолбэк
     g_bg_cache = new Bitmap(W, H, PixelFormat32bppPARGB);
     Graphics g(g_bg_cache);
     g.SetSmoothingMode(SmoothingModeAntiAlias);
+    g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
+
+    if (use_image) {
+        if (Bitmap* png = load_theme_png(g_theme)) {
+            g.DrawImage(png, 0, 0, W, H);
+            delete png;
+            g_bg_cache_w = W;
+            g_bg_cache_h = H;
+            g_bg_last_theme = g_theme;
+            return;
+        }
+    }
 
     LinearGradientBrush base(PointF(0.0f, 0.0f), PointF(0.0f, (float)H), T().bgTop, T().bgBottom);
     g.FillRectangle(&base, 0, 0, W, H);
@@ -851,7 +847,10 @@ void UI::render(HDC hdc) {
     g_cur_theme = blended_theme();
 
     const int W = 1100, H = 700;
-    build_bg_cache(W, H);
+
+    // Картинку-фон используем ТОЛЬКО когда залогинен (дашборд/админка/карточка).
+    // На экране входа — процедурный фон, чтобы не было дублей.
+    build_bg_cache(W, H, g_logged);
 
     if (!g_frame_buffer || g_frame_buffer->GetWidth() != (UINT)W || g_frame_buffer->GetHeight() != (UINT)H) {
         if (g_frame_buffer) { delete g_frame_buffer; g_frame_buffer = nullptr; }
@@ -876,6 +875,7 @@ void UI::render(HDC hdc) {
     Color textMain = T().textMain;
     Color textDim = T().textDim;
 
+    // ===== ШАПКА (всегда) =====
     SolidBrush header(T().headerBg);
     g.FillRectangle(&header, 0, 0, W, 76);
     Pen div(Color(40, 255, 255, 255), 1.0f);
@@ -939,6 +939,7 @@ void UI::render(HDC hdc) {
     float ease = 1.0f - (1.0f - pa) * (1.0f - pa);
     int slideY = (int)(14.0f * (1.0f - ease));
 
+    // ===== ЭКРАНЫ =====
     if (g_theme_panel) {
         int cw = 520, ch = 340;
         int cx = W / 2 - cw / 2, cy = 150 + slideY;
@@ -963,6 +964,7 @@ void UI::render(HDC hdc) {
         outline(g, back, 10, Color(120, 255, 255, 255), 1.0f);
         txt_center(g, L"BACK", fBtn, (float)(back.X + back.Width / 2), (float)(back.Y + 12), textMain);
     } else if (!g_logged) {
+        // === ЭКРАН ВХОДА — без картинки, чисто UI ===
         int cw = 340, ch = g_reg ? 470 : 370;
         int cx = W / 2 - cw / 2, cy = (g_reg ? 148 : 180) + slideY;
         panel_card(g, Rect(cx, cy, cw, ch), 16, true);
@@ -1176,6 +1178,7 @@ void UI::render(HDC hdc) {
 
         txt_center(g, g_status.c_str(), fSmall, (float)W / 2, (float)(cy + ch + 18), T().accent1);
     } else {
+        // === ДАШБОРД ===
         Rect pill(W / 2 - 105, 92 + slideY, 210, 24);
         rrect(g, pill, 12, Color(60, 30, 34, 48));
         outline(g, pill, 12, Color(60, 255, 255, 255), 1.0f);
@@ -1401,6 +1404,7 @@ void UI::on_click(int x, int y) {
                 g_logged = true;
                 g_chats = Auth::get_chats();
                 g_status = std::wstring(L"успешно. добро пожаловать, ") + to_ws(g_acc.username);
+                g_bg_last_theme = -1;
             } else {
                 g_status = g_reg
                     ? std::wstring(L"такой пользователь уже есть или пусто")
