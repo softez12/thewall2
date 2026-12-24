@@ -104,17 +104,17 @@ static const Theme THEMES[3] = {
         Gdiplus::Color(255, 255, 70, 220),
         Gdiplus::Color(255, 70, 220, 255),
         Gdiplus::Color(255, 200, 90, 255),
-        Gdiplus::Color(255, 8, 4, 18),
-        Gdiplus::Color(255, 14, 6, 28),
+        Gdiplus::Color(255, 10, 4, 18),
+        Gdiplus::Color(255, 16, 6, 28),
         Gdiplus::Color(255, 248, 235, 255),
         Gdiplus::Color(255, 175, 150, 215),
-        Gdiplus::Color(235, 12, 8, 26),
-        Gdiplus::Color(220, 180, 70, 240),
-        Gdiplus::Color(210, 8, 4, 16),
-        Gdiplus::Color(255, 255, 70, 220),
-        Gdiplus::Color(255, 110, 40, 200),
-        Gdiplus::Color(255, 40, 200, 255),
-        Gdiplus::Color(255, 10, 110, 220),
+        Gdiplus::Color(255, 22, 10, 38),
+        Gdiplus::Color(150, 200, 90, 255),
+        Gdiplus::Color(200, 14, 6, 26),
+        Gdiplus::Color(255, 255, 70, 200),
+        Gdiplus::Color(255, 110, 60, 220),
+        Gdiplus::Color(255, 70, 220, 255),
+        Gdiplus::Color(255, 30, 140, 220),
         Gdiplus::Color(255, 70, 255, 220)
     },
     {
@@ -122,17 +122,17 @@ static const Theme THEMES[3] = {
         Gdiplus::Color(255, 120, 190, 255),
         Gdiplus::Color(255, 70, 130, 220),
         Gdiplus::Color(255, 150, 210, 255),
-        Gdiplus::Color(255, 8, 16, 36),
-        Gdiplus::Color(255, 20, 44, 86),
-        Gdiplus::Color(255, 240, 246, 255),
-        Gdiplus::Color(255, 165, 190, 225),
-        Gdiplus::Color(225, 12, 30, 66),
-        Gdiplus::Color(200, 150, 210, 255),
-        Gdiplus::Color(190, 8, 16, 36),
+        Gdiplus::Color(255, 10, 16, 34),
+        Gdiplus::Color(255, 14, 24, 46),
+        Gdiplus::Color(255, 235, 242, 255),
+        Gdiplus::Color(255, 150, 175, 210),
+        Gdiplus::Color(255, 14, 24, 50),
+        Gdiplus::Color(150, 130, 180, 255),
+        Gdiplus::Color(200, 10, 16, 34),
         Gdiplus::Color(255, 120, 190, 255),
-        Gdiplus::Color(255, 50, 90, 190),
-        Gdiplus::Color(255, 60, 160, 245),
-        Gdiplus::Color(255, 30, 90, 190),
+        Gdiplus::Color(255, 70, 120, 210),
+        Gdiplus::Color(255, 90, 190, 255),
+        Gdiplus::Color(255, 40, 110, 190),
         Gdiplus::Color(255, 110, 220, 255)
     },
     {
@@ -140,18 +140,18 @@ static const Theme THEMES[3] = {
         Gdiplus::Color(255, 255, 150, 70),
         Gdiplus::Color(255, 255, 100, 130),
         Gdiplus::Color(255, 255, 180, 90),
-        Gdiplus::Color(255, 40, 22, 40),
-        Gdiplus::Color(255, 14, 8, 20),
-        Gdiplus::Color(255, 255, 246, 236),
-        Gdiplus::Color(255, 215, 185, 170),
-        Gdiplus::Color(225, 18, 16, 26),
-        Gdiplus::Color(200, 255, 190, 120),
-        Gdiplus::Color(160, 20, 14, 22),
-        Gdiplus::Color(255, 255, 90, 90),
-        Gdiplus::Color(255, 255, 160, 70),
-        Gdiplus::Color(255, 60, 210, 190),
-        Gdiplus::Color(255, 30, 140, 130),
-        Gdiplus::Color(255, 120, 240, 160)
+        Gdiplus::Color(255, 56, 30, 34),
+        Gdiplus::Color(255, 70, 44, 50),
+        Gdiplus::Color(255, 255, 245, 235),
+        Gdiplus::Color(255, 210, 180, 165),
+        Gdiplus::Color(255, 26, 20, 24),
+        Gdiplus::Color(150, 255, 180, 110),
+        Gdiplus::Color(180, 40, 26, 30),
+        Gdiplus::Color(255, 255, 100, 90),
+        Gdiplus::Color(255, 255, 70, 130),
+        Gdiplus::Color(255, 100, 220, 180),
+        Gdiplus::Color(255, 40, 150, 130),
+        Gdiplus::Color(255, 140, 230, 150)
     }
 };
 
@@ -384,11 +384,11 @@ static bool download_file(const std::wstring& url, const std::wstring& outPath, 
 }
 
 static void rrect_path(Gdiplus::GraphicsPath& p, Gdiplus::Rect r, int rad) {
-    float d = (float)(rad * 2);
-    p.AddArc((float)r.X, (float)r.Y, d, d, 180.0f, 90.0f);
-    p.AddArc((float)(r.X + r.Width) - d, (float)r.Y, d, d, 270.0f, 90.0f);
-    p.AddArc((float)(r.X + r.Width) - d, (float)(r.Y + r.Height) - d, d, d, 0.0f, 90.0f);
-    p.AddArc((float)r.X, (float)(r.Y + r.Height) - d, d, d, 90.0f, 90.0f);
+    int d = rad * 2;
+    p.AddArc(r.X, r.Y, d, d, 180.0f, 90.0f);
+    p.AddArc(r.X + r.Width - d, r.Y, d, d, 270.0f, 90.0f);
+    p.AddArc(r.X + r.Width - d, r.Y + r.Height - d, d, d, 0.0f, 90.0f);
+    p.AddArc(r.X, r.Y + r.Height - d, d, d, 90.0f, 90.0f);
     p.CloseFigure();
 }
 
@@ -418,9 +418,9 @@ static void panel_card(Gdiplus::Graphics& g, Gdiplus::Rect r, int rad, bool high
     using namespace Gdiplus;
     soft_shadow(g, r, rad, 16, Color(70, 0, 0, 0));
     rrect(g, r, rad, T().panel);
-    outline(g, r, rad, highlight ? Color(170, 255, 255, 255) : T().panelBorder, 1.2f);
+    outline(g, r, rad, highlight ? Color(150, 255, 255, 255) : T().panelBorder, 1.1f);
     outline(g, Rect(r.X + 1, r.Y + 1, r.Width - 2, r.Height - 2), rad,
-        Color(26, 255, 255, 255), 1.0f);
+        Color(22, 255, 255, 255), 1.0f);
 }
 
 static void glow_button(Gdiplus::Graphics& g, Gdiplus::Rect r, int rad,
@@ -498,7 +498,6 @@ static void logout() {
     g_selected_chat = -1;
     g_field = 0;
     g_status = L"вы вышли из аккаунта";
-    g_bg_last_theme = -1;
 }
 
 static bool hit_yt(int x, int y)     { return x >= 712 && x <= 752 && y >= 24 && y <= 60; }
@@ -613,87 +612,136 @@ static void inject_async(const std::wstring& dllRaw, const std::wstring& url, co
     }).detach();
 }
 
-// ==================== PNG ПОИСК И ФОН ====================
-static const wchar_t* theme_file_name(int id) {
-    switch (id) {
-        case THEME_NEON:   return L"theme_neon.png";
-        case THEME_WINTER: return L"theme_winter.png";
-        case THEME_SUMMER: return L"theme_summer.png";
-        default:           return L"theme_neon.png";
-    }
-}
-
-static std::wstring find_theme_png(int id) {
-    std::wstring fn = theme_file_name(id);
-    std::wstring dir = exe_dir();
-
-    std::vector<std::wstring> cands = {
-        dir + L"\\resources\\" + fn,
-        dir + L"\\" + fn,
-        dir + L"\\..\\resources\\" + fn,
-        dir + L"\\..\\..\\resources\\" + fn,
-        L"resources\\" + fn,
-        fn
-    };
-    for (auto& c : cands) {
-        DWORD a = GetFileAttributesW(c.c_str());
-        if (a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY)) return c;
-    }
-    return L"";
-}
-
-static Gdiplus::Bitmap* load_theme_png(int id) {
-    std::wstring p = find_theme_png(id);
-    if (p.empty()) return nullptr;
-    auto* bmp = Gdiplus::Bitmap::FromFile(p.c_str(), FALSE);
-    if (!bmp) return nullptr;
-    if (bmp->GetLastStatus() != Gdiplus::Ok) { delete bmp; return nullptr; }
-    return bmp;
-}
-
-static void draw_soft_bg(Gdiplus::Graphics& g, int W, int H) {
-    using namespace Gdiplus;
-    LinearGradientBrush base(PointF(0.0f, 0.0f), PointF(0.0f, (float)H), T().bgTop, T().bgBottom);
-    g.FillRectangle(&base, 0, 0, W, H);
-
-    auto blob = [&](int cx, int cy, int r, Color c) {
-        GraphicsPath p;
-        p.AddEllipse((float)(cx - r), (float)(cy - r), (float)(r * 2), (float)(r * 2));
-        PathGradientBrush bg(&p);
-        bg.SetCenterPoint(PointF((float)cx, (float)cy));
-        bg.SetCenterColor(c);
-        Color s[] = { Color(0, c.GetR(), c.GetG(), c.GetB()) };
-        int cnt = 1;
-        bg.SetSurroundColors(s, &cnt);
-        g.FillPath(&bg, &p);
-    };
-    blob(W - 160, 120, 320, Color(120, T().accent1.GetR(), T().accent1.GetG(), T().accent1.GetB()));
-    blob(140, H - 180, 280, Color(110, T().accent2.GetR(), T().accent2.GetG(), T().accent2.GetB()));
-}
-
 static void build_bg_cache(int W, int H) {
     using namespace Gdiplus;
-    if (g_bg_cache && g_bg_cache_w == W && g_bg_cache_h == H &&
-        g_bg_last_theme == g_theme) return;
+    if (g_bg_cache && g_bg_cache_w == W && g_bg_cache_h == H && g_bg_last_theme == g_theme) return;
     if (g_bg_cache) { delete g_bg_cache; g_bg_cache = nullptr; }
 
     g_bg_cache = new Bitmap(W, H, PixelFormat32bppPARGB);
     Graphics g(g_bg_cache);
     g.SetSmoothingMode(SmoothingModeAntiAlias);
-    g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
 
-    // Сначала пробуем PNG для текущей темы (для любой из трёх)
-    if (Bitmap* png = load_theme_png(g_theme)) {
-        g.DrawImage(png, 0, 0, W, H);
-        delete png;
-        g_bg_cache_w = W;
-        g_bg_cache_h = H;
-        g_bg_last_theme = g_theme;
-        return;
+    LinearGradientBrush bg(PointF(0.0f, 0.0f), PointF(0.0f, (float)H),
+        T().bgTop, T().bgBottom);
+    g.FillRectangle(&bg, 0, 0, W, H);
+
+    if (g_theme == THEME_NEON) {
+        Pen grid(Color(18, 255, 255, 255), 1.0f);
+        for (int x = 0; x < W; x += 40) g.DrawLine(&grid, x, 0, x, H);
+        for (int y = 0; y < H; y += 40) g.DrawLine(&grid, 0, y, W, y);
+
+        GraphicsPath p1;
+        p1.AddEllipse(W - 520, -160, 760, 620);
+        PathGradientBrush g1(&p1);
+        g1.SetCenterPoint(PointF((float)(W - 140), 140.0f));
+        g1.SetCenterColor(Color(130, 255, 70, 220));
+        Color s1[] = { Color(0, 255, 70, 220) };
+        int c1 = 1;
+        g1.SetSurroundColors(s1, &c1);
+        g.FillPath(&g1, &p1);
+
+        GraphicsPath p2;
+        p2.AddEllipse(-160, H - 440, 560, 520);
+        PathGradientBrush g2(&p2);
+        g2.SetCenterPoint(PointF(140.0f, (float)(H - 220)));
+        g2.SetCenterColor(Color(120, 70, 220, 255));
+        Color s2[] = { Color(0, 70, 220, 255) };
+        int c2 = 1;
+        g2.SetSurroundColors(s2, &c2);
+        g.FillPath(&g2, &p2);
+    } else if (g_theme == THEME_WINTER) {
+        GraphicsPath moon;
+        moon.AddEllipse(W - 360, 40, 180, 180);
+        PathGradientBrush mg(&moon);
+        mg.SetCenterPoint(PointF((float)(W - 250), 110.0f));
+        mg.SetCenterColor(Color(220, 220, 235, 255));
+        Color s1[] = { Color(0, 190, 210, 240) };
+        int c1 = 1;
+        mg.SetSurroundColors(s1, &c1);
+        g.FillPath(&mg, &moon);
+
+        GraphicsPath halo;
+        halo.AddEllipse(W - 440, -40, 340, 340);
+        PathGradientBrush hg(&halo);
+        hg.SetCenterPoint(PointF((float)(W - 270), 130.0f));
+        hg.SetCenterColor(Color(60, 150, 190, 255));
+        Color s2[] = { Color(0, 150, 190, 255) };
+        int c2 = 1;
+        hg.SetSurroundColors(s2, &c2);
+        g.FillPath(&hg, &halo);
+
+        SolidBrush treeDark(Color(255, 14, 28, 32));
+        auto drawTree = [&](int bx, int by, int s) {
+            PointF t1[] = { PointF((float)bx, (float)(by - s * 0.45f)),
+                            PointF((float)(bx - s * 0.28f), (float)by),
+                            PointF((float)(bx + s * 0.28f), (float)by) };
+            g.FillPolygon(&treeDark, t1, 3);
+            PointF t2[] = { PointF((float)bx, (float)(by - s * 0.62f)),
+                            PointF((float)(bx - s * 0.20f), (float)(by - s * 0.18f)),
+                            PointF((float)(bx + s * 0.20f), (float)(by - s * 0.18f)) };
+            g.FillPolygon(&treeDark, t2, 3);
+        };
+        drawTree(120, 620, 300);
+        drawTree(240, 650, 220);
+        drawTree(W - 120, 640, 320);
+        drawTree(W - 240, 670, 210);
+
+        for (int i = 0; i < 40; ++i) {
+            int x = (i * 97) % W;
+            int y = (i * 53) % H;
+            SolidBrush sb(Color(90, 220, 235, 255));
+            g.FillEllipse(&sb, x, y, 2, 2);
+        }
+    } else {
+        LinearGradientBrush sky(PointF(0.0f, 0.0f), PointF(0.0f, (float)(H * 0.65f)),
+            Color(255, 36, 40, 88), Color(255, 230, 150, 110));
+        g.FillRectangle(&sky, 0, 0, W, (int)(H * 0.65f));
+
+        GraphicsPath sun;
+        sun.AddEllipse(W / 2 - 90, 80, 180, 180);
+        PathGradientBrush sg(&sun);
+        sg.SetCenterPoint(PointF((float)W / 2, 170.0f));
+        sg.SetCenterColor(Color(255, 255, 230, 160));
+        Color s1[] = { Color(0, 255, 200, 130) };
+        int c1 = 1;
+        sg.SetSurroundColors(s1, &c1);
+        g.FillPath(&sg, &sun);
+
+        GraphicsPath sh;
+        sh.AddEllipse(W / 2 - 220, -50, 440, 440);
+        PathGradientBrush shg(&sh);
+        shg.SetCenterPoint(PointF((float)W / 2, 170.0f));
+        shg.SetCenterColor(Color(90, 255, 190, 120));
+        Color s2[] = { Color(0, 255, 190, 120) };
+        int c2 = 1;
+        shg.SetSurroundColors(s2, &c2);
+        g.FillPath(&shg, &sh);
+
+        LinearGradientBrush sea(PointF(0.0f, (float)(H * 0.65f)), PointF(0.0f, (float)H),
+            Color(255, 20, 60, 80), Color(255, 8, 20, 32));
+        g.FillRectangle(&sea, 0, (int)(H * 0.65f), W, H - (int)(H * 0.65f));
+
+        auto drawPalm = [&](int tx, int ty, int dir) {
+            Pen trunk(Color(255, 20, 14, 18), 14.0f);
+            trunk.SetStartCap(LineCapRound);
+            trunk.SetEndCap(LineCapRound);
+            g.DrawLine(&trunk, tx, ty, tx + dir * 30, ty - 200);
+            Pen trunk2(Color(255, 26, 18, 22), 10.0f);
+            g.DrawLine(&trunk2, tx, ty, tx + dir * 30, ty - 200);
+            int cx = tx + dir * 30, cy = ty - 200;
+            for (int a = -80; a <= 80; a += 40) {
+                double rad = a * 3.14159 / 180.0;
+                int lx = cx + (int)(dir * 90 * cos(rad));
+                int ly = cy + (int)(90 * sin(rad));
+                Pen lp(Color(255, 16, 120, 80), 9.0f);
+                lp.SetStartCap(LineCapRound);
+                lp.SetEndCap(LineCapRound);
+                g.DrawLine(&lp, cx, cy, lx, ly);
+            }
+        };
+        drawPalm(90, H - 40, 1);
+        drawPalm(W - 90, H - 40, -1);
     }
-
-    // Если PNG нет — мягкий градиент
-    draw_soft_bg(g, W, H);
 
     g_bg_cache_w = W;
     g_bg_cache_h = H;
@@ -737,7 +785,6 @@ void UI::render(HDC hdc) {
     g_cur_theme = blended_theme();
 
     const int W = 1100, H = 700;
-
     build_bg_cache(W, H);
 
     if (!g_frame_buffer || g_frame_buffer->GetWidth() != (UINT)W || g_frame_buffer->GetHeight() != (UINT)H) {
@@ -763,11 +810,10 @@ void UI::render(HDC hdc) {
     Color textMain = T().textMain;
     Color textDim = T().textDim;
 
-    // ===== ШАПКА =====
     SolidBrush header(T().headerBg);
     g.FillRectangle(&header, 0, 0, W, 76);
     Pen div(Color(40, 255, 255, 255), 1.0f);
-    g.DrawLine(&div, 0.0f, 76.0f, (float)W, 76.0f);
+    g.DrawLine(&div, 0, 76, W, 76);
 
     rrect(g, Rect(22, 20, 36, 36), 10, T().accent1);
     txt_center(g, L"W", fBtn, 40.0f, 29.0f, Color(255, 255, 255, 255));
@@ -820,8 +866,8 @@ void UI::render(HDC hdc) {
     Pen cp(Color(255, 240, 242, 250), 2.0f);
     cp.SetStartCap(LineCapRound);
     cp.SetEndCap(LineCapRound);
-    g.DrawLine(&cp, 1047.0f, 37.0f, 1057.0f, 47.0f);
-    g.DrawLine(&cp, 1057.0f, 37.0f, 1047.0f, 47.0f);
+    g.DrawLine(&cp, 1047, 37, 1057, 47);
+    g.DrawLine(&cp, 1057, 37, 1047, 47);
 
     float pa = g_panel_anim;
     float ease = 1.0f - (1.0f - pa) * (1.0f - pa);
@@ -857,7 +903,7 @@ void UI::render(HDC hdc) {
 
         txt_center(g, L"С возвращением", fTitle, (float)W / 2, (float)(86 + slideY), textMain);
         txt_center(g, L"Войдите, чтобы продолжить работу", fSub, (float)W / 2, (float)(124 + slideY), textDim);
-        txt_center(g, g_reg ? L"Регистрация" : L"Войти", fBtn, (float)W / 2, (float)(cy + 22), textMain);
+        txt_center(g, g_reg ? L"Регистрация" : L"Войти", fBtn, (float)W / 2, cy + 22.0f, textMain);
 
         int fx = cx + 30, fw = cw - 60;
         int fy = cy + 62;
@@ -1081,7 +1127,7 @@ void UI::render(HDC hdc) {
         int startDotX = W / 2 - 3 * dotGap / 2;
         for (int i = 0; i < 4; ++i) {
             SolidBrush b(Color(255, dots[i][0], dots[i][1], dots[i][2]));
-            g.FillEllipse(&b, (float)(startDotX + i * dotGap - 4), (float)(dotY - 4), 8.0f, 8.0f);
+            g.FillEllipse(&b, startDotX + i * dotGap - 4, dotY - 4, 8, 8);
         }
 
         int leftX = 40, leftY = 220 + slideY, leftW = 260, leftH = 380;
@@ -1208,7 +1254,7 @@ void UI::render(HDC hdc) {
         SolidBrush foot(T().headerBg);
         g.FillRectangle(&foot, 0, H - 74, W, 74);
         Pen fdiv(Color(40, 255, 255, 255), 1.0f);
-        g.DrawLine(&fdiv, 0.0f, (float)(H - 74), (float)W, (float)(H - 74));
+        g.DrawLine(&fdiv, 0, H - 74, W, H - 74);
 
         txt(g, L"Задержка: 14 ms", fTiny, 40.0f, (float)(H - 46), textDim);
         txt(g, L"Хоткей меню:", fTiny, 160.0f, (float)(H - 46), textDim);
@@ -1289,7 +1335,6 @@ void UI::on_click(int x, int y) {
                 g_logged = true;
                 g_chats = Auth::get_chats();
                 g_status = std::wstring(L"успешно. добро пожаловать, ") + to_ws(g_acc.username);
-                g_bg_last_theme = -1;
             } else {
                 g_status = g_reg
                     ? std::wstring(L"такой пользователь уже есть или пусто")
