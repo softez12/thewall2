@@ -542,6 +542,7 @@ static void draw_home(Graphics& g, int W, int H) {
     txt(g, L"Библиотека", fSec, 175, 250 + slideY, T().textMain);
     Font fLink(&FontFamily(L"Segoe UI"), 10, FontStyleRegular, UnitPixel);
     txt(g, L"Показать всё  →", fLink, 720, 254 + slideY, T().accent1);
+    Font fSmall(&FontFamily(L"Segoe UI"), 10, FontStyleBold, UnitPixel); // <-- поднято выше
 
     const wchar_t* names[4] = { L"Aim Helper", L"Wallhack", L"BunnyHop", L"Trigger Bot" };
     const wchar_t* descs[4] = { L"Идеальный прицел", L"Вид врагов сквозь стены", L"Автоматический прыжок", L"Автоматический выстрел" };
@@ -560,7 +561,6 @@ static void draw_home(Graphics& g, int W, int H) {
 
         Rect btn(card.X+12, card.Y+136, 92, 30);
         glow_button(g, btn, 8, T().accent1, T().accent2, 0.0f, T().accentGlow);
-        Font fSmall(&FontFamily(L"Segoe UI"), 10, FontStyleBold, UnitPixel);
         txt_center(g, L"Установить", fSmall,
             (float)(btn.X + btn.Width/2), (float)(btn.Y + 9), Color(255,255,255,255));
         txt(g, L"\u2193", fSmall, (float)(card.X+126), (float)(card.Y+140), T().textDim);
