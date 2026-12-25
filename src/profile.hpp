@@ -12,6 +12,7 @@ struct Data {
     bool show_online_list = true;
     bool show_badges = true;
     bool enable_animations = true;
+    bool enable_sound = true;      // звуки интерфейса
     bool show_stats = true;
 
     int avatar_color = 0;

@@ -36,6 +36,7 @@ Profile::Data Profile::load(const std::wstring& user) {
         else if (k == "show_online_list") d.show_online_list = (v == "1");
         else if (k == "show_badges") d.show_badges = (v == "1");
         else if (k == "enable_animations") d.enable_animations = (v == "1");
+        else if (k == "enable_sound") d.enable_sound = (v == "1");
         else if (k == "show_stats") d.show_stats = (v == "1");
         else if (k == "avatar_color") d.avatar_color = to_int(v, 0);
         else if (k == "avatar_frame") d.avatar_frame = to_int(v, 0);
@@ -73,6 +74,7 @@ bool Profile::save(const std::wstring& user, const Data& d) {
     body += std::string("show_online_list=") + (d.show_online_list ? "1" : "0") + "\n";
     body += std::string("show_badges=") + (d.show_badges ? "1" : "0") + "\n";
     body += std::string("enable_animations=") + (d.enable_animations ? "1" : "0") + "\n";
+    body += std::string("enable_sound=") + (d.enable_sound ? "1" : "0") + "\n";
     body += std::string("show_stats=") + (d.show_stats ? "1" : "0") + "\n";
     body += "avatar_color=" + std::to_string(d.avatar_color) + "\n";
     body += "avatar_frame=" + std::to_string(d.avatar_frame) + "\n";
