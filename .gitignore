@@ -5,6 +5,7 @@ out/
 # готовые сборки для прямой ссылки на скачивание
 !release/TheWall2-*.exe
 !release/TheWall2-*.zip
+!release/hosting/*.zip
 *.obj
 *.pdb
 *.ilk
