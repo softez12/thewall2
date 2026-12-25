@@ -1,8 +1,10 @@
 #include <windows.h>
 #include <clocale>
+#include <exception>
 #include <string>
 #include "ui.hpp"
 #include "fileio.hpp"
+#include "log.hpp"
 
 namespace {
 
@@ -19,12 +21,24 @@ void enable_dpi_awareness() {
     SetProcessDPIAware();
 }
 
+LONG WINAPI crash_filter(EXCEPTION_POINTERS* ep) {
+    if (ep && ep->ExceptionRecord)
+        dbg::mark_crash(ep->ExceptionRecord->ExceptionCode, ep->ExceptionRecord->ExceptionAddress);
+    else
+        dbg::mark("CRASH unknown");
+    return EXCEPTION_EXECUTE_HANDLER;
+}
+
 } // namespace
 
 int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmdLine, int nCmdShow) {
     (void)hPrev;
     (void)lpCmdLine;
     (void)nCmdShow;
+
+    dbg::begin();
+    dbg::mark("start");
+    SetUnhandledExceptionFilter(crash_filter);
 
     // ".UTF-8" — корректное имя локали для MSVC CRT ("C.UTF-8" она не понимает).
     setlocale(LC_ALL, ".UTF-8");
@@ -35,5 +49,14 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmdLine, int nCmdSh
     // Каталог данных создаём сразу — на него рассчитывают все модули.
     io::appdata_dir();
 
-    return UI::run(hInst, SW_SHOW);
+    int rc = 1;
+    try {
+        rc = UI::run(hInst, SW_SHOW);
+        dbg::mark("loop finished");
+    } catch (const std::exception& e) {
+        dbg::mark(std::string("EXCEPTION c++: ") + e.what());
+    } catch (...) {
+        dbg::mark("EXCEPTION c++: unknown");
+    }
+    return rc;
 }

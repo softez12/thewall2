@@ -3,6 +3,7 @@
 #include "cheats.hpp"
 #include "injector.hpp"
 #include "api.hpp"
+#include "log.hpp"
 #include "json.hpp"
 #include "badges.hpp"
 #include "presence.hpp"
@@ -1435,7 +1436,7 @@ void draw_sidebar(Graphics& g) {
         g.FillEllipse(&b, x, tb.bottom() - 18.f, 5.f, 5.f);
     }
 
-    draw::text_px(g, L"v3.2", 9, false, R(20.f, (float)VH - 30.f, 100.f, 16.f),
+    draw::text_px(g, L"v3.2.1", 9, false, R(20.f, (float)VH - 30.f, 100.f, 16.f),
                   th::with_alpha(g_T.textDim, 150));
     draw::text_px(g, L"build 2026", 9, false, R(20.f, (float)VH - 30.f, 140.f, 16.f),
                   th::with_alpha(g_T.textDim, 110), AX::Far);
@@ -3766,12 +3767,16 @@ LRESULT CALLBACK UI::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 int UI::run(HINSTANCE h, int n) {
     (void)n;
     GdiplusStartupInput si;
-    if (GdiplusStartup(&g_token, &si, nullptr) != Ok) return 1;
+    if (GdiplusStartup(&g_token, &si, nullptr) != Ok) { dbg::mark("gdi+ failed"); return 1; }
+    dbg::mark("gdi+ ok");
 
     Auth::ensure_admin();
+    dbg::mark("auth ok");
     Cheats::load();
+    dbg::mark("cheats ok");
     load_theme();
     init_stars();
+    dbg::mark("theme+stars ok");
 
     WNDCLASSEXW wc{};
     wc.cbSize = sizeof(wc);
@@ -3819,11 +3824,14 @@ int UI::run(HINSTANCE h, int n) {
     MARGINS margins = { 0, 0, 0, 0 };
     DwmExtendFrameIntoClientArea(g_hwnd, &margins);
 
+    dbg::mark("window ok");
     ShowWindow(g_hwnd, SW_SHOW);
     UpdateWindow(g_hwnd);
     SetForegroundWindow(g_hwnd);
     SetFocus(g_hwnd);
     SetTimer(g_hwnd, 1, (UINT)g_timer_ms, nullptr);
+
+    dbg::mark("message loop");
 
     MSG m;
     while (GetMessageW(&m, nullptr, 0, 0)) {

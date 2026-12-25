@@ -1,8 +1,20 @@
-# The Wall Loader v3
+# The Wall Loader v3.2.1
 
 Лаунчер с библиотекой читов, профилем, онлайн-списком и встроенным инжектором
 (`Auto` / `Manual map`). Интерфейс полностью отрисовывается через GDI+: без
 внешних зависимостей и без сторонних UI-библиотек.
+
+## Что нового в 3.2.1
+
+- **Исправлен запуск**: сборка линковалась без флага подсистемы, из-за чего в
+  PE-заголовке `Subsystem = 0` и Windows отказывалась запускать файл (двойной
+  клик — и ничего). Теперь линкуем с `-Wl,--subsystem,windows` (GUI), проверка:
+  `Subsystem` в заголовке должен быть `2`.
+- **Журнал запуска**: `%APPDATA%\TheWall2\startup.log` пишет шаги старта
+  (GDI+, аккаунты, читы, тема, окно, цикл сообщений) и перехватывает
+  необработанные исключения с адресом и модулем — если что-то падает, видно,
+  где именно.
+- Бинарник собран со статическим CRT (`-static`).
 
 ## Что нового в 3.2
 
@@ -98,6 +110,22 @@ GitHub Actions: **Actions → build → Run workflow** (можно выбрат�
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build --parallel
 ```
+
+Кросс-сборка через zig (то, чем собираются файлы в `dist/`):
+
+```bat
+zig rc /fo app32.res resources/app.rc
+zig c++ -target x86_64-windows-gnu -std=c++17 -O2 -static ^
+  -DUNICODE -D_UNICODE -DNOMINMAX -DWIN32_LEAN_AND_MEAN -Isrc ^
+  -o TheWall2.exe src/*.cpp app32.res ^
+  -lbcrypt -lgdiplus -lwinhttp -ldwmapi -lcomdlg32 -lole32 -lcomctl32 ^
+  -ladvapi32 -lwinmm -lshell32 -lshlwapi -lgdi32 -luser32 ^
+  -Wl,--subsystem,windows
+```
+
+> `-mwindows` zig игнорирует (пишет «argument unused»), и тогда в заголовке
+> остаётся `Subsystem = 0` — такой exe Windows не запускает. Флаг подсистемы
+> обязателен: `-Wl,--subsystem,windows` (GUI, значение 2).
 
 ## Где лежат данные
 
