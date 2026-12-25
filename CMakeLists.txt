@@ -8,8 +8,6 @@ if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "" FORCE)
 endif()
 
-# Статический CRT: Release -> /MT, Debug -> /MTd.
-# exe больше не просит VCRUNTIME140D.dll / MSVCP140D.dll / ucrtbased.dll.
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 add_executable(TheWall2 WIN32
@@ -26,6 +24,15 @@ add_executable(TheWall2 WIN32
 
 target_include_directories(TheWall2 PRIVATE src)
 
+target_compile_options(TheWall2 PRIVATE
+    /utf-8
+    $<$<CONFIG:Release>:/O2 /GL>
+)
+
+target_link_options(TheWall2 PRIVATE
+    $<$<CONFIG:Release>:/LTCG /OPT:REF /OPT:ICF>
+)
+
 target_link_libraries(TheWall2 PRIVATE
     gdiplus
     winmm
@@ -33,12 +40,4 @@ target_link_libraries(TheWall2 PRIVATE
     shell32
     winhttp
     comdlg32
-)
-
-target_compile_options(TheWall2 PRIVATE
-    $<$<CONFIG:Release>:/O2 /GL>
-)
-
-target_link_options(TheWall2 PRIVATE
-    $<$<CONFIG:Release>:/LTCG /OPT:REF /OPT:ICF>
 )
