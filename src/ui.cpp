@@ -3169,7 +3169,7 @@ void draw_sidebar(Graphics& g) {
         g.FillEllipse(&b, x, tb.bottom() - 18.f, 5.f, 5.f);
     }
 
-    draw::text_px(g, L"v4.3", 9, false, R(20.f, (float)VH - 30.f, 100.f, 16.f),
+    draw::text_px(g, L"v4.4", 9, false, R(20.f, (float)VH - 30.f, 100.f, 16.f),
                   th::with_alpha(g_T.textDim, 150));
     draw::text_px(g, L"build 2026", 9, false, R(20.f, (float)VH - 30.f, 140.f, 16.f),
                   th::with_alpha(g_T.textDim, 110), AX::Far);

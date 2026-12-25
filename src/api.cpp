@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <mutex>
 #include <functional>
+#include <chrono>
 #include <thread>
 
 namespace Api {
@@ -74,10 +75,11 @@ std::string http_call(const std::wstring& method, const std::wstring& path,
     std::wstring token;
     { std::lock_guard<std::mutex> lk(g_mx); token = g_token; }
 
-    HINTERNET s = WinHttpOpen(L"TheWallLoader/3.2", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+    HINTERNET s = WinHttpOpen(L"TheWallLoader/4.4", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
                               WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     if (!s) { err = L"WinHTTP недоступен"; return result; }
-    WinHttpSetTimeouts(s, 6000, 6000, 15000, 15000);
+    // Долгий приём: бесплатный хостинг «просыпается» до 50 секунд после сна.
+    WinHttpSetTimeouts(s, 8000, 8000, 20000, 35000);
 
     HINTERNET c = WinHttpConnect(s, u.host.c_str(), u.port, 0);
     if (!c) { WinHttpCloseHandle(s); err = L"нет соединения с сервером"; return result; }
@@ -130,6 +132,10 @@ std::string http_call(const std::wstring& method, const std::wstring& path,
     WinHttpCloseHandle(s);
     return result;
 }
+
+// объявлена ниже: повтор запроса, если сервер «просыпается»
+std::string http_call_wake(const std::wstring& method, const std::wstring& path,
+                           const std::string& body, DWORD& code, std::wstring& err);
 
 std::string jesc(const std::string& s) {
     std::string o;
@@ -286,6 +292,14 @@ void upload_cheats(const std::vector<CheatItem>& items) {
                                "\",\"image\":\"" + jesc(c.image) + "\",\"author\":\"" + jesc(c.author) +
                                "\"}}";
             http_call(L"POST", L"/api/cheats/add", body, code, err);
+            if (code == 401) {
+                // на сервере задан API_TOKEN — его нужно вписать в server.txt
+                std::lock_guard<std::mutex> lk(g_mx);
+                g_status = L"нужен токен сервера (2-я строка server.txt)";
+                g_event_text = g_status;
+                g_event = 3;
+                return;
+            }
         }
         } catch (...) { dbg::mark("cheats upload failed"); }
     }).detach();
@@ -317,7 +331,7 @@ void request_pull() {
     launch([] {
         DWORD code = 0;
         std::wstring err;
-        std::string body = http_call(L"GET", L"/api/cheats", "", code, err);
+        std::string body = http_call_wake(L"GET", L"/api/cheats", "", code, err);
         std::lock_guard<std::mutex> lk(g_mx);
         if (code >= 200 && code < 300 && !body.empty()) {
             g_pull_body = body;
@@ -373,6 +387,16 @@ std::string json_escape(const std::string& in) {
         else o += ch;
     }
     return o;
+}
+
+// Повтор запроса, если сервер молчал (бесплатный хостинг засыпает и «просыпается»
+// на первом запросе). Вторая попытка обычно уже успешна.
+std::string http_call_wake(const std::wstring& method, const std::wstring& path,
+                           const std::string& body, DWORD& code, std::wstring& err) {
+    std::string r = http_call(method, path, body, code, err);
+    if (code != 0) return r;
+    std::this_thread::sleep_for(std::chrono::milliseconds(1200));
+    return http_call(method, path, body, code, err);
 }
 
 // достаём строковое поле из ответа (простой поиск, формат ответа наш)
@@ -496,7 +520,7 @@ void probe_server() {
         std::string body = http_call(L"GET", L"/api/health", "", code, err);
         DWORD code2 = 0;
         std::wstring err2;
-        std::string cheats = http_call(L"GET", L"/api/cheats", "", code2, err2);
+        std::string cheats = http_call_wake(L"GET", L"/api/cheats", "", code2, err2);
         std::wstring msg;
         if (code == 0) msg = L"сервер не отвечает: " + err;
         else {
