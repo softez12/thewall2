@@ -70,6 +70,23 @@ curl -X POST http://127.0.0.1:10000/api/cheats/add \
 git add server render.yaml && git commit -m "server v2" && git push
 ```
 
+### 3.1.5 Если деплой упал: «Exited with status 1»
+
+Это ошибка **запуска** (код уже стартовал и упал). Три причины по частоте:
+
+1. **Start Command не совпадает с путём файла.** Если `app.py` лежит в корне
+   репозитория — `python app.py`; если в папке `server/` — `python server/app.py`.
+   Проверь: Settings → **Start Command**.
+2. **`DATA_DIR=/var/data`, а диск не подключён.** Каталог недоступен → падение.
+   Либо добавь Disk (Settings → Disks, mount `/var/data`), либо поставь
+   `DATA_DIR=./data`. Начиная с версии 2.1 сервер сам откатывается на `./data`
+   и пишет в лог «ВНИМАНИЕ: DATA_DIR=... недоступен».
+3. **Неверная версия Python.** Поставь `PYTHON_VERSION=3.11.9`.
+
+Что смотреть: **Logs** (вкладка Logs → Live tail), там будет traceback.
+Коммит в скриншоте `cd0ab93` — значит деплоился не тот код/настройки:
+после правок нажми **Manual Deploy → Clear build cache & deploy**.
+
 ### 3.2 Создай сервис
 
 1. Зайди на **<https://dashboard.render.com>** → **New +** → **Web Service**.

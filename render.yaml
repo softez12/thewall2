@@ -1,13 +1,16 @@
-# Blueprint для render.com: New + -> Blueprint -> выбрать репозиторий -> Apply.
-# Диск (disk) требует платного инстанса: если остаёшься на free — удали блок disk
-# и переменную DATA_DIR (данные будут жить в контейнере, делай бэкап через /api/export).
+# render.com: New + -> Blueprint -> выбрать репозиторий -> Apply.
+# Конфиг рассчитан на БЕСПЛАТНЫЙ инстанс, поэтому диск здесь не подключён:
+# база лежит в каталоге сервиса (DATA_DIR=./data) и переживает сон, но не редеплой.
+# Делай бэкап: GET /api/export -> POST /api/import (см. server/README.md).
+#
+# Если перешёл на платный инстанс и хочешь постоянный диск — раскомментируй блок disk
+# и поставь DATA_DIR=/var/data.
 services:
   - type: web
     name: thewall-library
     runtime: python
     plan: free
     region: frankfurt
-    branch: main
     buildCommand: "echo no-deps"
     startCommand: "python server/app.py"
     healthCheckPath: /api/health
@@ -15,10 +18,10 @@ services:
       - key: PYTHON_VERSION
         value: 3.11.9
       - key: DATA_DIR
-        value: /var/data
+        value: ./data
       - key: API_TOKEN
         generateValue: true
-    disk:
-      name: data
-      mountPath: /var/data
-      sizeGB: 1
+#    disk:
+#      name: data
+#      mountPath: /var/data
+#      sizeGB: 1

@@ -42,6 +42,7 @@ import secrets
 import signal
 import sqlite3
 import sys
+import tempfile
 import threading
 import time
 from collections import deque
@@ -53,14 +54,39 @@ STARTED = time.time()
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
+def _writable(path: str) -> bool:
+    """Каталог существует/создаётся и в него реально можно писать."""
+    try:
+        os.makedirs(path, exist_ok=True)
+        probe = os.path.join(path, ".write_test")
+        with open(probe, "w", encoding="utf-8") as f:
+            f.write("ok")
+        os.remove(probe)
+        return True
+    except OSError:
+        return False
+
+
 def _pick_data_dir() -> str:
+    """Выбирает каталог для базы так, чтобы сервер НЕ падал при старте.
+
+    Частая ошибка деплоя: указали DATA_DIR=/var/data, но диск не подключён —
+    каталог недоступен, и процесс завершается с кодом 1. Здесь мы мягко
+    откатываемся на локальный каталог и пишем об этом в лог.
+    """
+    candidates = []
     env = os.environ.get("DATA_DIR", "").strip()
     if env:
-        return env
-    # на Render удобно монтировать диск в /var/data
-    if os.path.isdir("/var/data") and os.access("/var/data", os.W_OK):
-        return "/var/data"
-    return os.path.join(HERE, "data")
+        candidates.append(env)
+    candidates += ["/var/data", os.path.join(HERE, "data"),
+                   os.path.join(os.getcwd(), "data"), tempfile.gettempdir()]
+    for path in candidates:
+        if _writable(path):
+            if env and os.path.abspath(path) != os.path.abspath(env):
+                print("[api] ВНИМАНИЕ: DATA_DIR=%s недоступен (нет диска?), "
+                      "использую %s" % (env, path), flush=True)
+            return path
+    return tempfile.gettempdir()
 
 
 DATA_DIR = _pick_data_dir()
@@ -766,7 +792,10 @@ def main():
     except (ValueError, AttributeError):
         pass
 
-    print("[api] The Wall library v%s listening on 0.0.0.0:%d" % (VERSION, port), flush=True)
+    print("[api] The Wall library v%s" % VERSION, flush=True)
+    print("[api] python=%s cwd=%s script=%s" % (sys.version.split()[0], os.getcwd(),
+                                                os.path.abspath(__file__)), flush=True)
+    print("[api] listening on 0.0.0.0:%d" % port, flush=True)
     print("[api] db=%s admin_token=%s" % (DB_PATH, "on" if API_TOKEN else "off"), flush=True)
     try:
         srv.serve_forever()
@@ -775,4 +804,13 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except SystemExit:
+        raise
+    except BaseException:                      # noqa: BLE001
+        import traceback
+        traceback.print_exc()
+        print("[api] сервер остановлен из-за ошибки выше; проверь DATA_DIR / права на каталог",
+              file=sys.stderr, flush=True)
+        sys.exit(1)
