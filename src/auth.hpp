@@ -6,7 +6,6 @@
 #include <vector>
 #include <windows.h>
 
-// Account живёт здесь. ui.hpp НЕ должен его переопределять.
 struct Account {
     bool valid = false;
     std::string username;
@@ -22,6 +21,7 @@ public:
     static void clear_session();
     static Account current();
     static std::vector<std::string> list_users();
+    static void ensure_admin();
 };
 
 #endif // THEWALL2_AUTH_HPP
