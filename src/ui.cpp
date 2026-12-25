@@ -56,10 +56,13 @@ static InjectMode g_inject_mode = InjectMode::Auto;
 static float g_hover_nav[7] = {0};
 static float g_hover_close = 0, g_hover_min = 0;
 static float g_hover_launch = 0, g_hover_theme = 0;
+static float g_hover_link = 0.0f;
 static float g_panel_anim = 0.0f;
 static float g_click_pulse = 0.0f;
 static float g_theme_blend = 1.0f;
 static float g_pulse = 0.0f;
+static float g_login_anim = 0.0f;
+static float g_reg_anim = 0.0f;
 static int   g_prev_theme = 0;
 static int   g_last_screen = -1;
 static std::atomic<float> g_inject_progress{0.0f};
@@ -232,15 +235,16 @@ static void panel_card(Graphics& g, Rect r, int rad, bool hl = false) {
 }
 static void glow_button(Graphics& g, Rect r, int rad, Color c1, Color c2, float hover, Color glow) {
     if (hover > 0.01f) {
-        for (int i = 8; i >= 1; --i) {
-            int a = (int)((2 + (8 - i)) * hover);
+        for (int i = 10; i >= 1; --i) {
+            int a = (int)((2 + (10 - i) * 1.5f) * hover);
             if (a > 0) rrect(g, Rect(r.X-i, r.Y-i, r.Width+i*2, r.Height+i*2), rad+i,
                             Color(a, glow.GetR(), glow.GetG(), glow.GetB()));
         }
     }
     GraphicsPath p; rrect_path(p, r, rad);
+    Color left = lerp_color(c2, c1, hover);
     LinearGradientBrush br(PointF((float)r.X,(float)r.Y), PointF((float)(r.X+r.Width),(float)(r.Y+r.Height)),
-        c1, c2);
+        left, c2);
     g.FillPath(&br, &p);
     Pen pen(Color((BYTE)(90+90*hover), 255,255,255), 1.0f);
     g.DrawPath(&pen, &p);
@@ -319,11 +323,26 @@ static void update_animations() {
     approach(g_hover_min,   (g_mx >= 1000 && g_mx <= 1032 && g_my >= 18 && g_my <= 50) ? 1.0f : 0.0f, 0.18f);
     approach(g_hover_launch,(g_mx >= 200  && g_mx <= 420  && g_my >= 166 && g_my <= 212) ? 1.0f : 0.0f, 0.18f);
     approach(g_hover_theme, (g_mx >= 16   && g_mx <= 144  && g_my >= 600 && g_my <= 644) ? 1.0f : 0.0f, 0.18f);
+
+    // ссылка внизу логина
+    int cx = 1100/2 - 170, cy = 170;
+    int yy = cy + 30 + 18; // f1
+    yy += 52;
+    if (g_reg) yy += 52;
+    yy += 18; // f2
+    yy += 60; // btn
+    int linkY = yy + 70;
+    bool hov_link = (!g_logged && g_my >= linkY - 12 && g_my <= linkY + 16 &&
+                     g_mx >= 390 && g_mx <= 710);
+    approach(g_hover_link, hov_link ? 1.0f : 0.0f, 0.18f);
+
     int scr = (int)g_screen;
     if (scr != g_last_screen) { g_panel_anim = 0.0f; g_last_screen = scr; }
     approach(g_panel_anim, 1.0f, 0.14f);
     approach(g_theme_blend, 1.0f, 0.08f);
     approach(g_click_pulse, 0.0f, 0.12f);
+    approach(g_login_anim, 1.0f, 0.10f);
+    approach(g_reg_anim, g_reg ? 1.0f : 0.0f, 0.12f);
     g_pulse += 0.04f;
     if (g_pulse > 6.283f) g_pulse -= 6.283f;
 }
@@ -817,13 +836,17 @@ static void draw_status(Graphics& g, int W, int H) {
 }
 
 static void draw_login(Graphics& g, int W, int H) {
+    float la = g_login_anim;
+    float ease = 1.0f - (1.0f - la)*(1.0f - la);
+    int slide = (int)(14.0f * (1.0f - ease));
+
     Font fBig(&FontFamily(L"Segoe UI"), 26, FontStyleBold, UnitPixel);
-    txt_center(g, g_reg ? L"Регистрация" : L"С возвращением", fBig, (float)W/2, 90, T().textMain);
+    txt_center(g, g_reg ? L"Регистрация" : L"С возвращением", fBig, (float)W/2, 90 + slide, T().textMain);
     Font fSub(&FontFamily(L"Segoe UI"), 12, FontStyleRegular, UnitPixel);
     txt_center(g, g_reg ? L"Создайте аккаунт" : L"Войдите, чтобы продолжить",
-               fSub, (float)W/2, 126, T().textDim);
+               fSub, (float)W/2, 126 + slide, T().textDim);
 
-    int cx = W/2 - 170, cy = 170;
+    int cx = W/2 - 170, cy = 170 + slide;
     panel_card(g, Rect(cx, cy, 340, g_reg ? 430 : 370), 16, true);
     Font fLbl(&FontFamily(L"Segoe UI"), 9, FontStyleBold, UnitPixel);
 
@@ -861,13 +884,17 @@ static void draw_login(Graphics& g, int W, int H) {
     y += 60;
 
     Rect btn(cx+30, y, 280, 42);
-    glow_button(g, btn, 10, T().accent, T().accentDim, hit(g_mx, g_my, btn)?1.0f:0.0f, T().accentGlow);
+    float bh = hit(g_mx, g_my, btn) ? 1.0f : 0.0f;
+    glow_button(g, btn, 10, T().accent, T().accentDim, bh, T().accentGlow);
     Font fBtn(&FontFamily(L"Segoe UI"), 13, FontStyleBold, UnitPixel);
     txt_center(g, g_reg ? L"ЗАРЕГИСТРИРОВАТЬСЯ" : L"ВОЙТИ", fBtn,
                (float)W/2, (float)(btn.Y+12), Color(255,255,255,255));
 
+    // ссылка-переключатель — только маленькая область вокруг текста
+    int linkY = y + 70;
+    Color linkCol = lerp_color(T().accent, Color(255,255,255,255), g_hover_link * 0.6f);
     txt_center(g, g_reg ? L"Уже есть аккаунт? Войти" : L"Нет аккаунта? Зарегистрироваться",
-               fSub, (float)W/2, (float)(y + 70), T().accent);
+               fSub, (float)W/2, (float)linkY, linkCol);
 }
 
 void UI::render(HDC hdc) {
@@ -1083,7 +1110,11 @@ LRESULT CALLBACK UI::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             }
         } else {
             SetFocus(hwnd);
-            int cx = 1100/2 - 170, cy = 170;
+            float la = g_login_anim;
+            float ease = 1.0f - (1.0f - la)*(1.0f - la);
+            int slide = (int)(14.0f * (1.0f - ease));
+
+            int cx = 1100/2 - 170, cy = 170 + slide;
             int yy = cy + 30;
             Rect f1(cx+30, yy+18, 280, 40);
             yy += 52;
@@ -1126,7 +1157,9 @@ LRESULT CALLBACK UI::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 InvalidateRect(hwnd, nullptr, FALSE);
                 return 0;
             }
-            if (y >= linkY - 10 && y <= linkY + 30) {
+
+            // переключатель только в узкой зоне ссылки, а не по всей панели
+            if (y >= linkY - 10 && y <= linkY + 20 && x >= 380 && x <= 720) {
                 g_reg = !g_reg; g_pass.clear(); g_status.clear();
                 InvalidateRect(hwnd, nullptr, FALSE);
                 return 0;
