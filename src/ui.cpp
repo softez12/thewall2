@@ -3,6 +3,9 @@
 #include "injector.hpp"
 #include "crypto.hpp"
 #include "json.hpp"
+#include "badges.hpp"
+#include "presence.hpp"
+#include "profile.hpp"
 
 #include <windows.h>
 #include <commdlg.h>
@@ -31,46 +34,43 @@
 #pragma comment(lib, "winhttp.lib")
 #pragma comment(lib, "comdlg32.lib")
 
+using namespace Gdiplus;
+
 static HWND g_hwnd = nullptr;
 static Account g_acc;
 static std::string g_user, g_email, g_pass;
-static int g_field = 0;
-static bool g_logged = false;
-static bool g_reg = false;
-static bool g_admin_panel = false;
-static bool g_chat_view = false;
-static bool g_theme_panel = false;
+static int  g_field = 0;
+static bool g_logged = false, g_reg = false;
+
+enum Screen { S_HOME, S_LIBRARY, S_FAVORITES, S_PROFILE, S_ADMIN, S_SETTINGS, S_ABOUT };
+static Screen g_screen = S_HOME;
+
 static std::wstring g_status = L"";
 static std::vector<ChatItem> g_chats;
 static int g_selected_chat = -1;
-static std::string g_chat_name_input, g_chat_path_input,
-                   g_chat_desc_input, g_chat_img_input, g_chat_url_input;
+static std::string g_chat_name_input, g_chat_path_input, g_chat_desc_input,
+                   g_chat_img_input, g_chat_url_input;
 static int g_admin_field = -1;
-static ULONG_PTR g_token = 0;
 static int g_mx = -1, g_my = -1;
-
 static InjectMode g_inject_mode = InjectMode::Auto;
 
-static float g_hover_yt = 0.0f, g_hover_vk = 0.0f, g_hover_logout = 0.0f, g_hover_close = 0.0f, g_hover_theme = 0.0f;
-static float g_hover_launch = 0.0f, g_hover_admin = 0.0f;
-static float g_hover_mode_auto = 0.0f, g_hover_mode_man = 0.0f;
+static float g_hover_nav[7] = {0};
+static float g_hover_close = 0, g_hover_min = 0, g_hover_max = 0;
+static float g_hover_launch = 0, g_hover_theme = 0;
 static float g_panel_anim = 0.0f;
 static float g_click_pulse = 0.0f;
 static float g_theme_blend = 1.0f;
-static int g_prev_theme = 0;
-static int g_last_screen = -1;
-
-static std::atomic<float> g_inject_progress{ 0.0f };
-static std::atomic<int>   g_inject_phase{ 0 };
-
-static Gdiplus::Bitmap* g_bg_cache = nullptr;
-static int g_bg_cache_w = 0, g_bg_cache_h = 0;
-static int g_bg_last_theme = -1;
-static Gdiplus::Bitmap* g_frame_buffer = nullptr;
-
-static std::atomic<bool> g_inject_busy{ false };
+static int   g_prev_theme = 0;
+static int   g_last_screen = -1;
+static std::atomic<float> g_inject_progress{0.0f};
+static std::atomic<int>   g_inject_phase{0};
+static std::atomic<bool>  g_inject_busy{false};
 static std::mutex g_status_mutex;
 static std::wstring g_pending_status;
+
+static Profile::Data g_profile;
+static std::vector<Presence::Peer> g_peers;
+static int g_selected_peer = -1;
 
 static const wchar_t* YT_URL = L"https://www.youtube.com/@The_Wall_Community-Offical";
 static const wchar_t* VK_URL = L"https://vk.ru/club244311821";
@@ -81,173 +81,109 @@ static int g_theme = THEME_NEON;
 
 struct Theme {
     const wchar_t* name;
-    Gdiplus::Color accent1;
-    Gdiplus::Color accent2;
-    Gdiplus::Color accentGlow;
-    Gdiplus::Color bgTop;
-    Gdiplus::Color bgBottom;
-    Gdiplus::Color textMain;
-    Gdiplus::Color textDim;
-    Gdiplus::Color panel;
-    Gdiplus::Color panelBorder;
-    Gdiplus::Color headerBg;
-    Gdiplus::Color launchA;
-    Gdiplus::Color launchB;
-    Gdiplus::Color adminA;
-    Gdiplus::Color adminB;
-    Gdiplus::Color success;
+    Color accent1, accent2, accentGlow;
+    Color bgTop, bgBottom;
+    Color textMain, textDim;
+    Color panel, panelBorder, headerBg;
+    Color launchA, launchB;
+    Color adminA, adminB;
+    Color success;
 };
-
 static const Theme THEMES[3] = {
-    {
-        L"неон",
-        Gdiplus::Color(255, 255, 70, 220),
-        Gdiplus::Color(255, 70, 220, 255),
-        Gdiplus::Color(255, 200, 90, 255),
-        Gdiplus::Color(255, 10, 4, 18),
-        Gdiplus::Color(255, 16, 6, 28),
-        Gdiplus::Color(255, 248, 235, 255),
-        Gdiplus::Color(255, 175, 150, 215),
-        Gdiplus::Color(255, 22, 10, 38),
-        Gdiplus::Color(150, 200, 90, 255),
-        Gdiplus::Color(200, 14, 6, 26),
-        Gdiplus::Color(255, 255, 70, 200),
-        Gdiplus::Color(255, 110, 60, 220),
-        Gdiplus::Color(255, 70, 220, 255),
-        Gdiplus::Color(255, 30, 140, 220),
-        Gdiplus::Color(255, 70, 255, 220)
-    },
-    {
-        L"зимняя",
-        Gdiplus::Color(255, 120, 190, 255),
-        Gdiplus::Color(255, 70, 130, 220),
-        Gdiplus::Color(255, 150, 210, 255),
-        Gdiplus::Color(255, 10, 16, 34),
-        Gdiplus::Color(255, 14, 24, 46),
-        Gdiplus::Color(255, 235, 242, 255),
-        Gdiplus::Color(255, 150, 175, 210),
-        Gdiplus::Color(255, 14, 24, 50),
-        Gdiplus::Color(150, 130, 180, 255),
-        Gdiplus::Color(200, 10, 16, 34),
-        Gdiplus::Color(255, 120, 190, 255),
-        Gdiplus::Color(255, 70, 120, 210),
-        Gdiplus::Color(255, 90, 190, 255),
-        Gdiplus::Color(255, 40, 110, 190),
-        Gdiplus::Color(255, 110, 220, 255)
-    },
-    {
-        L"летняя",
-        Gdiplus::Color(255, 255, 150, 70),
-        Gdiplus::Color(255, 255, 100, 130),
-        Gdiplus::Color(255, 255, 180, 90),
-        Gdiplus::Color(255, 56, 30, 34),
-        Gdiplus::Color(255, 70, 44, 50),
-        Gdiplus::Color(255, 255, 245, 235),
-        Gdiplus::Color(255, 210, 180, 165),
-        Gdiplus::Color(255, 26, 20, 24),
-        Gdiplus::Color(150, 255, 180, 110),
-        Gdiplus::Color(180, 40, 26, 30),
-        Gdiplus::Color(255, 255, 100, 90),
-        Gdiplus::Color(255, 255, 70, 130),
-        Gdiplus::Color(255, 100, 220, 180),
-        Gdiplus::Color(255, 40, 150, 130),
-        Gdiplus::Color(255, 140, 230, 150)
-    }
+    { L"Неон",
+      Color(255,170,70,255), Color(255,110,40,220), Color(255,200,90,255),
+      Color(255,12,6,20), Color(255,18,8,32),
+      Color(255,248,235,255), Color(255,170,150,215),
+      Color(255,22,10,38), Color(120,160,90,255), Color(255,10,5,18),
+      Color(255,170,70,255), Color(255,110,40,220),
+      Color(255,255,90,180), Color(255,110,40,220),
+      Color(255,120,255,200) },
+    { L"Зимняя",
+      Color(255,120,190,255), Color(255,70,130,220), Color(255,150,210,255),
+      Color(255,10,16,34), Color(255,14,24,46),
+      Color(255,235,242,255), Color(255,150,175,210),
+      Color(255,14,24,50), Color(120,130,180,255), Color(255,10,16,34),
+      Color(255,120,190,255), Color(255,70,120,210),
+      Color(255,90,190,255), Color(255,40,110,190),
+      Color(255,110,220,255) },
+    { L"Летняя",
+      Color(255,255,150,70), Color(255,255,100,130), Color(255,255,180,90),
+      Color(255,56,30,34), Color(255,70,44,50),
+      Color(255,255,245,235), Color(255,210,180,165),
+      Color(255,26,20,24), Color(120,255,180,110), Color(255,40,26,30),
+      Color(255,255,100,90), Color(255,255,70,130),
+      Color(255,100,220,180), Color(255,40,150,130),
+      Color(255,140,230,150) }
 };
 
-static Gdiplus::Color lerp_color(const Gdiplus::Color& a, const Gdiplus::Color& b, float t) {
-    auto L = [&](int x, int y) { return (BYTE)(x + (y - x) * t + 0.5f); };
-    return Gdiplus::Color(L(a.GetA(), b.GetA()), L(a.GetR(), b.GetR()), L(a.GetG(), b.GetG()), L(a.GetB(), b.GetB()));
+static Color lerp_color(const Color& a, const Color& b, float t) {
+    auto L = [&](int x, int y){ return (BYTE)(x + (y - x) * t + 0.5f); };
+    return Color(L(a.GetA(),b.GetA()), L(a.GetR(),b.GetR()),
+                 L(a.GetG(),b.GetG()), L(a.GetB(),b.GetB()));
 }
-
 static Theme blended_theme() {
     if (g_theme_blend >= 0.999f) return THEMES[g_theme];
     const Theme& a = THEMES[g_prev_theme];
     const Theme& b = THEMES[g_theme];
     Theme r = b;
-    r.accent1 = lerp_color(a.accent1, b.accent1, g_theme_blend);
-    r.accent2 = lerp_color(a.accent2, b.accent2, g_theme_blend);
-    r.accentGlow = lerp_color(a.accentGlow, b.accentGlow, g_theme_blend);
-    r.bgTop = lerp_color(a.bgTop, b.bgTop, g_theme_blend);
-    r.bgBottom = lerp_color(a.bgBottom, b.bgBottom, g_theme_blend);
-    r.textMain = lerp_color(a.textMain, b.textMain, g_theme_blend);
-    r.textDim = lerp_color(a.textDim, b.textDim, g_theme_blend);
-    r.panel = lerp_color(a.panel, b.panel, g_theme_blend);
-    r.panelBorder = lerp_color(a.panelBorder, b.panelBorder, g_theme_blend);
-    r.headerBg = lerp_color(a.headerBg, b.headerBg, g_theme_blend);
-    r.launchA = lerp_color(a.launchA, b.launchA, g_theme_blend);
-    r.launchB = lerp_color(a.launchB, b.launchB, g_theme_blend);
-    r.adminA = lerp_color(a.adminA, b.adminA, g_theme_blend);
-    r.adminB = lerp_color(a.adminB, b.adminB, g_theme_blend);
-    r.success = lerp_color(a.success, b.success, g_theme_blend);
+    r.accent1 = lerp_color(a.accent1,b.accent1,g_theme_blend);
+    r.accent2 = lerp_color(a.accent2,b.accent2,g_theme_blend);
+    r.accentGlow = lerp_color(a.accentGlow,b.accentGlow,g_theme_blend);
+    r.bgTop = lerp_color(a.bgTop,b.bgTop,g_theme_blend);
+    r.bgBottom = lerp_color(a.bgBottom,b.bgBottom,g_theme_blend);
+    r.textMain = lerp_color(a.textMain,b.textMain,g_theme_blend);
+    r.textDim = lerp_color(a.textDim,b.textDim,g_theme_blend);
+    r.panel = lerp_color(a.panel,b.panel,g_theme_blend);
+    r.panelBorder = lerp_color(a.panelBorder,b.panelBorder,g_theme_blend);
+    r.headerBg = lerp_color(a.headerBg,b.headerBg,g_theme_blend);
+    r.launchA = lerp_color(a.launchA,b.launchA,g_theme_blend);
+    r.launchB = lerp_color(a.launchB,b.launchB,g_theme_blend);
+    r.adminA = lerp_color(a.adminA,b.adminA,g_theme_blend);
+    r.adminB = lerp_color(a.adminB,b.adminB,g_theme_blend);
+    r.success = lerp_color(a.success,b.success,g_theme_blend);
     return r;
 }
-
 static Theme g_cur_theme;
 static Theme& T() { return g_cur_theme; }
 
 static std::wstring theme_path() {
-    wchar_t p[MAX_PATH];
-    SHGetFolderPathW(nullptr, CSIDL_APPDATA, nullptr, 0, p);
+    wchar_t p[MAX_PATH]; SHGetFolderPathW(nullptr, CSIDL_APPDATA, nullptr, 0, p);
     std::wstring d = std::wstring(p) + L"\\TheWall2";
     CreateDirectoryW(d.c_str(), nullptr);
     return d + L"\\theme.txt";
 }
-
 static void load_theme() {
-    std::ifstream f(theme_path());
-    if (!f) return;
-    int v = 0;
-    f >> v;
+    std::ifstream f(theme_path()); if (!f) return;
+    int v = 0; f >> v;
     if (v >= 0 && v < 3) g_theme = v;
-    g_prev_theme = g_theme;
-    g_theme_blend = 1.0f;
+    g_prev_theme = g_theme; g_theme_blend = 1.0f;
 }
-
-static void save_theme() {
-    std::ofstream f(theme_path(), std::ios::trunc);
-    f << g_theme;
-}
+static void save_theme() { std::ofstream f(theme_path(), std::ios::trunc); f << g_theme; }
 
 static std::wstring exe_dir() {
-    wchar_t p[MAX_PATH];
-    GetModuleFileNameW(nullptr, p, MAX_PATH);
-    std::wstring s(p);
-    auto pos = s.find_last_of(L"\\/");
+    wchar_t p[MAX_PATH]; GetModuleFileNameW(nullptr, p, MAX_PATH);
+    std::wstring s(p); auto pos = s.find_last_of(L"\\/");
     return pos == std::wstring::npos ? L"" : s.substr(0, pos);
 }
-
 static std::wstring appdata_dir() {
-    wchar_t p[MAX_PATH];
-    SHGetFolderPathW(nullptr, CSIDL_APPDATA, nullptr, 0, p);
+    wchar_t p[MAX_PATH]; SHGetFolderPathW(nullptr, CSIDL_APPDATA, nullptr, 0, p);
     std::wstring d = std::wstring(p) + L"\\TheWall2";
-    CreateDirectoryW(d.c_str(), nullptr);
-    return d;
+    CreateDirectoryW(d.c_str(), nullptr); return d;
 }
-
 static std::wstring cheats_dir() {
     std::wstring d = appdata_dir() + L"\\cheats";
-    CreateDirectoryW(d.c_str(), nullptr);
-    return d;
+    CreateDirectoryW(d.c_str(), nullptr); return d;
 }
-
-static std::wstring cheat_dll_path() {
-    return cheats_dir() + L"\\cheat.dll";
-}
+static std::wstring cheat_dll_path() { return cheats_dir() + L"\\cheat.dll"; }
 
 static std::wstring to_ws(const std::string& s) {
     if (s.empty()) return L"";
     int len = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), (int)s.size(), nullptr, 0);
-    if (len <= 0) {
-        std::wstring w;
-        for (unsigned char c : s) w.push_back((wchar_t)c);
-        return w;
-    }
+    if (len <= 0) { std::wstring w; for (unsigned char c : s) w.push_back((wchar_t)c); return w; }
     std::wstring w(len, 0);
     MultiByteToWideChar(CP_UTF8, 0, s.c_str(), (int)s.size(), w.data(), len);
     return w;
 }
-
 static std::string ws_to_utf8(const std::wstring& w) {
     if (w.empty()) return "";
     int len = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), (int)w.size(), nullptr, 0, nullptr, nullptr);
@@ -256,23 +192,18 @@ static std::string ws_to_utf8(const std::wstring& w) {
     WideCharToMultiByte(CP_UTF8, 0, w.c_str(), (int)w.size(), s.data(), len, nullptr, nullptr);
     return s;
 }
-
-static bool is_admin_user() {
-    return g_acc.valid && to_ws(g_acc.username) == ADMIN_NAME;
-}
+static bool is_admin_user() { return g_acc.valid && to_ws(g_acc.username) == ADMIN_NAME; }
 
 static std::wstring direct_download_url(const std::wstring& url) {
     size_t pos = url.find(L"/file/d/");
     if (pos != std::wstring::npos) {
-        size_t start = pos + 8;
-        size_t end = url.find(L'/', start);
+        size_t start = pos + 8, end = url.find(L'/', start);
         std::wstring id = (end == std::wstring::npos) ? url.substr(start) : url.substr(start, end - start);
         return L"https://drive.google.com/uc?export=download&id=" + id;
     }
     size_t q = url.find(L"id=");
     if (q != std::wstring::npos) {
-        size_t start = q + 3;
-        size_t end = url.find(L'&', start);
+        size_t start = q + 3, end = url.find(L'&', start);
         std::wstring id = (end == std::wstring::npos) ? url.substr(start) : url.substr(start, end - start);
         return L"https://drive.google.com/uc?export=download&id=" + id;
     }
@@ -283,23 +214,18 @@ static std::wstring resolve_dll_path(const std::wstring& raw) {
     if (raw.empty()) return L"";
     DWORD a = GetFileAttributesW(raw.c_str());
     if (a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY)) return raw;
-
     if (raw.size() < 2 || raw[1] != L':') {
         std::wstring rel = exe_dir() + L"\\" + raw;
         a = GetFileAttributesW(rel.c_str());
         if (a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY)) return rel;
     }
-
     size_t slash = raw.find_last_of(L"\\/");
     std::wstring name = slash == std::wstring::npos ? raw : raw.substr(slash + 1);
     std::wstring dir = exe_dir();
     std::vector<std::wstring> cands = {
-        dir + L"\\resources\\" + name,
-        dir + L"\\" + name,
-        L"resources\\" + name,
-        L"..\\resources\\" + name,
-        cheats_dir() + L"\\" + name,
-        cheat_dll_path()
+        dir + L"\\resources\\" + name, dir + L"\\" + name,
+        L"resources\\" + name, L"..\\resources\\" + name,
+        cheats_dir() + L"\\" + name, cheat_dll_path()
     };
     for (auto& c : cands) {
         a = GetFileAttributesW(c.c_str());
@@ -310,80 +236,50 @@ static std::wstring resolve_dll_path(const std::wstring& raw) {
 
 static bool download_file(const std::wstring& url, const std::wstring& outPath, std::string& err) {
     std::wstring finalUrl = direct_download_url(url);
-    URL_COMPONENTS uc{};
-    uc.dwStructSize = sizeof(uc);
-    wchar_t host[256] = { 0 };
-    wchar_t path[4096] = { 0 };
-    uc.lpszHostName = host;
-    uc.dwHostNameLength = 255;
-    uc.lpszUrlPath = path;
-    uc.dwUrlPathLength = 4095;
-    if (!WinHttpCrackUrl(finalUrl.c_str(), (DWORD)finalUrl.size(), 0, &uc)) {
-        err = "неверная ссылка";
-        return false;
-    }
-
-    HINTERNET hSession = WinHttpOpen(L"TheWallLoader/2.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+    URL_COMPONENTS uc{}; uc.dwStructSize = sizeof(uc);
+    wchar_t host[256] = {0}, path[4096] = {0};
+    uc.lpszHostName = host; uc.dwHostNameLength = 255;
+    uc.lpszUrlPath = path;  uc.dwUrlPathLength = 4095;
+    if (!WinHttpCrackUrl(finalUrl.c_str(), (DWORD)finalUrl.size(), 0, &uc)) { err = "неверная ссылка"; return false; }
+    HINTERNET hs = WinHttpOpen(L"TheWallLoader/2.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
         WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
-    if (!hSession) { err = "WinHttpOpen failed"; return false; }
-
-    HINTERNET hConnect = WinHttpConnect(hSession, host, uc.nPort, 0);
-    if (!hConnect) { WinHttpCloseHandle(hSession); err = "WinHttpConnect failed"; return false; }
-
-    DWORD flags = (uc.nScheme == INTERNET_SCHEME_HTTPS) ? WINHTTP_FLAG_SECURE : 0;
-    HINTERNET hRequest = WinHttpOpenRequest(hConnect, L"GET", path, nullptr,
-        WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, flags);
-    if (!hRequest) {
-        WinHttpCloseHandle(hConnect); WinHttpCloseHandle(hSession);
-        err = "WinHttpOpenRequest failed";
-        return false;
+    if (!hs) { err = "WinHttpOpen"; return false; }
+    HINTERNET hc = WinHttpConnect(hs, host, uc.nPort, 0);
+    if (!hc) { WinHttpCloseHandle(hs); err = "WinHttpConnect"; return false; }
+    DWORD fl = (uc.nScheme == INTERNET_SCHEME_HTTPS) ? WINHTTP_FLAG_SECURE : 0;
+    HINTERNET hr = WinHttpOpenRequest(hc, L"GET", path, nullptr,
+        WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, fl);
+    if (!hr) { WinHttpCloseHandle(hc); WinHttpCloseHandle(hs); err = "OpenRequest"; return false; }
+    WinHttpAddRequestHeaders(hr, L"User-Agent: TheWallLoader/2.0\r\n", -1L, WINHTTP_ADDREQ_FLAG_ADD);
+    if (!WinHttpSendRequest(hr, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
+        !WinHttpReceiveResponse(hr, nullptr)) {
+        WinHttpCloseHandle(hr); WinHttpCloseHandle(hc); WinHttpCloseHandle(hs);
+        err = "сеть"; return false;
     }
-
-    WinHttpAddRequestHeaders(hRequest, L"User-Agent: TheWallLoader/2.0\r\n", -1L, WINHTTP_ADDREQ_FLAG_ADD);
-
-    if (!WinHttpSendRequest(hRequest, WINHTTP_NO_ADDITIONAL_HEADERS, 0,
-            WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
-        !WinHttpReceiveResponse(hRequest, nullptr)) {
-        WinHttpCloseHandle(hRequest); WinHttpCloseHandle(hConnect); WinHttpCloseHandle(hSession);
-        err = "ошибка сети";
-        return false;
+    DWORD st = 0, ss = sizeof(st);
+    WinHttpQueryHeaders(hr, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+        WINHTTP_HEADER_NAME_BY_INDEX, &st, &ss, WINHTTP_NO_HEADER_INDEX);
+    if (st != 200) {
+        WinHttpCloseHandle(hr); WinHttpCloseHandle(hc); WinHttpCloseHandle(hs);
+        err = "HTTP " + std::to_string(st); return false;
     }
-
-    DWORD status = 0, statusSize = sizeof(status);
-    WinHttpQueryHeaders(hRequest, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
-        WINHTTP_HEADER_NAME_BY_INDEX, &status, &statusSize, WINHTTP_NO_HEADER_INDEX);
-    if (status != 200) {
-        WinHttpCloseHandle(hRequest); WinHttpCloseHandle(hConnect); WinHttpCloseHandle(hSession);
-        err = "HTTP " + std::to_string(status);
-        return false;
-    }
-
     std::ofstream out(outPath, std::ios::binary | std::ios::trunc);
-    if (!out) {
-        WinHttpCloseHandle(hRequest); WinHttpCloseHandle(hConnect); WinHttpCloseHandle(hSession);
-        err = "не удалось создать файл";
-        return false;
-    }
-
-    DWORD dwSize = 0;
+    if (!out) { WinHttpCloseHandle(hr); WinHttpCloseHandle(hc); WinHttpCloseHandle(hs); err = "файл"; return false; }
+    DWORD dsz = 0;
     do {
-        dwSize = 0;
-        if (!WinHttpQueryDataAvailable(hRequest, &dwSize)) break;
-        if (dwSize == 0) break;
-        std::vector<char> buf(dwSize);
-        DWORD dwRead = 0;
-        if (!WinHttpReadData(hRequest, buf.data(), dwSize, &dwRead)) break;
-        if (dwRead > 0) out.write(buf.data(), dwRead);
-    } while (dwSize > 0);
-
+        dsz = 0;
+        if (!WinHttpQueryDataAvailable(hr, &dsz)) break;
+        if (dsz == 0) break;
+        std::vector<char> b(dsz); DWORD rd = 0;
+        if (!WinHttpReadData(hr, b.data(), dsz, &rd)) break;
+        if (rd) out.write(b.data(), rd);
+    } while (dsz > 0);
     out.close();
-    WinHttpCloseHandle(hRequest);
-    WinHttpCloseHandle(hConnect);
-    WinHttpCloseHandle(hSession);
+    WinHttpCloseHandle(hr); WinHttpCloseHandle(hc); WinHttpCloseHandle(hs);
     return true;
 }
 
-static void rrect_path(Gdiplus::GraphicsPath& p, Gdiplus::Rect r, int rad) {
+static void rrect_path(GraphicsPath& p, Rect r, int rad) {
     int d = rad * 2;
     p.AddArc(r.X, r.Y, d, d, 180.0f, 90.0f);
     p.AddArc(r.X + r.Width - d, r.Y, d, d, 270.0f, 90.0f);
@@ -391,155 +287,71 @@ static void rrect_path(Gdiplus::GraphicsPath& p, Gdiplus::Rect r, int rad) {
     p.AddArc(r.X, r.Y + r.Height - d, d, d, 90.0f, 90.0f);
     p.CloseFigure();
 }
-
-static void rrect(Gdiplus::Graphics& g, Gdiplus::Rect r, int rad, Gdiplus::Color c) {
-    Gdiplus::GraphicsPath p;
-    rrect_path(p, r, rad);
-    Gdiplus::SolidBrush b(c);
-    g.FillPath(&b, &p);
+static void rrect(Graphics& g, Rect r, int rad, Color c) {
+    GraphicsPath p; rrect_path(p, r, rad); SolidBrush b(c); g.FillPath(&b, &p);
 }
-
-static void outline(Gdiplus::Graphics& g, Gdiplus::Rect r, int rad, Gdiplus::Color c, float width = 1.0f) {
-    Gdiplus::GraphicsPath p;
-    rrect_path(p, r, rad);
-    Gdiplus::Pen pen(c, width);
-    g.DrawPath(&pen, &p);
+static void outline(Graphics& g, Rect r, int rad, Color c, float w = 1.0f) {
+    GraphicsPath p; rrect_path(p, r, rad); Pen pen(c, w); g.DrawPath(&pen, &p);
 }
-
-static void soft_shadow(Gdiplus::Graphics& g, Gdiplus::Rect r, int rad, int blur, Gdiplus::Color base) {
-    for (int i = blur; i >= 1; --i) {
-        int a = (int)((float)base.GetA() * (1.0f - (float)i / (blur + 1)));
-        rrect(g, Gdiplus::Rect(r.X - i, r.Y - i, r.Width + i * 2, r.Height + i * 2),
-            rad + i, Gdiplus::Color((BYTE)a, base.GetR(), base.GetG(), base.GetB()));
-    }
-}
-
-static void panel_card(Gdiplus::Graphics& g, Gdiplus::Rect r, int rad, bool highlight = false) {
-    using namespace Gdiplus;
-    soft_shadow(g, r, rad, 16, Color(70, 0, 0, 0));
+static void panel_card(Graphics& g, Rect r, int rad, bool hl = false) {
     rrect(g, r, rad, T().panel);
-    outline(g, r, rad, highlight ? Color(150, 255, 255, 255) : T().panelBorder, 1.1f);
-    outline(g, Rect(r.X + 1, r.Y + 1, r.Width - 2, r.Height - 2), rad,
-        Color(22, 255, 255, 255), 1.0f);
+    outline(g, r, rad, hl ? Color(150,255,255,255) : T().panelBorder, 1.1f);
+    outline(g, Rect(r.X+1, r.Y+1, r.Width-2, r.Height-2), rad, Color(22,255,255,255), 1.0f);
 }
-
-static void glow_button(Gdiplus::Graphics& g, Gdiplus::Rect r, int rad,
-                        Gdiplus::Color c1, Gdiplus::Color c2, float hover, Gdiplus::Color glow) {
-    using namespace Gdiplus;
-
-    if (g_click_pulse > 0.01f) {
-        int sx = (int)(r.Width * 0.025f * g_click_pulse);
-        int sy = (int)(r.Height * 0.025f * g_click_pulse);
-        r = Rect(r.X + sx / 2, r.Y + sy / 2, r.Width - sx, r.Height - sy);
-    }
-
+static void glow_button(Graphics& g, Rect r, int rad, Color c1, Color c2, float hover, Color glow) {
     if (hover > 0.01f) {
         for (int i = 8; i >= 1; --i) {
             int a = (int)((3 + (8 - i) * 2) * hover);
-            if (a > 0)
-                rrect(g, Rect(r.X - i, r.Y - i, r.Width + i * 2, r.Height + i * 2),
-                    rad + i, Color(a, glow.GetR(), glow.GetG(), glow.GetB()));
+            if (a > 0) rrect(g, Rect(r.X-i, r.Y-i, r.Width+i*2, r.Height+i*2), rad+i,
+                            Color(a, glow.GetR(), glow.GetG(), glow.GetB()));
         }
     }
-    GraphicsPath p;
-    rrect_path(p, r, rad);
-    int br_r = (int)(c2.GetR() + (c1.GetR() - c2.GetR()) * hover);
-    int br_g = (int)(c2.GetG() + (c1.GetG() - c2.GetG()) * hover);
-    int br_b = (int)(c2.GetB() + (c1.GetB() - c2.GetB()) * hover);
-    LinearGradientBrush br(
-        PointF((float)r.X, (float)r.Y),
-        PointF((float)(r.X + r.Width), (float)(r.Y + r.Height)),
-        Color(255, (BYTE)br_r, (BYTE)br_g, (BYTE)br_b),
-        Color(255, c2.GetR(), c2.GetG(), c2.GetB()));
+    GraphicsPath p; rrect_path(p, r, rad);
+    int br_r = (int)(c2.GetR() + (c1.GetR()-c2.GetR())*hover);
+    int br_g = (int)(c2.GetG() + (c1.GetG()-c2.GetG())*hover);
+    int br_b = (int)(c2.GetB() + (c1.GetB()-c2.GetB())*hover);
+    LinearGradientBrush br(PointF((float)r.X,(float)r.Y), PointF((float)(r.X+r.Width),(float)(r.Y+r.Height)),
+        Color(255,(BYTE)br_r,(BYTE)br_g,(BYTE)br_b), Color(255,c2.GetR(),c2.GetG(),c2.GetB()));
     g.FillPath(&br, &p);
-    Pen pen(Color((BYTE)(120 + 80 * hover), 255, 255, 255), 1.0f);
+    Pen pen(Color((BYTE)(120+80*hover), 255,255,255), 1.0f);
     g.DrawPath(&pen, &p);
 }
-
-static void txt(Gdiplus::Graphics& g, const wchar_t* value, Gdiplus::Font& f,
-                float x, float y, Gdiplus::Color color) {
-    Gdiplus::SolidBrush b(color);
-    g.DrawString(value, -1, &f, Gdiplus::PointF(x, y), &b);
+static void txt(Graphics& g, const wchar_t* v, Font& f, float x, float y, Color c) {
+    SolidBrush b(c); g.DrawString(v, -1, &f, PointF(x, y), &b);
 }
-
-static void txt_center(Gdiplus::Graphics& g, const wchar_t* value, Gdiplus::Font& f,
-                       float cx, float y, Gdiplus::Color color) {
-    Gdiplus::SolidBrush b(color);
-    Gdiplus::StringFormat sf;
-    sf.SetAlignment(Gdiplus::StringAlignmentCenter);
-    sf.SetLineAlignment(Gdiplus::StringAlignmentNear);
-    g.DrawString(value, -1, &f, Gdiplus::PointF(cx, y), &sf, &b);
+static void txt_center(Graphics& g, const wchar_t* v, Font& f, float cx, float y, Color c) {
+    SolidBrush b(c); StringFormat sf;
+    sf.SetAlignment(StringAlignmentCenter); sf.SetLineAlignment(StringAlignmentNear);
+    g.DrawString(v, -1, &f, PointF(cx, y), &sf, &b);
 }
-
-static void txt_right(Gdiplus::Graphics& g, const wchar_t* value, Gdiplus::Font& f,
-                      float rightX, float y, Gdiplus::Color color) {
-    Gdiplus::SolidBrush b(color);
-    Gdiplus::StringFormat sf;
-    sf.SetAlignment(Gdiplus::StringAlignmentFar);
-    sf.SetLineAlignment(Gdiplus::StringAlignmentNear);
-    g.DrawString(value, -1, &f, Gdiplus::PointF(rightX, y), &sf, &b);
-}
-
-static bool hit(int mx, int my, Gdiplus::Rect r) {
+static bool hit(int mx, int my, Rect r) {
     return mx >= r.X && mx <= r.X + r.Width && my >= r.Y && my <= r.Y + r.Height;
 }
 
 static void logout() {
     Auth::clear_session();
-    g_logged = false;
-    g_admin_panel = false;
-    g_chat_view = false;
-    g_theme_panel = false;
-    g_user.clear();
-    g_email.clear();
-    g_pass.clear();
-    g_acc = Account{};
-    g_chats.clear();
-    g_selected_chat = -1;
-    g_field = 0;
-    g_status = L"вы вышли из аккаунта";
+    if (g_logged) Presence::go_offline(to_ws(g_acc.username));
+    g_logged = false; g_screen = S_HOME;
+    g_user.clear(); g_email.clear(); g_pass.clear();
+    g_acc = Account{}; g_chats.clear(); g_selected_chat = -1;
+    g_field = 0; g_status = L"вы вышли из аккаунта";
 }
-
-static bool hit_yt(int x, int y)     { return x >= 712 && x <= 752 && y >= 24 && y <= 60; }
-static bool hit_vk(int x, int y)     { return x >= 762 && x <= 802 && y >= 24 && y <= 60; }
-static bool hit_theme(int x, int y)  { return x >= 812 && x <= 844 && y >= 24 && y <= 60; }
-static bool hit_logout(int x, int y) { return x >= 952 && x <= 1030 && y >= 24 && y <= 60; }
-static bool hit_close(int x, int y)  { return x >= 1034 && x <= 1070 && y >= 24 && y <= 60; }
-
-static void open_url(const wchar_t* url) {
-    ShellExecuteW(nullptr, L"open", url, nullptr, nullptr, SW_SHOWNORMAL);
-}
+static void open_url(const wchar_t* url) { ShellExecuteW(nullptr, L"open", url, nullptr, nullptr, SW_SHOWNORMAL); }
 
 static std::wstring browse_file(const wchar_t* filter, const wchar_t* title) {
     std::wstring result;
-    OPENFILENAMEW ofn{};
-    wchar_t file[MAX_PATH] = L"";
-    ofn.lStructSize = sizeof(ofn);
-    ofn.hwndOwner = g_hwnd;
-    ofn.lpstrFilter = filter;
-    ofn.lpstrFile = file;
-    ofn.nMaxFile = MAX_PATH;
+    OPENFILENAMEW ofn{}; wchar_t file[MAX_PATH] = L"";
+    ofn.lStructSize = sizeof(ofn); ofn.hwndOwner = g_hwnd;
+    ofn.lpstrFilter = filter; ofn.lpstrFile = file; ofn.nMaxFile = MAX_PATH;
     ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
     ofn.lpstrTitle = title;
     if (GetOpenFileNameW(&ofn)) result = file;
     return result;
 }
 
-static bool fetch_cheat_now(const std::string& url, std::wstring& outPath) {
-    if (url.empty()) return false;
-    std::wstring wurl = to_ws(url);
-    outPath = cheat_dll_path();
-    std::string err;
-    return download_file(wurl, outPath, err);
-}
-
-static void inject_async(const std::wstring& dllRaw, const std::wstring& url, const std::wstring& name) {
-    (void)name;
+static void inject_async(const std::wstring& dllRaw, const std::wstring& url) {
     if (g_inject_busy.exchange(true)) return;
-
-    g_inject_progress = 0.0f;
-    g_inject_phase = 1;
-
+    g_inject_progress = 0.0f; g_inject_phase = 1;
     InjectMode mode = g_inject_mode;
 
     std::thread([dllRaw, url, mode] {
@@ -547,65 +359,46 @@ static void inject_async(const std::wstring& dllRaw, const std::wstring& url, co
             g_inject_progress = (float)i / 100.0f;
             std::this_thread::sleep_for(std::chrono::milliseconds(15));
         }
-
         std::wstring dll = resolve_dll_path(dllRaw);
-
         if (!url.empty()) {
             std::wstring target = cheat_dll_path();
             std::string err;
-            {
-                std::lock_guard<std::mutex> lk(g_status_mutex);
-                g_pending_status = std::wstring(L"скачиваю cheat.dll...");
-            }
+            { std::lock_guard<std::mutex> lk(g_status_mutex); g_pending_status = L"скачиваю cheat.dll..."; }
             if (g_hwnd) PostMessageW(g_hwnd, WM_APP + 1, 0, 0);
             if (!download_file(url, target, err)) {
                 g_inject_phase = 4;
-                {
-                    std::lock_guard<std::mutex> lk(g_status_mutex);
-                    g_pending_status = std::wstring(L"ошибка загрузки: ") + to_ws(err);
-                }
+                { std::lock_guard<std::mutex> lk(g_status_mutex); g_pending_status = L"ошибка загрузки: " + to_ws(err); }
                 g_inject_busy.store(false);
                 if (g_hwnd) PostMessageW(g_hwnd, WM_APP + 1, 0, 0);
                 return;
             }
             dll = target;
         }
-
         g_inject_phase = 2;
         for (int i = 30; i < 90; ++i) {
             g_inject_progress = (float)i / 100.0f;
             std::this_thread::sleep_for(std::chrono::milliseconds(12));
         }
-
         DWORD attr = GetFileAttributesW(dll.c_str());
         if (attr == INVALID_FILE_ATTRIBUTES || (attr & FILE_ATTRIBUTE_DIRECTORY)) {
             g_inject_phase = 4;
-            std::lock_guard<std::mutex> lk(g_status_mutex);
-            g_pending_status = std::wstring(L"ошибка: файл DLL не найден: ") + dll;
+            { std::lock_guard<std::mutex> lk(g_status_mutex); g_pending_status = L"ошибка: DLL не найден: " + dll; }
             g_inject_busy.store(false);
             if (g_hwnd) PostMessageW(g_hwnd, WM_APP + 1, 0, 0);
             return;
         }
-
         InjectResult r = Injector::inject(L"cs2.exe", dll, 0, mode);
-        std::wstring msg;
         if (r.ok) {
             g_inject_phase = 3;
-            msg = (mode == InjectMode::ManualMap)
-                ? std::wstring(L"manual map выполнен")
-                : std::wstring(L"инжект выполнен");
+            { std::lock_guard<std::mutex> lk(g_status_mutex);
+              g_pending_status = (mode == InjectMode::ManualMap) ? L"manual map выполнен" : L"инжект выполнен"; }
         } else {
             g_inject_phase = 4;
-            msg = std::wstring(L"ошибка: ") + to_ws(r.error);
+            { std::lock_guard<std::mutex> lk(g_status_mutex); g_pending_status = L"ошибка: " + to_ws(r.error); }
         }
         for (int i = 90; i <= 100; ++i) {
             g_inject_progress = (float)i / 100.0f;
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
-        }
-
-        {
-            std::lock_guard<std::mutex> lk(g_status_mutex);
-            g_pending_status = msg;
         }
         g_inject_busy.store(false);
         if (g_hwnd) PostMessageW(g_hwnd, WM_APP + 1, 0, 0);
@@ -613,1017 +406,514 @@ static void inject_async(const std::wstring& dllRaw, const std::wstring& url, co
 }
 
 static void build_bg_cache(int W, int H) {
-    using namespace Gdiplus;
-    if (g_bg_cache && g_bg_cache_w == W && g_bg_cache_h == H && g_bg_last_theme == g_theme) return;
     if (g_bg_cache) { delete g_bg_cache; g_bg_cache = nullptr; }
-
     g_bg_cache = new Bitmap(W, H, PixelFormat32bppPARGB);
     Graphics g(g_bg_cache);
     g.SetSmoothingMode(SmoothingModeAntiAlias);
-
-    LinearGradientBrush bg(PointF(0.0f, 0.0f), PointF(0.0f, (float)H),
-        T().bgTop, T().bgBottom);
+    LinearGradientBrush bg(PointF(0,0), PointF(0,(float)H), T().bgTop, T().bgBottom);
     g.FillRectangle(&bg, 0, 0, W, H);
-
-    if (g_theme == THEME_NEON) {
-        Pen grid(Color(18, 255, 255, 255), 1.0f);
-        for (int x = 0; x < W; x += 40) g.DrawLine(&grid, x, 0, x, H);
-        for (int y = 0; y < H; y += 40) g.DrawLine(&grid, 0, y, W, y);
-
-        GraphicsPath p1;
-        p1.AddEllipse(W - 520, -160, 760, 620);
-        PathGradientBrush g1(&p1);
-        g1.SetCenterPoint(PointF((float)(W - 140), 140.0f));
-        g1.SetCenterColor(Color(130, 255, 70, 220));
-        Color s1[] = { Color(0, 255, 70, 220) };
-        int c1 = 1;
-        g1.SetSurroundColors(s1, &c1);
-        g.FillPath(&g1, &p1);
-
-        GraphicsPath p2;
-        p2.AddEllipse(-160, H - 440, 560, 520);
-        PathGradientBrush g2(&p2);
-        g2.SetCenterPoint(PointF(140.0f, (float)(H - 220)));
-        g2.SetCenterColor(Color(120, 70, 220, 255));
-        Color s2[] = { Color(0, 70, 220, 255) };
-        int c2 = 1;
-        g2.SetSurroundColors(s2, &c2);
-        g.FillPath(&g2, &p2);
-    } else if (g_theme == THEME_WINTER) {
-        GraphicsPath moon;
-        moon.AddEllipse(W - 360, 40, 180, 180);
-        PathGradientBrush mg(&moon);
-        mg.SetCenterPoint(PointF((float)(W - 250), 110.0f));
-        mg.SetCenterColor(Color(220, 220, 235, 255));
-        Color s1[] = { Color(0, 190, 210, 240) };
-        int c1 = 1;
-        mg.SetSurroundColors(s1, &c1);
-        g.FillPath(&mg, &moon);
-
-        GraphicsPath halo;
-        halo.AddEllipse(W - 440, -40, 340, 340);
-        PathGradientBrush hg(&halo);
-        hg.SetCenterPoint(PointF((float)(W - 270), 130.0f));
-        hg.SetCenterColor(Color(60, 150, 190, 255));
-        Color s2[] = { Color(0, 150, 190, 255) };
-        int c2 = 1;
-        hg.SetSurroundColors(s2, &c2);
-        g.FillPath(&hg, &halo);
-
-        SolidBrush treeDark(Color(255, 14, 28, 32));
-        auto drawTree = [&](int bx, int by, int s) {
-            PointF t1[] = { PointF((float)bx, (float)(by - s * 0.45f)),
-                            PointF((float)(bx - s * 0.28f), (float)by),
-                            PointF((float)(bx + s * 0.28f), (float)by) };
-            g.FillPolygon(&treeDark, t1, 3);
-            PointF t2[] = { PointF((float)bx, (float)(by - s * 0.62f)),
-                            PointF((float)(bx - s * 0.20f), (float)(by - s * 0.18f)),
-                            PointF((float)(bx + s * 0.20f), (float)(by - s * 0.18f)) };
-            g.FillPolygon(&treeDark, t2, 3);
-        };
-        drawTree(120, 620, 300);
-        drawTree(240, 650, 220);
-        drawTree(W - 120, 640, 320);
-        drawTree(W - 240, 670, 210);
-
-        for (int i = 0; i < 40; ++i) {
-            int x = (i * 97) % W;
-            int y = (i * 53) % H;
-            SolidBrush sb(Color(90, 220, 235, 255));
-            g.FillEllipse(&sb, x, y, 2, 2);
-        }
-    } else {
-        LinearGradientBrush sky(PointF(0.0f, 0.0f), PointF(0.0f, (float)(H * 0.65f)),
-            Color(255, 36, 40, 88), Color(255, 230, 150, 110));
-        g.FillRectangle(&sky, 0, 0, W, (int)(H * 0.65f));
-
-        GraphicsPath sun;
-        sun.AddEllipse(W / 2 - 90, 80, 180, 180);
-        PathGradientBrush sg(&sun);
-        sg.SetCenterPoint(PointF((float)W / 2, 170.0f));
-        sg.SetCenterColor(Color(255, 255, 230, 160));
-        Color s1[] = { Color(0, 255, 200, 130) };
-        int c1 = 1;
-        sg.SetSurroundColors(s1, &c1);
-        g.FillPath(&sg, &sun);
-
-        GraphicsPath sh;
-        sh.AddEllipse(W / 2 - 220, -50, 440, 440);
-        PathGradientBrush shg(&sh);
-        shg.SetCenterPoint(PointF((float)W / 2, 170.0f));
-        shg.SetCenterColor(Color(90, 255, 190, 120));
-        Color s2[] = { Color(0, 255, 190, 120) };
-        int c2 = 1;
-        shg.SetSurroundColors(s2, &c2);
-        g.FillPath(&shg, &sh);
-
-        LinearGradientBrush sea(PointF(0.0f, (float)(H * 0.65f)), PointF(0.0f, (float)H),
-            Color(255, 20, 60, 80), Color(255, 8, 20, 32));
-        g.FillRectangle(&sea, 0, (int)(H * 0.65f), W, H - (int)(H * 0.65f));
-
-        auto drawPalm = [&](int tx, int ty, int dir) {
-            Pen trunk(Color(255, 20, 14, 18), 14.0f);
-            trunk.SetStartCap(LineCapRound);
-            trunk.SetEndCap(LineCapRound);
-            g.DrawLine(&trunk, tx, ty, tx + dir * 30, ty - 200);
-            Pen trunk2(Color(255, 26, 18, 22), 10.0f);
-            g.DrawLine(&trunk2, tx, ty, tx + dir * 30, ty - 200);
-            int cx = tx + dir * 30, cy = ty - 200;
-            for (int a = -80; a <= 80; a += 40) {
-                double rad = a * 3.14159 / 180.0;
-                int lx = cx + (int)(dir * 90 * cos(rad));
-                int ly = cy + (int)(90 * sin(rad));
-                Pen lp(Color(255, 16, 120, 80), 9.0f);
-                lp.SetStartCap(LineCapRound);
-                lp.SetEndCap(LineCapRound);
-                g.DrawLine(&lp, cx, cy, lx, ly);
-            }
-        };
-        drawPalm(90, H - 40, 1);
-        drawPalm(W - 90, H - 40, -1);
-    }
-
-    g_bg_cache_w = W;
-    g_bg_cache_h = H;
-    g_bg_last_theme = g_theme;
+    Pen grid(Color(16,255,255,255), 1.0f);
+    for (int x = 0; x < W; x += 40) g.DrawLine(&grid, x, 0, x, H);
+    for (int y = 0; y < H; y += 40) g.DrawLine(&grid, 0, y, W, y);
+    GraphicsPath p1; p1.AddEllipse(W-520, -160, 760, 620);
+    PathGradientBrush g1(&p1);
+    g1.SetCenterPoint(PointF((float)(W-140),140));
+    g1.SetCenterColor(Color(120, 170, 70, 255));
+    Color s1[] = { Color(0,170,70,255) }; int c1 = 1; g1.SetSurroundColors(s1,&c1);
+    g.FillPath(&g1, &p1);
+    GraphicsPath p2; p2.AddEllipse(-160, H-440, 560, 520);
+    PathGradientBrush g2(&p2);
+    g2.SetCenterPoint(PointF(140, (float)(H-220)));
+    g2.SetCenterColor(Color(110, 110, 40, 220));
+    Color s2[] = { Color(0,110,40,220) }; int c2 = 1; g2.SetSurroundColors(s2,&c2);
+    g.FillPath(&g2, &p2);
+    g_bg_cache_w = W; g_bg_cache_h = H;
 }
 
 static void update_animations() {
-    auto approach = [](float& v, float target, float step) {
-        if (v < target) v = (v + step > target) ? target : v + step;
-        else if (v > target) v = (v - step < target) ? target : v - step;
+    auto approach = [](float& v, float t, float step) {
+        if (v < t) v = (v + step > t) ? t : v + step;
+        else if (v > t) v = (v - step < t) ? t : v - step;
     };
-    approach(g_hover_yt,     hit_yt(g_mx, g_my) ? 1.0f : 0.0f, 0.14f);
-    approach(g_hover_vk,     hit_vk(g_mx, g_my) ? 1.0f : 0.0f, 0.14f);
-    approach(g_hover_theme,  hit_theme(g_mx, g_my) ? 1.0f : 0.0f, 0.14f);
-    approach(g_hover_logout, (g_logged && hit_logout(g_mx, g_my)) ? 1.0f : 0.0f, 0.14f);
-    approach(g_hover_close,  hit_close(g_mx, g_my) ? 1.0f : 0.0f, 0.14f);
-
-    approach(g_hover_mode_auto, (g_mx >= 860 && g_mx <= 930 && g_my >= 234 && g_my <= 256) ? 1.0f : 0.0f, 0.14f);
-    approach(g_hover_mode_man,  (g_mx >= 936 && g_mx <= 1026 && g_my >= 234 && g_my <= 256) ? 1.0f : 0.0f, 0.14f);
-
-    int screen = g_theme_panel ? 5 : (!g_logged ? 0 : (g_admin_panel ? 1 : (g_chat_view ? 2 : 3)));
-    if (screen != g_last_screen) { g_panel_anim = 0.0f; g_last_screen = screen; }
-    approach(g_panel_anim, 1.0f, 0.12f);
+    for (int i = 0; i < 7; ++i) {
+        bool hov = (g_mx >= 18 && g_mx <= 138 && g_my >= 140 + i*52 && g_my <= 140 + i*52 + 40);
+        approach(g_hover_nav[i], hov ? 1.0f : 0.0f, 0.16f);
+    }
+    approach(g_hover_close, (g_mx >= 1034 && g_mx <= 1070 && g_my >= 24 && g_my <= 60) ? 1.0f : 0.0f, 0.15f);
+    approach(g_hover_min,   (g_mx >= 985  && g_mx <= 1018 && g_my >= 24 && g_my <= 60) ? 1.0f : 0.0f, 0.15f);
+    approach(g_hover_max,   (g_mx >= 1020 && g_mx <= 1032 && g_my >= 24 && g_my <= 60) ? 1.0f : 0.0f, 0.15f);
+    approach(g_hover_launch,(g_mx >= 130  && g_mx <= 410  && g_my >= 160 && g_my <= 230) ? 1.0f : 0.0f, 0.15f);
+    approach(g_hover_theme, (g_mx >= 18   && g_mx <= 138  && g_my >= 590 && g_my <= 680) ? 1.0f : 0.0f, 0.15f);
+    int scr = (int)g_screen;
+    if (scr != g_last_screen) { g_panel_anim = 0.0f; g_last_screen = scr; }
+    approach(g_panel_anim, 1.0f, 0.13f);
     approach(g_theme_blend, 1.0f, 0.08f);
     approach(g_click_pulse, 0.0f, 0.12f);
 }
 
+static void draw_sidebar(Graphics& g, int W, int H) {
+    rrect(g, Rect(0, 0, 150, H), 0, Color(255, 10, 5, 18));
+    Pen div(Color(45, 170, 100, 255), 1.0f);
+    g.DrawLine(&div, 150, 0, 150, H);
+
+    // логотип
+    SolidBrush lb(Color(255, 170, 90, 255));
+    PointF V[] = { PointF(45, 18), PointF(75, 78), PointF(105, 18), PointF(88, 18), PointF(75, 50), PointF(62, 18) };
+    g.FillPolygon(&lb, V, 6);
+    Font fLogo(&FontFamily(L"Segoe UI"), 20, FontStyleBold, UnitPixel);
+    txt(g, L"VOID", fLogo, 50, 84, T().textMain);
+    Font fTiny(&FontFamily(L"Segoe UI"), 9, FontStyleRegular, UnitPixel);
+    txt(g, L"CS2 LAUNCHER", fTiny, 48, 108, T().textDim);
+
+    const wchar_t* labels[7] = { L"Главная", L"Библиотека", L"Избранное", L"Профиль",
+                                L"Админ-панель", L"Настройки", L"О лаунчере" };
+    const wchar_t* glyphs[7] = { L"\u2302", L"\u25a6", L"\u2665", L"\u263a",
+                                 L"\u2699", L"\u2699", L"\u24d8" };
+    for (int i = 0; i < 7; ++i) {
+        Rect row(14, 140 + i*52, 122, 40);
+        bool active = ((int)g_screen == i);
+        float hov = g_hover_nav[i];
+        if (active) {
+            rrect(g, row, 10, Color(255, 120, 40, 220));
+            outline(g, row, 10, Color(180, 200, 100, 255), 1.2f);
+            glow_button(g, Rect(row.X, row.Y, 4, row.Height), 2, T().accent1, T().accent1, 1.0f, T().accentGlow);
+        } else {
+            rrect(g, row, 10, Color((BYTE)(20 + 60*hov), 170, 90, 255));
+        }
+        txt(g, glyphs[i], fTiny, (float)(row.X+12), (float)(row.Y+13),
+            active ? Color(255,255,255,255) : T().textDim);
+        Font fNav(&FontFamily(L"Segoe UI"), 11, FontStyleRegular, UnitPixel);
+        txt(g, labels[i], fNav, (float)(row.X+32), (float)(row.Y+12),
+            active ? Color(255,255,255,255) : T().textMain);
+    }
+
+    // выбор темы
+    Rect th(14, 590, 122, 44);
+    rrect(g, th, 10, Color((BYTE)(30 + 60*g_hover_theme), 170, 90, 255));
+    outline(g, th, 10, T().panelBorder, 1.0f);
+    txt(g, L"Тема оформления", fTiny, 22, 600, T().textDim);
+    txt(g, THEMES[g_theme].name, fTiny, 22, 616, T().textMain);
+    Font fVer(&FontFamily(L"Segoe UI"), 8, FontStyleRegular, UnitPixel);
+    txt(g, L"Версия: 1.0.0", fVer, 22, 680, T().textDim);
+}
+
+static void draw_topbar(Graphics& g, int W) {
+    rrect(g, Rect(150, 0, W-150, 48), 0, Color(255, 12, 6, 22));
+    Pen div(Color(40, 170, 100, 255), 1.0f);
+    g.DrawLine(&div, 150, 48, W, 48);
+    rrect(g, Rect(170, 12, 330, 26), 8, Color(30, 255, 255, 255));
+    Font fSearch(&FontFamily(L"Segoe UI"), 10, FontStyleRegular, UnitPixel);
+    txt(g, L"Поиск по библиотеке...", fSearch, 200, 18, T().textDim);
+
+    // окно-кнопки
+    Rect mn(985, 24, 34, 32), mx(1020, 24, 14, 32), cl(1034, 24, 36, 32);
+    rrect(g, mn, 8, Color((BYTE)(20+80*g_hover_min), 255,255,255));
+    rrect(g, mx, 8, Color((BYTE)(20+80*g_hover_max), 255,255,255));
+    rrect(g, cl, 8, Color((BYTE)(20+80*g_hover_close), 255,255,255));
+    Pen wp(Color(255,240,242,250), 2.0f);
+    g.DrawLine(&wp, 995, 34, 1008, 34);
+    g.DrawRectangle(&wp, 1024, 34, 6, 6);
+    g.DrawLine(&wp, 1047, 37, 1057, 47);
+    g.DrawLine(&wp, 1057, 37, 1047, 47);
+}
+
+static void draw_home(Graphics& g, int W, int H) {
+    float pa = g_panel_anim;
+    float ease = 1.0f - (1.0f - pa)*(1.0f - pa);
+    int slideY = (int)(12.0f * (1.0f - ease));
+
+    // баннер
+    Rect ban(165, 62 + slideY, 660, 170);
+    rrect(g, ban, 14, Color(255, 30, 14, 50));
+    outline(g, ban, 14, Color(140, 170, 90, 255), 1.2f);
+    Font fBig(&FontFamily(L"Segoe UI"), 34, FontStyleBold, UnitPixel);
+    txt(g, L"COUNTER STRIKE 2", fBig, 185, 82 + slideY, Color(255,255,255,255));
+    Font fSub(&FontFamily(L"Segoe UI"), 12, FontStyleRegular, UnitPixel);
+    txt(g, L"Играйте. Улучшайте. Побеждайте.", fSub, 185, 130 + slideY, T().textDim);
+
+    Rect launch(185, 165 + slideY, 220, 46);
+    glow_button(g, launch, 10, T().launchA, T().launchB, g_hover_launch, T().accentGlow);
+    Font fBtn(&FontFamily(L"Segoe UI"), 14, FontStyleBold, UnitPixel);
+    txt_center(g, L"▶ Запустить CS2", fBtn,
+        (float)(launch.X + launch.Width/2), (float)(launch.Y + 14), Color(255,255,255,255));
+
+    // библиотека
+    Font fSec(&FontFamily(L"Segoe UI"), 16, FontStyleBold, UnitPixel);
+    txt(g, L"Библиотека", fSec, 175, 250 + slideY, T().textMain);
+    Font fLink(&FontFamily(L"Segoe UI"), 10, FontStyleRegular, UnitPixel);
+    txt(g, L"Показать всё  →", fLink, 720, 254 + slideY, T().accent1);
+
+    const wchar_t* names[4] = { L"Aim Helper", L"Wallhack", L"BunnyHop", L"Trigger Bot" };
+    const wchar_t* descs[4] = { L"Идеальный прицел", L"Вид врагов сквозь стены", L"Автоматический прыжок", L"Автоматический выстрел" };
+    const wchar_t* dl[4] = { L"1.2k", L"980", L"740", L"690" };
+    for (int i = 0; i < 4; ++i) {
+        Rect card(165 + i*172, 280 + slideY, 160, 180);
+        panel_card(g, card, 12, false);
+        rrect(g, Rect(card.X+12, card.Y+12, 52, 52), 10, Color(40, 170, 90, 255));
+        outline(g, Rect(card.X+12, card.Y+12, 52, 52), 10, Color(120, 170, 90, 255), 1.0f);
+        Font fIcon(&FontFamily(L"Segoe UI"), 22, FontStyleBold, UnitPixel);
+        txt_center(g, L"\u25ce", fIcon, (float)(card.X+38), (float)(card.Y+24), T().accent1);
+
+        Font fName(&FontFamily(L"Segoe UI"), 12, FontStyleBold, UnitPixel);
+        txt(g, names[i], fName, (float)(card.X+12), (float)(card.Y+76), T().textMain);
+        txt(g, descs[i], fLink, (float)(card.X+12), (float)(card.Y+96), T().textDim);
+
+        Rect btn(card.X+12, card.Y+136, 92, 30);
+        glow_button(g, btn, 8, T().accent1, T().accent2, 0.0f, T().accentGlow);
+        Font fSmall(&FontFamily(L"Segoe UI"), 10, FontStyleBold, UnitPixel);
+        txt_center(g, L"Установить", fSmall,
+            (float)(btn.X + btn.Width/2), (float)(btn.Y + 9), Color(255,255,255,255));
+        txt(g, L"\u2193", fSmall, (float)(card.X+126), (float)(card.Y+140), T().textDim);
+        txt(g, dl[i], fLink, (float)(card.X+136), (float)(card.Y+143), T().textDim);
+    }
+
+    // админ-блок
+    Rect ad(165, 480 + slideY, 660, 130);
+    panel_card(g, ad, 14, true);
+    Font fAdm(&FontFamily(L"Segoe UI"), 18, FontStyleBold, UnitPixel);
+    txt(g, L"\u265b Админ-панель", fAdm, 185, 496 + slideY, T().textMain);
+    txt(g, L"Управление пользователями и контентом", fLink, 185, 524 + slideY, T().textDim);
+    Rect open(740, 498 + slideY, 70, 28);
+    glow_button(g, open, 8, T().adminA, T().adminB, 0.0f, T().accentGlow);
+    txt_center(g, L"Открыть →", fSmall,
+        (float)(open.X + open.Width/2), (float)(open.Y + 7), Color(255,255,255,255));
+
+    const wchar_t* acts[5] = { L"Участники", L"Выдать роль", L"Блокировка", L"Добавить материал", L"Статистика" };
+    const wchar_t* agly[5] = { L"\u263a", L"\u2714", L"\u2298", L"\u002b", L"\u25a6" };
+    for (int i = 0; i < 5; ++i) {
+        Rect a(185 + i*128, 546 + slideY, 118, 50);
+        rrect(g, a, 9, Color(40, 170, 90, 255));
+        outline(g, a, 9, Color(100, 170, 90, 255), 1.0f);
+        Font fG(&FontFamily(L"Segoe UI"), 16, FontStyleBold, UnitPixel);
+        txt_center(g, agly[i], fG, (float)(a.X + a.Width/2), (float)(a.Y + 8), T().accent1);
+        txt_center(g, acts[i], fLink, (float)(a.X + a.Width/2), (float)(a.Y + 32), T().textMain);
+    }
+}
+
+static void draw_online(Graphics& g, int W, int H) {
+    Rect pan(840, 62, 244, 560);
+    panel_card(g, pan, 14, false);
+    Font fSec(&FontFamily(L"Segoe UI"), 14, FontStyleBold, UnitPixel);
+    txt(g, L"\u25cf Онлайн", fSec, 856, 74, T().success);
+    txt_center(g, std::to_wstring(g_peers.size()).c_str(),
+        fSec, 1050, 74, T().textMain);
+
+    int y = 108;
+    for (size_t i = 0; i < g_peers.size() && i < 12; ++i, y += 38) {
+        const auto& p = g_peers[i];
+        Rect row(852, y, 220, 32);
+        rrect(g, row, 8, (int)i == g_selected_peer ? Color(120, 170, 90, 255) : Color(25, 255,255,255));
+        rrect(g, Rect(row.X+8, row.Y+8, 16, 16), 8, Color(255, 110, 70, 220));
+        Font fName(&FontFamily(L"Segoe UI"), 10, FontStyleBold, UnitPixel);
+        std::wstring un = p.username;
+        txt(g, un.c_str(), fName, (float)(row.X+32), (float)(row.Y+4), T().textMain);
+        Font fTiny(&FontFamily(L"Segoe UI"), 8, FontStyleRegular, UnitPixel);
+        std::wstring st = (p.status == L"online") ? L"● В игре CS2" : L"● Оффлайн";
+        txt(g, st.c_str(), fTiny, (float)(row.X+32), (float)(row.Y+18),
+            p.status == L"online" ? T().success : T().textDim);
+    }
+}
+
+static void draw_right(Graphics& g, int W, int H) {
+    // карточка профиля
+    Rect prof(840, 62, 244, 160);
+    panel_card(g, prof, 14, true);
+    Font fName(&FontFamily(L"Segoe UI"), 15, FontStyleBold, UnitPixel);
+    std::wstring un = to_ws(g_acc.username);
+    txt(g, un.empty() ? L"Гость" : un.c_str(), fName, 880, 80, T().textMain);
+    Font fTiny(&FontFamily(L"Segoe UI"), 9, FontStyleRegular, UnitPixel);
+    txt(g, L"Пользователь", fTiny, 880, 100, T().accent1);
+    txt(g, L"Онлайн: 842", fTiny, 880, 130, T().textDim);
+    txt(g, L"Баланс: 0 ₽", fTiny, 880, 148, T().textDim);
+    Rect pbtn(860, 176, 100, 28), sbtn(966, 176, 100, 28);
+    rrect(g, pbtn, 7, Color(60, 170, 90, 255));
+    rrect(g, sbtn, 7, Color(60, 170, 90, 255));
+    txt_center(g, L"Профиль", fTiny, (float)(pbtn.X+pbtn.Width/2), (float)(pbtn.Y+8), T().textMain);
+    txt_center(g, L"Настройки", fTiny, (float)(sbtn.X+sbtn.Width/2), (float)(sbtn.Y+8), T().textMain);
+
+    draw_online(g, W, H);
+
+    // новости
+    Rect news(840, 630, 244, 60);
+    panel_card(g, news, 12, false);
+    txt(g, L"\u25c8 Новости", fName, 856, 640, T().textMain);
+    txt(g, L"Обновление лаунчера v1.0.0", fTiny, 856, 660, T().textDim);
+    txt(g, L"14.04.2025", fTiny, 856, 676, T().textDim);
+}
+
+static void draw_library(Graphics& g, int W, int H) {
+    Font fSec(&FontFamily(L"Segoe UI"), 18, FontStyleBold, UnitPixel);
+    txt(g, L"Библиотека", fSec, 175, 70, T().textMain);
+    int y = 110;
+    for (auto& c : g_chats) {
+        Rect row(170, y, 640, 60);
+        panel_card(g, row, 10, false);
+        Font fN(&FontFamily(L"Segoe UI"), 13, FontStyleBold, UnitPixel);
+        std::wstring n = to_ws(c.name);
+        txt(g, n.c_str(), fN, 190, y+10, T().textMain);
+        Font fD(&FontFamily(L"Segoe UI"), 10, FontStyleRegular, UnitPixel);
+        std::wstring d = to_ws(c.desc);
+        txt(g, d.c_str(), fD, 190, y+32, T().textDim);
+        y += 72;
+        if (y > 600) break;
+    }
+}
+
+static void draw_admin(Graphics& g, int W, int H) {
+    Font fSec(&FontFamily(L"Segoe UI"), 18, FontStyleBold, UnitPixel);
+    txt(g, L"Админ-панель", fSec, 175, 70, T().textMain);
+    Font fTiny(&FontFamily(L"Segoe UI"), 10, FontStyleRegular, UnitPixel);
+    txt(g, L"Только ShowYT может выдавать бейджи и роли", fTiny, 175, 100, T().textDim);
+
+    // выдача бейджей
+    Rect bh(170, 130, 640, 200);
+    panel_card(g, bh, 12, true);
+    txt(g, L"Выдать бейдж пользователю", fSec, 185, 144, T().textMain);
+    int y = 180;
+    for (auto& peer : g_peers) {
+        Rect row(185, y, 600, 30);
+        rrect(g, row, 7, Color(30, 255,255,255));
+        std::wstring un = peer.username;
+        txt(g, un.c_str(), fTiny, 195, y+8, T().textMain);
+        y += 34;
+        if (y > 310) break;
+    }
+    for (size_t i = 0; i < Badges::all().size() && i < 10; ++i) {
+        const auto& b = Badges::all()[i];
+        Rect chip(185 + (int)(i%5)*118, 320 + (int)(i/5)*30, 110, 24);
+        rrect(g, chip, 6, Color(60, b.color & 0xFF, (b.color>>8)&0xFF, (b.color>>16)&0xFF));
+        outline(g, chip, 6, Color(140, 255,255,255), 1.0f);
+        std::wstring lbl = b.label;
+        txt_center(g, lbl.c_str(), fTiny, (float)(chip.X+chip.Width/2), (float)(chip.Y+6),
+                   Color(255,255,255,255));
+    }
+}
+
+static void draw_profile(Graphics& g, int W, int H) {
+    Font fSec(&FontFamily(L"Segoe UI"), 18, FontStyleBold, UnitPixel);
+    txt(g, L"Профиль", fSec, 175, 70, T().textMain);
+
+    Rect card(170, 110, 640, 480);
+    panel_card(g, card, 14, true);
+    std::wstring un = to_ws(g_acc.username);
+    Font fName(&FontFamily(L"Segoe UI"), 20, FontStyleBold, UnitPixel);
+    txt(g, un.empty() ? L"Гость" : un.c_str(), fName, 195, 130, T().textMain);
+
+    Font fLbl(&FontFamily(L"Segoe UI"), 10, FontStyleBold, UnitPixel);
+    txt(g, L"ЛЮБИМЫЙ ЧИТ", fLbl, 195, 180, T().textDim);
+    Rect fav(195, 200, 360, 34);
+    rrect(g, fav, 8, Color(30, 255,255,255));
+    std::wstring fv = g_profile.favorite_cheat;
+    txt(g, fv.empty() ? L"не выбран" : fv.c_str(), fLbl, 210, 210, T().textMain);
+
+    txt(g, L"НАСТРОЙКИ", fLbl, 195, 250, T().textDim);
+    Rect t1(195, 270, 32, 18), t2(195, 300, 32, 18), t3(195, 330, 32, 18);
+    rrect(g, t1, 9, g_profile.show_online_list ? T().success : Color(80,255,255,255));
+    rrect(g, t2, 9, g_profile.show_badges ? T().success : Color(80,255,255,255));
+    rrect(g, t3, 9, g_profile.enable_animations ? T().success : Color(80,255,255,255));
+    txt(g, L"Показывать онлайн-список", fLbl, 235, 272, T().textMain);
+    txt(g, L"Показывать бейджи", fLbl, 235, 302, T().textMain);
+    txt(g, L"Анимации интерфейса", fLbl, 235, 332, T().textMain);
+
+    Rect save(195, 500, 160, 36);
+    glow_button(g, save, 9, T().accent1, T().accent2, 0.0f, T().accentGlow);
+    txt_center(g, L"Сохранить", fLbl, (float)(save.X+save.Width/2), (float)(save.Y+12), Color(255,255,255,255));
+}
+
+static void draw_status(Graphics& g, int W, int H) {
+    if (g_status.empty()) return;
+    Font fTiny(&FontFamily(L"Segoe UI"), 10, FontStyleRegular, UnitPixel);
+    txt_center(g, g_status.c_str(), fTiny, (float)W/2, (float)(H-24), T().accent1);
+}
+
+static void draw_login(Graphics& g, int W, int H) {
+    Font fBig(&FontFamily(L"Segoe UI"), 26, FontStyleBold, UnitPixel);
+    txt_center(g, L"С возвращением", fBig, (float)W/2, 90, T().textMain);
+    Font fSub(&FontFamily(L"Segoe UI"), 12, FontStyleRegular, UnitPixel);
+    txt_center(g, L"Войдите, чтобы продолжить", fSub, (float)W/2, 126, T().textDim);
+    int cx = W/2 - 170, cy = 170;
+    panel_card(g, Rect(cx, cy, 340, 370), 16, true);
+    Font fLbl(&FontFamily(L"Segoe UI"), 9, FontStyleBold, UnitPixel);
+    txt(g, L"ИМЯ ПОЛЬЗОВАТЕЛЯ", fLbl, (float)(cx+30), (float)(cy+30), T().textDim);
+    Rect f1(cx+30, cy+48, 280, 40);
+    rrect(g, f1, 10, Color(32,255,255,255));
+    outline(g, f1, 10, g_field==0 ? T().accent1 : Color(70,255,255,255), 1.0f);
+    std::wstring wu = to_ws(g_user);
+    txt(g, wu.empty() ? L"Введите имя" : wu.c_str(), fSub, (float)(cx+44), (float)(cy+60),
+        wu.empty() ? T().textDim : T().textMain);
+
+    txt(g, L"ПАРОЛЬ", fLbl, (float)(cx+30), (float)(cy+110), T().textDim);
+    Rect f2(cx+30, cy+128, 280, 40);
+    rrect(g, f2, 10, Color(32,255,255,255));
+    outline(g, f2, 10, g_field==1 ? T().accent1 : Color(70,255,255,255), 1.0f);
+    std::wstring wp(g_pass.size(), L'*');
+    txt(g, g_pass.empty() ? L"Введите пароль" : wp.c_str(), fSub, (float)(cx+44), (float)(cy+140),
+        g_pass.empty() ? T().textDim : T().textMain);
+
+    Rect btn(cx+30, cy+200, 280, 42);
+    glow_button(g, btn, 10, T().accent1, T().accent2, hit(g_mx, g_my, btn)?1.0f:0.0f, T().accentGlow);
+    Font fBtn(&FontFamily(L"Segoe UI"), 13, FontStyleBold, UnitPixel);
+    txt_center(g, L"ВОЙТИ", fBtn, (float)W/2, (float)(btn.Y+12), Color(255,255,255,255));
+
+    txt_center(g, L"Нет аккаунта? Зарегистрироваться", fSub, (float)W/2, (float)(cy+270), T().textDim);
+}
+
 void UI::render(HDC hdc) {
-    using namespace Gdiplus;
-
     update_animations();
-
     {
         std::lock_guard<std::mutex> lk(g_status_mutex);
-        if (!g_pending_status.empty()) {
-            g_status = g_pending_status;
-            g_pending_status.clear();
-        }
+        if (!g_pending_status.empty()) { g_status = g_pending_status; g_pending_status.clear(); }
     }
-
     g_cur_theme = blended_theme();
-
     const int W = 1100, H = 700;
     build_bg_cache(W, H);
-
     if (!g_frame_buffer || g_frame_buffer->GetWidth() != (UINT)W || g_frame_buffer->GetHeight() != (UINT)H) {
-        if (g_frame_buffer) { delete g_frame_buffer; g_frame_buffer = nullptr; }
+        if (g_frame_buffer) delete g_frame_buffer;
         g_frame_buffer = new Bitmap(W, H, PixelFormat32bppPARGB);
     }
-
     Graphics g(g_frame_buffer);
     g.SetSmoothingMode(SmoothingModeAntiAlias);
     g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
 
     g.DrawImage(g_bg_cache, 0, 0, W, H);
 
-    FontFamily ff(L"Segoe UI");
-    Font fBrand(&ff, 15, FontStyleBold, UnitPixel);
-    Font fTitle(&ff, 28, FontStyleBold, UnitPixel);
-    Font fSub(&ff, 11, FontStyleRegular, UnitPixel);
-    Font fBtn(&ff, 13, FontStyleBold, UnitPixel);
-    Font fSmall(&ff, 11, FontStyleRegular, UnitPixel);
-    Font fLabel(&ff, 9, FontStyleBold, UnitPixel);
-    Font fTiny(&ff, 8, FontStyleRegular, UnitPixel);
-
-    Color textMain = T().textMain;
-    Color textDim = T().textDim;
-
-    SolidBrush header(T().headerBg);
-    g.FillRectangle(&header, 0, 0, W, 76);
-    Pen div(Color(40, 255, 255, 255), 1.0f);
-    g.DrawLine(&div, 0, 76, W, 76);
-
-    rrect(g, Rect(22, 20, 36, 36), 10, T().accent1);
-    txt_center(g, L"W", fBtn, 40.0f, 29.0f, Color(255, 255, 255, 255));
-
-    txt(g, L"The Wall Loader", fBrand, 68.0f, 20.0f, textMain);
-    txt(g, L"CS2 Software Suite", fTiny, 68.0f, 40.0f, textDim);
-
-    Rect verRect(205, 26, 46, 22);
-    rrect(g, verRect, 7, Color(60, T().accent1.GetR(), T().accent1.GetG(), T().accent1.GetB()));
-    outline(g, verRect, 7, Color(120, T().accent1.GetR(), T().accent1.GetG(), T().accent1.GetB()), 1.0f);
-    txt_center(g, L"v2.0", fTiny, 228.0f, 32.0f, textMain);
-
-    Rect ytRect(712, 24, 40, 36);
-    rrect(g, ytRect, 10, Color((BYTE)(30 + 120 * g_hover_yt), 40, 44, 60));
-    outline(g, ytRect, 10, Color((BYTE)(70 + 80 * g_hover_yt), 255, 255, 255), 1.0f);
-    txt_center(g, L"YT", fTiny, 732.0f, 36.0f, textMain);
-
-    Rect vkRect(762, 24, 40, 36);
-    rrect(g, vkRect, 10, Color((BYTE)(30 + 120 * g_hover_vk), 40, 44, 60));
-    outline(g, vkRect, 10, Color((BYTE)(70 + 80 * g_hover_vk), 255, 255, 255), 1.0f);
-    txt_center(g, L"VK", fTiny, 782.0f, 36.0f, textMain);
-
-    Rect thRect(812, 24, 32, 36);
-    rrect(g, thRect, 10, Color((BYTE)(30 + 120 * g_hover_theme), 40, 44, 60));
-    outline(g, thRect, 10, Color((BYTE)(70 + 80 * g_hover_theme), 255, 255, 255), 1.0f);
-    txt_center(g, L"\u25cf", fTiny, 828.0f, 36.0f, T().accent1);
-
-    if (g_logged) {
-        Rect prof(852, 24, 96, 36);
-        rrect(g, prof, 10, Color(255, 40, 44, 60));
-        outline(g, prof, 10, Color(70, 255, 255, 255), 1.0f);
-        std::wstring un = to_ws(g_acc.username);
-        std::wstring ui = un.empty() ? L"US" : un.substr(0, 2);
-        rrect(g, Rect(858, 29, 26, 26), 7, Color(255, 70, 90, 140));
-        txt_center(g, ui.c_str(), fTiny, 871.0f, 37.0f, Color(255, 255, 255, 255));
-        txt(g, un.c_str(), fTiny, 890.0f, 30.0f, textMain);
-        txt(g, L"• online", fTiny, 890.0f, 42.0f, T().success);
-    }
-
-    if (g_logged) {
-        Rect lo(952, 24, 78, 36);
-        rrect(g, lo, 10, Color((BYTE)(100 + 50 * g_hover_logout), 190, 50, 65));
-        outline(g, lo, 10, Color((BYTE)(170 + 50 * g_hover_logout), 255, 120, 130), 1.0f);
-        txt_center(g, L"Выйти", fTiny, 991.0f, 36.0f, Color(255, 255, 255, 255));
-    }
-
-    Rect closeRect(1034, 24, 36, 36);
-    rrect(g, closeRect, 10, Color((BYTE)(30 + 120 * g_hover_close), 40, 44, 60));
-    outline(g, closeRect, 10, Color((BYTE)(70 + 80 * g_hover_close), 255, 255, 255), 1.0f);
-    Pen cp(Color(255, 240, 242, 250), 2.0f);
-    cp.SetStartCap(LineCapRound);
-    cp.SetEndCap(LineCapRound);
-    g.DrawLine(&cp, 1047, 37, 1057, 47);
-    g.DrawLine(&cp, 1057, 37, 1047, 47);
-
-    float pa = g_panel_anim;
-    float ease = 1.0f - (1.0f - pa) * (1.0f - pa);
-    int slideY = (int)(14.0f * (1.0f - ease));
-
-    if (g_theme_panel) {
-        int cw = 520, ch = 340;
-        int cx = W / 2 - cw / 2, cy = 150 + slideY;
-        panel_card(g, Rect(cx, cy, cw, ch), 16, true);
-
-        txt_center(g, L"Темы", fTitle, (float)W / 2, (float)(80 + slideY), textMain);
-        txt_center(g, L"выбери тему интерфейса", fSub, (float)W / 2, (float)(118 + slideY), textDim);
-
-        for (int i = 0; i < 3; i++) {
-            int y = cy + 26 + i * 84;
-            Rect row(cx + 30, y, cw - 60, 66);
-            bool active = (g_theme == i);
-            bool hov = hit(g_mx, g_my, row);
-            rrect(g, row, 12, active ? Color(130, THEMES[i].accent1.GetR(), THEMES[i].accent1.GetG(), THEMES[i].accent1.GetB())
-                                     : Color(hov ? 60 : 35, 255, 255, 255));
-            outline(g, row, 12, active ? Color(220, 255, 255, 255) : Color(60, 255, 255, 255), active ? 1.5f : 1.0f);
-            txt_center(g, THEMES[i].name, fBtn, (float)(row.X + row.Width / 2), (float)(row.Y + 22), textMain);
-        }
-
-        Rect back(W / 2 - 70, 610 + slideY, 140, 40);
-        rrect(g, back, 10, Color(255, 38, 40, 54));
-        outline(g, back, 10, Color(120, 255, 255, 255), 1.0f);
-        txt_center(g, L"BACK", fBtn, (float)(back.X + back.Width / 2), (float)(back.Y + 12), textMain);
-    } else if (!g_logged) {
-        int cw = 340, ch = g_reg ? 470 : 370;
-        int cx = W / 2 - cw / 2, cy = (g_reg ? 148 : 180) + slideY;
-        panel_card(g, Rect(cx, cy, cw, ch), 16, true);
-
-        txt_center(g, L"С возвращением", fTitle, (float)W / 2, (float)(86 + slideY), textMain);
-        txt_center(g, L"Войдите, чтобы продолжить работу", fSub, (float)W / 2, (float)(124 + slideY), textDim);
-        txt_center(g, g_reg ? L"Регистрация" : L"Войти", fBtn, (float)W / 2, cy + 22.0f, textMain);
-
-        int fx = cx + 30, fw = cw - 60;
-        int fy = cy + 62;
-
-        txt(g, L"ИМЯ ПОЛЬЗОВАТЕЛЯ", fLabel, (float)fx, (float)fy, textDim);
-        rrect(g, Rect(fx, fy + 18, fw, 42), 12,
-            g_field == 0 ? Color(100, T().accent1.GetR(), T().accent1.GetG(), T().accent1.GetB()) : Color(32, 255, 255, 255));
-        outline(g, Rect(fx, fy + 18, fw, 42), 12,
-            g_field == 0 ? T().accent1 : Color(70, 255, 255, 255), 1.0f);
-        std::wstring wu = to_ws(g_user);
-        txt(g, wu.empty() ? L"Введите имя пользователя" : wu.c_str(),
-            fSmall, (float)(fx + 14), (float)(fy + 31), wu.empty() ? textDim : textMain);
-
-        fy += 78;
-        if (g_reg) {
-            txt(g, L"EMAIL", fLabel, (float)fx, (float)fy, textDim);
-            rrect(g, Rect(fx, fy + 18, fw, 42), 12,
-                g_field == 1 ? Color(100, T().accent1.GetR(), T().accent1.GetG(), T().accent1.GetB()) : Color(32, 255, 255, 255));
-            outline(g, Rect(fx, fy + 18, fw, 42), 12,
-                g_field == 1 ? T().accent1 : Color(70, 255, 255, 255), 1.0f);
-            std::wstring we = to_ws(g_email);
-            txt(g, we.empty() ? L"Введите email" : we.c_str(),
-                fSmall, (float)(fx + 14), (float)(fy + 31), we.empty() ? textDim : textMain);
-            fy += 78;
-        }
-
-        txt(g, L"ПАРОЛЬ", fLabel, (float)fx, (float)fy, textDim);
-        rrect(g, Rect(fx, fy + 18, fw, 42), 12,
-            g_field == 2 ? Color(100, T().accent1.GetR(), T().accent1.GetG(), T().accent1.GetB()) : Color(32, 255, 255, 255));
-        outline(g, Rect(fx, fy + 18, fw, 42), 12,
-            g_field == 2 ? T().accent1 : Color(70, 255, 255, 255), 1.0f);
-        std::wstring wp(g_pass.size(), L'*');
-        txt(g, g_pass.empty() ? L"Введите пароль" : wp.c_str(),
-            fSmall, (float)(fx + 14), (float)(fy + 31), g_pass.empty() ? textDim : textMain);
-
-        Rect btn(fx, cy + ch - 104, fw, 42);
-        glow_button(g, btn, 11, T().accent1, T().accent2, hit(g_mx, g_my, btn) ? 1.0f : 0.0f, T().accentGlow);
-        txt_center(g, g_reg ? L"СОЗДАТЬ АККАУНТ" : L"ВОЙТИ",
-            fBtn, (float)W / 2, (float)(btn.Y + 12), Color(255, 255, 255, 255));
-
-        txt_center(g,
-            g_reg ? L"Уже есть учетная запись? Войти"
-                  : L"У вас нет учетной записи? Зарегистрировать",
-            fSmall, (float)W / 2, (float)(cy + ch - 44), textDim);
-
-        txt_center(g, g_status.c_str(), fSmall, (float)W / 2, (float)(cy + ch + 18), T().accent1);
-    } else if (g_admin_panel && is_admin_user()) {
-        int totalW = 900, leftW = 300, rightW = 580, gap = 20;
-        int startX = (W - totalW) / 2;
-        int topY = 120 + slideY, colH = 470;
-
-        txt_center(g, L"Admin Panel", fTitle, (float)W / 2, (float)(80 + slideY), textMain);
-        txt_center(g, L"Управление библиотекой и пользователями", fSub, (float)W / 2, (float)(112 + slideY), textDim);
-
-        panel_card(g, Rect(startX, topY, leftW, colH), 16);
-        txt(g, L"USERS", fLabel, (float)(startX + 20), (float)(topY + 18), textDim);
-
-        auto users = Auth::list_users();
-        if (users.empty()) {
-            txt(g, L"Нет юзеров", fSmall, (float)(startX + 20), (float)(topY + 50), textDim);
-        } else {
-            for (size_t i = 0; i < users.size() && i < 10; i++) {
-                std::wstring u = to_ws(users[i]);
-                txt(g, u.c_str(), fSmall, (float)(startX + 20), (float)(topY + 50 + (int)i * 26), textMain);
-            }
-        }
-
-        int rx = startX + leftW + gap;
-        panel_card(g, Rect(rx, topY, rightW, colH), 16);
-        txt(g, L"ADD CHEAT TO LIBRARY", fLabel, (float)(rx + 20), (float)(topY + 18), textDim);
-
-        int rfx = rx + 20, rfw = rightW - 40;
-
-        txt(g, L"NAME", fLabel, (float)rfx, (float)(topY + 42), textDim);
-        rrect(g, Rect(rfx, topY + 58, rfw, 30), 9, Color(32, 255, 255, 255));
-        outline(g, Rect(rfx, topY + 58, rfw, 30), 9,
-            g_admin_field == 1 ? T().accent1 : Color(70, 255, 255, 255), 1.0f);
-        std::wstring cn = to_ws(g_chat_name_input);
-        txt(g, cn.empty() ? L"Cheat name" : cn.c_str(), fSmall, (float)(rfx + 14), (float)(topY + 66),
-            cn.empty() ? textDim : textMain);
-
-        txt(g, L"DLL PATH", fLabel, (float)rfx, (float)(topY + 96), textDim);
-        rrect(g, Rect(rfx, topY + 112, rfw - 100, 30), 9, Color(32, 255, 255, 255));
-        outline(g, Rect(rfx, topY + 112, rfw - 100, 30), 9,
-            g_admin_field == 2 ? T().accent1 : Color(70, 255, 255, 255), 1.0f);
-        std::wstring cp = to_ws(g_chat_path_input);
-        txt(g, cp.empty() ? L"C:\\TheWall2\\cheat.dll" : cp.c_str(), fSmall, (float)(rfx + 14), (float)(topY + 120),
-            cp.empty() ? textDim : textMain);
-
-        Rect brRect(rfx + rfw - 92, topY + 112, 92, 30);
-        glow_button(g, brRect, 9, T().accent1, T().accent2, hit(g_mx, g_my, brRect) ? 1.0f : 0.0f, T().accentGlow);
-        txt_center(g, L"BROWSE", fLabel, (float)(brRect.X + 46), (float)(brRect.Y + 9), Color(255, 255, 255, 255));
-
-        txt(g, L"DOWNLOAD URL", fLabel, (float)rfx, (float)(topY + 150), textDim);
-        rrect(g, Rect(rfx, topY + 166, rfw, 30), 9, Color(32, 255, 255, 255));
-        outline(g, Rect(rfx, topY + 166, rfw, 30), 9,
-            g_admin_field == 5 ? T().accent1 : Color(70, 255, 255, 255), 1.0f);
-        std::wstring cu = to_ws(g_chat_url_input);
-        txt(g, cu.empty() ? L"https://drive.google.com/..." : cu.c_str(), fSmall, (float)(rfx + 14), (float)(topY + 174),
-            cu.empty() ? textDim : textMain);
-
-        txt(g, L"DESCRIPTION", fLabel, (float)rfx, (float)(topY + 204), textDim);
-        rrect(g, Rect(rfx, topY + 220, rfw, 32), 9, Color(32, 255, 255, 255));
-        outline(g, Rect(rfx, topY + 220, rfw, 32), 9,
-            g_admin_field == 3 ? T().accent1 : Color(70, 255, 255, 255), 1.0f);
-        std::wstring cd = to_ws(g_chat_desc_input);
-        txt(g, cd.empty() ? L"Cheat description" : cd.c_str(), fSmall, (float)(rfx + 14), (float)(topY + 228),
-            cd.empty() ? textDim : textMain);
-
-        txt(g, L"SCREENSHOT PATH", fLabel, (float)rfx, (float)(topY + 258), textDim);
-        rrect(g, Rect(rfx, topY + 274, rfw - 100, 30), 9, Color(32, 255, 255, 255));
-        outline(g, Rect(rfx, topY + 274, rfw - 100, 30), 9,
-            g_admin_field == 4 ? T().accent1 : Color(70, 255, 255, 255), 1.0f);
-        std::wstring ci = to_ws(g_chat_img_input);
-        txt(g, ci.empty() ? L"C:\\TheWall2\\screen.png" : ci.c_str(), fSmall, (float)(rfx + 14), (float)(topY + 282),
-            ci.empty() ? textDim : textMain);
-
-        Rect brImg(rfx + rfw - 92, topY + 274, 92, 30);
-        glow_button(g, brImg, 9, T().accent1, T().accent2, hit(g_mx, g_my, brImg) ? 1.0f : 0.0f, T().accentGlow);
-        txt_center(g, L"BROWSE", fLabel, (float)(brImg.X + 46), (float)(brImg.Y + 9), Color(255, 255, 255, 255));
-
-        Rect ab(rfx, topY + 316, rfw, 36);
-        glow_button(g, ab, 10, T().accent1, T().accent2, hit(g_mx, g_my, ab) ? 1.0f : 0.0f, T().accentGlow);
-        txt_center(g, L"ADD TO LIBRARY", fBtn, (float)(ab.X + ab.Width / 2), (float)(ab.Y + 10), Color(255, 255, 255, 255));
-
-        rrect(g, Rect(rfx, topY + 362, rfw, 1), 1, Color(45, 255, 255, 255));
-        txt(g, L"LIBRARY", fLabel, (float)rfx, (float)(topY + 374), textDim);
-        for (size_t i = 0; i < g_chats.size() && i < 10; i++) {
-            int ly = topY + 394 + (int)i * 22;
-            std::wstring n = to_ws(g_chats[i].name);
-            txt(g, n.c_str(), fSmall, (float)rfx, (float)ly, textMain);
-
-            Rect delRect(rfx + rfw - 52, ly - 2, 48, 18);
-            bool hov = hit(g_mx, g_my, delRect);
-            rrect(g, delRect, 6, hov ? Color(200, T().accent1.GetR(), T().accent1.GetG(), T().accent1.GetB())
-                                     : Color(90, T().accent2.GetR(), T().accent2.GetG(), T().accent2.GetB()));
-            outline(g, delRect, 6, Color(160, 220, 90, 105), 1.0f);
-            txt_center(g, L"DEL", fLabel, (float)(delRect.X + delRect.Width / 2), (float)(delRect.Y + 4),
-                Color(255, 255, 210, 215));
-        }
-
-        Rect back(W / 2 - 70, 610 + slideY, 140, 40);
-        rrect(g, back, 10, Color(255, 38, 40, 54));
-        outline(g, back, 10, Color(120, 255, 255, 255), 1.0f);
-        txt_center(g, L"BACK", fBtn, (float)(back.X + back.Width / 2), (float)(back.Y + 12), textMain);
-
-        txt_center(g, g_status.c_str(), fSmall, (float)W / 2, (float)(668 + slideY), T().accent1);
-    } else if (g_chat_view && g_selected_chat >= 0 && g_selected_chat < (int)g_chats.size()) {
-        const ChatItem& c = g_chats[g_selected_chat];
-        std::wstring wn = to_ws(c.name);
-        std::wstring wp = to_ws(c.filePath);
-        std::wstring wd = to_ws(c.desc);
-        std::wstring wi = to_ws(c.imagePath);
-        std::wstring wu = to_ws(c.url);
-
-        int cw = 760, ch = 460;
-        int cx = W / 2 - cw / 2, cy = 150 + slideY;
-        panel_card(g, Rect(cx, cy, cw, ch), 16, true);
-
-        txt_center(g, wn.c_str(), fTitle, (float)W / 2, (float)(88 + slideY), textMain);
-        txt_center(g, L"Описание и запуск", fSub, (float)W / 2, (float)(124 + slideY), textDim);
-
-        int tx = cx + 30;
-        txt(g, L"NAME", fLabel, (float)tx, (float)(cy + 24), textDim);
-        txt(g, wn.c_str(), fBtn, (float)tx, (float)(cy + 44), T().accent1);
-
-        txt(g, L"PATH", fLabel, (float)tx, (float)(cy + 82), textDim);
-        txt(g, wp.c_str(), fSmall, (float)tx, (float)(cy + 102), textMain);
-
-        txt(g, L"DOWNLOAD URL", fLabel, (float)tx, (float)(cy + 132), textDim);
-        txt(g, wu.empty() ? L"нет ссылки" : wu.c_str(), fSmall, (float)tx, (float)(cy + 152), textMain);
-
-        rrect(g, Rect(tx, cy + 184, 340, 1), 1, Color(45, 255, 255, 255));
-
-        txt(g, L"DESCRIPTION", fLabel, (float)tx, (float)(cy + 200), textDim);
-        txt(g, wd.empty() ? L"Описание не указано" : wd.c_str(), fSub, (float)tx, (float)(cy + 220), textMain);
-
-        int imgX = cx + cw - 350, imgY = cy + 40, imgW = 320, imgH = 290;
-        rrect(g, Rect(imgX, imgY, imgW, imgH), 12, Color(28, 255, 255, 255));
-        outline(g, Rect(imgX, imgY, imgW, imgH), 12, Color(60, 255, 255, 255), 1.0f);
-
-        if (!wi.empty()) {
-            Gdiplus::Image img(wi.c_str());
-            if (img.GetLastStatus() == Gdiplus::Ok) {
-                Gdiplus::Rect r(imgX + 6, imgY + 6, imgW - 12, imgH - 12);
-                g.DrawImage(&img, r);
-            } else {
-                txt_center(g, L"скрин не найден", fSmall,
-                    (float)(imgX + imgW / 2), (float)(imgY + imgH / 2 - 8), textDim);
-            }
-        } else {
-            txt_center(g, L"нет скрина", fSmall,
-                (float)(imgX + imgW / 2), (float)(imgY + imgH / 2 - 8), textDim);
-        }
-
-        Rect lb(cx + 30, cy + ch - 64, 260, 44);
-        glow_button(g, lb, 10, T().launchA, T().launchB, hit(g_mx, g_my, lb) ? 1.0f : 0.0f, T().accentGlow);
-        txt_center(g, L"LAUNCH FOR CS2", fBtn, (float)(lb.X + lb.Width / 2), (float)(lb.Y + 12), Color(255, 255, 255, 255));
-
-        Rect bb(cx + cw - 190, cy + ch - 64, 160, 44);
-        rrect(g, bb, 10, Color(255, 38, 40, 54));
-        outline(g, bb, 10, Color(120, 255, 255, 255), 1.0f);
-        txt_center(g, L"BACK", fBtn, (float)(bb.X + bb.Width / 2), (float)(bb.Y + 12), textMain);
-
-        txt_center(g, g_status.c_str(), fSmall, (float)W / 2, (float)(cy + ch + 18), T().accent1);
-    } else {
-        Rect pill(W / 2 - 105, 92 + slideY, 210, 24);
-        rrect(g, pill, 12, Color(60, 30, 34, 48));
-        outline(g, pill, 12, Color(60, 255, 255, 255), 1.0f);
-        rrect(g, Rect(pill.X + 10, pill.Y + 8, 8, 8), 4, T().success);
-        txt(g, L"СОСТОЯНИЕ КЛИЕНТА: ГОТОВ", fTiny, (float)(pill.X + 24), (float)(pill.Y + 7), textMain);
-
-        txt_center(g, L"Dashboard", fTitle, (float)W / 2, (float)(124 + slideY), textMain);
-        txt_center(g, L"Ваше рабочее пространство", fSub, (float)W / 2, (float)(158 + slideY), textDim);
-
-        const int dotY = 184 + slideY;
-        const int dotGap = 18;
-        static const int dots[4][3] = {
-            {240, 78, 92}, {90, 200, 255}, {200, 120, 255}, {120, 255, 180}
-        };
-        int startDotX = W / 2 - 3 * dotGap / 2;
-        for (int i = 0; i < 4; ++i) {
-            SolidBrush b(Color(255, dots[i][0], dots[i][1], dots[i][2]));
-            g.FillEllipse(&b, startDotX + i * dotGap - 4, dotY - 4, 8, 8);
-        }
-
-        int leftX = 40, leftY = 220 + slideY, leftW = 260, leftH = 380;
-        panel_card(g, Rect(leftX, leftY, leftW, leftH), 14);
-
-        txt(g, L"COMMUNITY", fLabel, (float)(leftX + 18), (float)(leftY + 16), textDim);
-        Rect cnt(leftX + leftW - 82, leftY + 12, 66, 18);
-        rrect(g, cnt, 6, Color(50, 255, 255, 255));
-        std::wstring cntTxt = std::to_wstring(g_chats.size()) + L" активных";
-        txt_center(g, cntTxt.c_str(), fTiny, (float)(cnt.X + 33), (float)(cnt.Y + 5), textDim);
-
-        Rect srch(leftX + 14, leftY + 40, leftW - 28, 30);
-        rrect(g, srch, 8, Color(30, 255, 255, 255));
-        outline(g, srch, 8, Color(50, 255, 255, 255), 1.0f);
-        txt(g, L"Поиск по читам...", fTiny, (float)(srch.X + 10), (float)(srch.Y + 9), textDim);
-
-        if (g_chats.empty()) {
-            Rect ic(leftX + leftW / 2 - 20, leftY + 130, 40, 40);
-            rrect(g, ic, 10, Color(40, 255, 255, 255));
-            txt_center(g, L"\u25c7", fBtn, (float)(leftX + leftW / 2), (float)(leftY + 140), textDim);
-            txt_center(g, L"Нет доступных читов", fBtn, (float)(leftX + leftW / 2), (float)(leftY + 185), textMain);
-            txt_center(g, L"Список пуст или идёт", fTiny, (float)(leftX + leftW / 2), (float)(leftY + 208), textDim);
-            txt_center(g, L"синхронизация с сервером", fTiny, (float)(leftX + leftW / 2), (float)(leftY + 222), textDim);
-
-            Rect ex(leftX + 34, leftY + 255, leftW - 68, 32);
-            rrect(g, ex, 8, Color(36, 40, 54));
-            outline(g, ex, 8, Color(70, 255, 255, 255), 1.0f);
-            txt_center(g, L"Показать пример с читом", fTiny,
-                (float)(ex.X + ex.Width / 2), (float)(ex.Y + 10), textMain);
-        } else {
-            for (size_t i = 0; i < g_chats.size() && i < 7; i++) {
-                int y = leftY + 80 + (int)i * 40;
-                bool sel = ((int)i == g_selected_chat);
-                Rect cr(leftX + 14, y, leftW - 28, 34);
-                rrect(g, cr, 8, sel ? Color(120, T().accent1.GetR(), T().accent1.GetG(), T().accent1.GetB())
-                                     : Color(32, 255, 255, 255));
-                if (sel) outline(g, cr, 8, T().accent1, 1.1f);
-                std::wstring n = to_ws(g_chats[i].name);
-                txt(g, n.c_str(), fSmall, (float)(cr.X + 12), (float)(cr.Y + 9), textMain);
-            }
-        }
-
-        int rightX = leftX + leftW + 20;
-        int rightW = W - rightX - 40;
-        panel_card(g, Rect(rightX, leftY, rightW, leftH), 14);
-
-        txt(g, L"WORKSPACE", fLabel, (float)(rightX + 18), (float)(leftY + 16), textDim);
-
-        Rect modeAuto(860, 234, 70, 22);
-        Rect modeMan (936, 234, 90, 22);
-        bool autoSel = (g_inject_mode == InjectMode::Auto);
-        bool manSel  = (g_inject_mode == InjectMode::ManualMap);
-        rrect(g, modeAuto, 7, autoSel ? T().accent1 : Color(40 + (int)(60 * g_hover_mode_auto), 255, 255, 255));
-        rrect(g, modeMan,  7, manSel  ? T().accent1 : Color(40 + (int)(60 * g_hover_mode_man), 255, 255, 255));
-        outline(g, modeAuto, 7, Color(70, 255, 255, 255), 1.0f);
-        outline(g, modeMan,  7, Color(70, 255, 255, 255), 1.0f);
-        txt_center(g, L"AUTO",   fTiny, (float)(modeAuto.X + 35), (float)(modeAuto.Y + 6), autoSel ? Color(255,255,255,255) : textMain);
-        txt_center(g, L"MANUAL", fTiny, (float)(modeMan.X  + 45), (float)(modeMan.Y  + 6), manSel  ? Color(255,255,255,255) : textMain);
-
-        Rect stBadge(rightX + rightW - 120, leftY + 12, 104, 18);
-        rrect(g, stBadge, 6, Color(50, 255, 255, 255));
-        txt_center(g, L"Ожидание выбора", fTiny, (float)(stBadge.X + 52), (float)(stBadge.Y + 5), textDim);
-
-        rrect(g, Rect(rightX + 18, leftY + 40, rightW - 36, 1), 1, Color(30, 255, 255, 255));
-
-        Rect mon(rightX + rightW / 2 - 24, leftY + 78, 48, 48);
-        rrect(g, mon, 12, Color(40, 60, 66, 86));
-        outline(g, mon, 12, Color(80, 255, 255, 255), 1.0f);
-        txt_center(g, L"\u25a1", fBtn, (float)(rightX + rightW / 2), (float)(leftY + 90), textMain);
-
-        txt_center(g, L"Выберите чит слева", fBtn, (float)(rightX + rightW / 2), (float)(leftY + 140), textMain);
-        txt_center(g, L"Чтобы открыть карточку, настроить конфигурацию и", fTiny,
-            (float)(rightX + rightW / 2), (float)(leftY + 164), textDim);
-        txt_center(g, L"запустить инжектор вместе с CS2.", fTiny,
-            (float)(rightX + rightW / 2), (float)(leftY + 178), textDim);
-
-        int cardY = leftY + 220;
-        int cardW = (rightW - 36 - 24) / 3;
-        const wchar_t* cardTitles[3] = { L"Процесс CS2", L"Инжектор", L"Защита" };
-        const wchar_t* cardValues[3] = { L"Найдена", L"Готов", L"Undetected" };
-        for (int i = 0; i < 3; ++i) {
-            int cx2 = rightX + 18 + i * (cardW + 12);
-            Rect c(cx2, cardY, cardW, 54);
-            rrect(g, c, 9, Color(30, 255, 255, 255));
-            outline(g, c, 9, Color(40, 255, 255, 255), 1.0f);
-            rrect(g, Rect(c.X + 10, c.Y + 17, 16, 16), 8, Color(50, T().success.GetR(), T().success.GetG(), T().success.GetB()));
-            txt(g, cardTitles[i], fTiny, (float)(c.X + 34), (float)(c.Y + 10), textDim);
-            txt(g, cardValues[i], fSmall, (float)(c.X + 34), (float)(c.Y + 26), textMain);
-        }
-
-        Rect log(rightX + 18, leftY + leftH - 46, rightW - 36, 30);
-        rrect(g, log, 8, Color(40, 50, 26, 34));
-        outline(g, log, 8, Color(80, 190, 70, 80), 1.0f);
-        std::wstring logTxt = L"✓ " + g_status;
-        txt(g, logTxt.c_str(), fTiny, (float)(log.X + 12), (float)(log.Y + 10), Color(255, 235, 120, 130));
-        txt_right(g, L"23:14:08", fTiny, (float)(log.X + log.Width - 12), (float)(log.Y + 10), textDim);
-
-        if (g_inject_phase > 0) {
-            int ovX = rightX + rightW / 2 - 220;
-            int ovY = leftY + 190;
-            Rect ov(ovX, ovY, 440, 90);
-            rrect(g, ov, 14, Color(210, 10, 12, 20));
-            outline(g, ov, 14, Color(120, T().accent1.GetR(), T().accent1.GetG(), T().accent1.GetB()), 1.4f);
-
-            std::wstring phaseTxt = L"";
-            if (g_inject_phase == 1) phaseTxt = L"скачивание cheat.dll...";
-            else if (g_inject_phase == 2) phaseTxt = (g_inject_mode == InjectMode::ManualMap) ? L"manual map..." : L"инжект...";
-            else if (g_inject_phase == 3) phaseTxt = L"инжект выполнен";
-            else if (g_inject_phase == 4) phaseTxt = L"ошибка инжекта";
-            txt_center(g, phaseTxt.c_str(), fBtn, (float)(ovX + 220), (float)(ovY + 14), textMain);
-
-            Rect bar(ovX + 30, ovY + 42, 380, 14);
-            rrect(g, bar, 7, Color(60, 255, 255, 255));
-            int fillW = (int)(bar.Width * std::max(0.0f, std::min(1.0f, g_inject_progress.load())));
-            if (fillW > 2) {
-                rrect(g, Rect(bar.X, bar.Y, fillW, bar.Height), 7,
-                    g_inject_phase == 4 ? Color(255, 240, 78, 92) : T().accent1);
-            }
-            int pct = (int)(g_inject_progress.load() * 100.0f);
-            txt_center(g, (std::to_wstring(pct) + L"%").c_str(), fTiny,
-                (float)(ovX + 220), (float)(ovY + 64), textDim);
-        }
-
-        SolidBrush foot(T().headerBg);
-        g.FillRectangle(&foot, 0, H - 74, W, 74);
-        Pen fdiv(Color(40, 255, 255, 255), 1.0f);
-        g.DrawLine(&fdiv, 0, H - 74, W, H - 74);
-
-        txt(g, L"Задержка: 14 ms", fTiny, 40.0f, (float)(H - 46), textDim);
-        txt(g, L"Хоткей меню:", fTiny, 160.0f, (float)(H - 46), textDim);
-        Rect ins(232, H - 52, 58, 18);
-        rrect(g, ins, 5, Color(60, 255, 255, 255));
-        txt_center(g, L"INSERT", fTiny, (float)(ins.X + 29), (float)(ins.Y + 5), textMain);
-
-        txt(g, L"Быстрый запуск:", fTiny, 304.0f, (float)(H - 46), textDim);
-        Rect f5(394, H - 52, 34, 18);
-        rrect(g, f5, 5, Color(60, 255, 255, 255));
-        txt_center(g, L"F5", fTiny, (float)(f5.X + 17), (float)(f5.Y + 5), textMain);
-
-        Rect lb(W - 260, H - 58, 220, 42);
-        g_hover_launch = hit(g_mx, g_my, lb) ? 1.0f : 0.0f;
-        glow_button(g, lb, 12, T().launchA, T().launchB, g_hover_launch, T().accentGlow);
-        txt_center(g, L"LAUNCH FOR CS2", fBtn, (float)(lb.X + lb.Width / 2), (float)(lb.Y + 14), Color(255, 255, 255, 255));
-
-        if (is_admin_user()) {
-            Rect ap(W - 480, H - 58, 200, 42);
-            g_hover_admin = hit(g_mx, g_my, ap) ? 1.0f : 0.0f;
-            glow_button(g, ap, 12, T().adminA, T().adminB, g_hover_admin, T().adminA);
-            txt_center(g, L"ADMIN PANEL", fBtn, (float)(ap.X + ap.Width / 2), (float)(ap.Y + 14), Color(255, 255, 250, 235));
-        }
-    }
-
-    Graphics out(hdc);
-    out.DrawImage(g_frame_buffer, 0, 0);
-}
-
-void UI::on_click(int x, int y) {
-    using namespace Gdiplus;
-    if (hit_theme(x, y)) { g_click_pulse = 1.0f; g_theme_panel = !g_theme_panel; return; }
-    if (hit_yt(x, y)) { g_click_pulse = 1.0f; open_url(YT_URL); return; }
-    if (hit_vk(x, y)) { g_click_pulse = 1.0f; open_url(VK_URL); return; }
-    if (g_logged && hit_logout(x, y)) { g_click_pulse = 1.0f; logout(); InvalidateRect(g_hwnd, nullptr, FALSE); return; }
-    if (hit_close(x, y)) { g_click_pulse = 1.0f; DestroyWindow(g_hwnd); return; }
-
-    if (g_theme_panel) {
-        int cw = 520, ch = 340;
-        int cx = 1100 / 2 - cw / 2, cy = 150;
-        for (int i = 0; i < 3; i++) {
-            Rect row(cx + 30, cy + 26 + i * 84, cw - 60, 66);
-            if (hit(x, y, row)) {
-                g_click_pulse = 1.0f;
-                g_prev_theme = g_theme;
-                g_theme = i;
-                g_theme_blend = 0.0f;
-                save_theme();
-                g_theme_panel = false;
-                g_bg_last_theme = -1;
-                InvalidateRect(g_hwnd, nullptr, FALSE);
-                return;
-            }
-        }
-        if (x >= 480 && x <= 620 && y >= 610 && y <= 650) {
-            g_click_pulse = 1.0f;
-            g_theme_panel = false;
-        }
-        return;
-    }
-
     if (!g_logged) {
-        int cw = 340, ch = g_reg ? 470 : 370;
-        int cx = 1100 / 2 - cw / 2, cy = g_reg ? 148 : 180;
-        int fx = cx + 30, fw = cw - 60;
-
-        if (x >= fx && x <= fx + fw && y >= cy + 80 && y <= cy + 122) g_field = 0;
-        else if (g_reg && x >= fx && x <= fx + fw && y >= cy + 158 && y <= cy + 200) g_field = 1;
-        else if ((g_reg && x >= fx && x <= fx + fw && y >= cy + 236 && y <= cy + 278) ||
-                 (!g_reg && x >= fx && x <= fx + fw && y >= cy + 158 && y <= cy + 200)) g_field = 2;
-
-        int btnY = cy + ch - 104;
-        if (x >= fx && x <= fx + fw && y >= btnY && y <= btnY + 42) {
-            g_click_pulse = 1.0f;
-            g_acc = g_reg ? Auth::register_account(g_user, g_email, g_pass)
-                          : Auth::login(g_user, g_pass);
-            if (g_acc.valid) {
-                g_logged = true;
-                g_chats = Auth::get_chats();
-                g_status = std::wstring(L"успешно. добро пожаловать, ") + to_ws(g_acc.username);
-            } else {
-                g_status = g_reg
-                    ? std::wstring(L"такой пользователь уже есть или пусто")
-                    : std::wstring(L"неверный логин или пароль");
-            }
-        }
-        else if (x >= cx && x <= cx + cw && y >= cy + ch - 58 && y <= cy + ch - 18) {
-            g_click_pulse = 1.0f;
-            g_reg = !g_reg;
-            g_field = 0;
-            g_status = g_reg
-                ? std::wstring(L"режим регистрации")
-                : std::wstring(L"режим входа");
-        }
-    } else if (g_admin_panel && is_admin_user()) {
-        int totalW = 900, leftW = 300, rightW = 580, gap = 20;
-        int startX = (1100 - totalW) / 2;
-        int topY = 120;
-
-        if (x >= 480 && x <= 620 && y >= 610 && y <= 650) {
-            g_click_pulse = 1.0f;
-            g_admin_panel = false;
-        }
-        else {
-            int rx = startX + leftW + gap;
-            int rfx = rx + 20, rfw = rightW - 40;
-
-            for (size_t i = 0; i < g_chats.size() && i < 10; i++) {
-                int ly = topY + 394 + (int)i * 22;
-                if (x >= rfx + rfw - 52 && x <= rfx + rfw - 4 &&
-                    y >= ly - 2 && y <= ly + 16) {
-                    g_click_pulse = 1.0f;
-                    if (Auth::remove_chat(g_chats[i].name)) {
-                        g_chats = Auth::get_chats();
-                        if (g_selected_chat >= (int)g_chats.size()) g_selected_chat = -1;
-                        g_status = std::wstring(L"чит удалён");
-                    } else {
-                        g_status = std::wstring(L"не удалось удалить");
-                    }
-                    InvalidateRect(g_hwnd, nullptr, FALSE);
-                    return;
-                }
-            }
-
-            if (x >= rfx + rfw - 92 && x <= rfx + rfw &&
-                y >= topY + 112 && y <= topY + 142) {
-                g_click_pulse = 1.0f;
-                std::wstring picked = browse_file(
-                    L"DLL Files (*.dll)\0*.dll\0All Files (*.*)\0*.*\0",
-                    L"Выбери DLL");
-                if (!picked.empty()) g_chat_path_input = ws_to_utf8(picked);
-                InvalidateRect(g_hwnd, nullptr, FALSE);
-                return;
-            }
-
-            if (x >= rfx + rfw - 92 && x <= rfx + rfw &&
-                y >= topY + 274 && y <= topY + 304) {
-                g_click_pulse = 1.0f;
-                std::wstring picked = browse_file(
-                    L"Images (*.png;*.jpg;*.jpeg;*.bmp)\0*.png;*.jpg;*.jpeg;*.bmp\0All Files (*.*)\0*.*\0",
-                    L"Выбери скриншот");
-                if (!picked.empty()) g_chat_img_input = ws_to_utf8(picked);
-                InvalidateRect(g_hwnd, nullptr, FALSE);
-                return;
-            }
-
-            if (x >= rfx && x <= rfx + rfw) {
-                if (y >= topY + 58 && y <= topY + 88) g_admin_field = 1;
-                else if (y >= topY + 112 && y <= topY + 142) g_admin_field = 2;
-                else if (y >= topY + 166 && y <= topY + 196) g_admin_field = 5;
-                else if (y >= topY + 220 && y <= topY + 252) g_admin_field = 3;
-                else if (y >= topY + 274 && y <= topY + 304) g_admin_field = 4;
-                else if (y >= topY + 316 && y <= topY + 352) {
-                    g_click_pulse = 1.0f;
-                    std::string savedPath = g_chat_path_input;
-
-                    if (savedPath.empty() && !g_chat_url_input.empty()) {
-                        std::wstring outPath;
-                        g_status = std::wstring(L"скачиваю cheat.dll...");
-                        InvalidateRect(g_hwnd, nullptr, FALSE);
-                        if (fetch_cheat_now(g_chat_url_input, outPath)) {
-                            savedPath = ws_to_utf8(outPath);
-                            g_chat_path_input = savedPath;
-                        } else {
-                            g_status = std::wstring(L"ошибка скачивания");
-                        }
-                    }
-
-                    if (Auth::add_chat(g_chat_name_input, savedPath, g_chat_desc_input,
-                                       g_chat_img_input, g_chat_url_input)) {
-                        g_chats = Auth::get_chats();
-                        g_status = std::wstring(L"чит добавлен");
-                    } else {
-                        g_status = std::wstring(L"заполни название и ссылку/путь");
-                    }
-                }
-            }
-        }
-    } else if (g_chat_view && g_selected_chat >= 0 && g_selected_chat < (int)g_chats.size()) {
-        int cw = 760, ch = 460;
-        int cx = 1100 / 2 - cw / 2, cy = 150;
-        if (x >= cx + 30 && x <= cx + 290 && y >= cy + ch - 64 && y <= cy + ch - 20) {
-            g_click_pulse = 1.0f;
-            const ChatItem& c = g_chats[g_selected_chat];
-            std::wstring dll = to_ws(c.filePath);
-            std::wstring url = to_ws(c.url);
-            std::wstring name = to_ws(c.name);
-            inject_async(dll, url, name);
-        } else if (x >= cx + cw - 190 && x <= cx + cw - 30 && y >= cy + ch - 64 && y <= cy + ch - 20) {
-            g_click_pulse = 1.0f;
-            g_chat_view = false;
-        }
+        draw_login(g, W, H);
+        draw_status(g, W, H);
     } else {
-        int leftX = 40, leftY = 220, leftW = 260, leftH = 380;
-        if (x >= leftX && x <= leftX + leftW && y >= leftY + 80 && y <= leftY + leftH - 80) {
-            int idx = (y - (leftY + 80)) / 40;
-            if (idx >= 0 && idx < (int)g_chats.size()) {
-                g_click_pulse = 1.0f;
-                g_selected_chat = idx;
-                g_chat_view = true;
-            }
+        draw_sidebar(g, W, H);
+        draw_topbar(g, W);
+        draw_right(g, W, H);
+        switch (g_screen) {
+            case S_HOME:      draw_home(g, W, H); break;
+            case S_LIBRARY:   draw_library(g, W, H); break;
+            case S_ADMIN:     if (is_admin_user()) draw_admin(g, W, H); else draw_home(g, W, H); break;
+            case S_PROFILE:   draw_profile(g, W, H); break;
+            default:          draw_home(g, W, H); break;
         }
-
-        if (x >= 860 && x <= 930 && y >= 234 && y <= 256) {
-            g_inject_mode = InjectMode::Auto;
-            g_click_pulse = 1.0f;
-        }
-        if (x >= 936 && x <= 1026 && y >= 234 && y <= 256) {
-            g_inject_mode = InjectMode::ManualMap;
-            g_click_pulse = 1.0f;
-        }
-
-        if (x >= 840 && x <= 1060 && y >= 642 && y <= 684) {
-            g_click_pulse = 1.0f;
-            if (g_selected_chat >= 0 && g_selected_chat < (int)g_chats.size()) {
-                const ChatItem& c = g_chats[g_selected_chat];
-                std::wstring dll = to_ws(c.filePath);
-                std::wstring url = to_ws(c.url);
-                std::wstring name = to_ws(c.name);
-                inject_async(dll, url, name);
-            } else {
-                g_status = std::wstring(L"выбери чит слева");
-            }
-        }
-
-        if (x >= 620 && x <= 820 && y >= 642 && y <= 684 && is_admin_user()) {
-            g_click_pulse = 1.0f;
-            g_admin_panel = true;
-            g_admin_field = -1;
-            g_status.clear();
-            Auth::refresh_users(false);
-            Auth::refresh_chats(false);
-        }
+        draw_status(g, W, H);
     }
-    InvalidateRect(g_hwnd, nullptr, FALSE);
+
+    // вывод в HDC
+    Graphics screen(hdc);
+    screen.SetSmoothingMode(SmoothingModeAntiAlias);
+    screen.DrawImage(g_frame_buffer, 0, 0, W, H);
 }
 
-static void append_to_field(std::string& target, const std::wstring& text) {
-    std::string utf8 = ws_to_utf8(text);
-    if (target.size() + utf8.size() > 1000) {
-        size_t room = 1000 > target.size() ? 1000 - target.size() : 0;
-        utf8.resize(room);
-    }
-    target += utf8;
-}
-
-static std::string* current_field() {
-    if (!g_logged) {
-        if (g_field == 0) return &g_user;
-        if (g_field == 1) return &g_email;
-        if (g_field == 2) return &g_pass;
-    } else if (g_admin_panel) {
-        if (g_admin_field == 1) return &g_chat_name_input;
-        if (g_admin_field == 2) return &g_chat_path_input;
-        if (g_admin_field == 3) return &g_chat_desc_input;
-        if (g_admin_field == 4) return &g_chat_img_input;
-        if (g_admin_field == 5) return &g_chat_url_input;
-    }
-    return nullptr;
-}
-
-LRESULT CALLBACK UI::wnd_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+LRESULT CALLBACK UI::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
-    case WM_NCCALCSIZE:
-        return 0;
-
-    case WM_CREATE:
-        g_hwnd = hwnd;
-        load_theme();
-        SetTimer(hwnd, 1, 16, nullptr);
-        InvalidateRect(hwnd, nullptr, FALSE);
-        return 0;
-
-    case WM_TIMER:
-        InvalidateRect(hwnd, nullptr, FALSE);
-        return 0;
-
     case WM_MOUSEMOVE:
-        g_mx = GET_X_LPARAM(lParam);
-        g_my = GET_Y_LPARAM(lParam);
-        return 0;
-
-    case WM_LBUTTONDOWN: {
-        int x = GET_X_LPARAM(lParam);
-        int y = GET_Y_LPARAM(lParam);
-        if (y < 76 && x < 700) {
-            ReleaseCapture();
-            SendMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, 0);
-            return 0;
-        }
-        UI::on_click(x, y);
-        return 0;
-    }
-
-    case WM_ERASEBKGND:
-        return 1;
-
-    case WM_PAINT: {
-        PAINTSTRUCT ps;
-        HDC hdc = BeginPaint(hwnd, &ps);
-        UI::render(hdc);
-        EndPaint(hwnd, &ps);
-        return 0;
-    }
-
-    case WM_CHAR: {
-        wchar_t ch = (wchar_t)wParam;
-        std::string* f = current_field();
-        if (f && ch >= 32) {
-            std::wstring s(1, ch);
-            append_to_field(*f, s);
-        }
-        return 0;
-    }
-
-    case WM_KEYDOWN: {
-        std::string* f = current_field();
-        if (f && wParam == VK_BACK && !f->empty()) {
-            if ((*f)[f->size() - 1] & 0x80) {
-                while (!f->empty() && ((*f)[f->size() - 1] & 0xC0) == 0x80) f->pop_back();
-            }
-            if (!f->empty()) f->pop_back();
-        }
-        return 0;
-    }
-
-    case WM_APP + 1:
+        g_mx = GET_X_LPARAM(lp); g_my = GET_Y_LPARAM(lp);
         InvalidateRect(hwnd, nullptr, FALSE);
         return 0;
-
-    case WM_DESTROY:
-        KillTimer(hwnd, 1);
-        PostQuitMessage(0);
+    case WM_LBUTTONDOWN: {
+        int x = GET_X_LPARAM(lp), y = GET_Y_LPARAM(lp);
+        g_click_pulse = 1.0f;
+        if (g_logged) {
+            // окно
+            if (x >= 1034 && x <= 1070 && y >= 24 && y <= 60) { PostQuitMessage(0); return 0; }
+            if (x >= 985 && x <= 1018 && y >= 24 && y <= 60) { ShowWindow(hwnd, SW_MINIMIZE); return 0; }
+            // навигация
+            for (int i = 0; i < 7; ++i) {
+                Rect row(14, 140 + i*52, 122, 40);
+                if (hit(x, y, row)) {
+                    g_screen = (Screen)i;
+                    if (g_screen == S_PROFILE) g_profile = Profile::load(to_ws(g_acc.username));
+                    if (g_screen == S_ADMIN && !is_admin_user()) g_screen = S_HOME;
+                    InvalidateRect(hwnd, nullptr, FALSE);
+                    return 0;
+                }
+            }
+            // тема
+            if (x >= 14 && x <= 136 && y >= 590 && y <= 634) {
+                g_prev_theme = g_theme;
+                g_theme = (g_theme + 1) % 3;
+                save_theme();
+                InvalidateRect(hwnd, nullptr, FALSE);
+                return 0;
+            }
+            // онлайн-клик → профиль
+            int oy = 108;
+            for (size_t i = 0; i < g_peers.size() && i < 12; ++i, oy += 38) {
+                Rect row(852, oy, 220, 32);
+                if (hit(x, y, row)) {
+                    g_selected_peer = (int)i;
+                    g_screen = S_PROFILE;
+                    InvalidateRect(hwnd, nullptr, FALSE);
+                    return 0;
+                }
+            }
+        } else {
+            // логин
+            int cx = 1100/2 - 170, cy = 170;
+            Rect f1(cx+30, cy+48, 280, 40), f2(cx+30, cy+128, 280, 40);
+            Rect btn(cx+30, cy+200, 280, 42);
+            if (hit(x, y, f1)) { g_field = 0; return 0; }
+            if (hit(x, y, f2)) { g_field = 1; return 0; }
+            if (hit(x, y, btn)) {
+                if (g_field == 0 && !g_user.empty()) {
+                    // простая авторизация (твой auth.cpp)
+                    if (Auth::login(g_user, g_pass)) {
+                        g_logged = true;
+                        g_acc = Auth::current();
+                        g_profile = Profile::load(to_ws(g_acc.username));
+                        Presence::heartbeat(to_ws(g_acc.username), g_profile.favorite_cheat);
+                        g_peers = Presence::fetch();
+                    } else {
+                        g_status = L"неверное имя или пароль";
+                    }
+                }
+                InvalidateRect(hwnd, nullptr, FALSE);
+                return 0;
+            }
+        }
+        InvalidateRect(hwnd, nullptr, FALSE);
         return 0;
     }
-    return DefWindowProcW(hwnd, msg, wParam, lParam);
+    case WM_CHAR: {
+        if (!g_logged) {
+            char c = (char)wp;
+            if (c == '\b') {
+                if (g_field == 0 && !g_user.empty()) g_user.pop_back();
+                if (g_field == 1 && !g_pass.empty()) g_pass.pop_back();
+            } else if (c >= 32 && c < 127) {
+                if (g_field == 0) g_user.push_back(c);
+                if (g_field == 1) g_pass.push_back(c);
+            }
+            InvalidateRect(hwnd, nullptr, FALSE);
+        }
+        return 0;
+    }
+    case WM_APP + 1:
+        g_peers = Presence::fetch();
+        InvalidateRect(hwnd, nullptr, FALSE);
+        return 0;
+    }
+    return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
-int UI::run(HINSTANCE hInst, int nCmdShow) {
-    Gdiplus::GdiplusStartupInput gsi;
-    ULONG_PTR token = 0;
-    Gdiplus::GdiplusStartup(&token, &gsi, nullptr);
+int UI::run(HINSTANCE h, int n) {
+    GdiplusStartupInput si; GdiplusStartup(&g_token, &si, nullptr);
+    load_theme();
 
-    WNDCLASSW wc{};
+    WNDCLASSEXW wc{};
+    wc.cbSize = sizeof(wc);
     wc.lpfnWndProc = UI::wnd_proc;
-    wc.hInstance = hInst;
+    wc.hInstance = h;
     wc.lpszClassName = L"TheWall2UI";
     wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
-    wc.hbrBackground = (HBRUSH)CreateSolidBrush(RGB(10, 11, 16));
-    RegisterClassW(&wc);
+    RegisterClassExW(&wc);
 
-    HWND hwnd = CreateWindowExW(0, L"TheWall2UI", L"The Wall 2.0",
-        WS_POPUP,
-        CW_USEDEFAULT, CW_USEDEFAULT,
-        1100, 700,
-        nullptr, nullptr, hInst, nullptr);
-    if (!hwnd) return 0;
+    g_hwnd = CreateWindowExW(0, L"TheWall2UI", L"The Wall 2.0",
+        WS_POPUP | WS_VISIBLE, 100, 100, 1100, 700, nullptr, nullptr, h, nullptr);
 
-    g_hwnd = hwnd;
-    ShowWindow(hwnd, nCmdShow);
-    UpdateWindow(hwnd);
-    InvalidateRect(hwnd, nullptr, FALSE);
+    SetTimer(g_hwnd, 1, 16, nullptr);
 
-    MSG msg;
-    while (GetMessageW(&msg, nullptr, 0, 0)) {
-        TranslateMessage(&msg);
-        DispatchMessageW(&msg);
+    MSG m;
+    while (GetMessageW(&m, nullptr, 0, 0)) {
+        TranslateMessage(&m);
+        DispatchMessageW(&m);
     }
-
-    Gdiplus::GdiplusShutdown(token);
-    return (int)msg.wParam;
+    GdiplusShutdown(g_token);
+    return 0;
 }
