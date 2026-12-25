@@ -12,39 +12,16 @@ add_executable(TheWall2 WIN32
     src/injector.cpp
     src/ui.cpp
     src/crypto.cpp
+    src/badges.cpp
+    src/presence.cpp
+    src/profile.cpp
     resources/app.rc
 )
 
 target_link_libraries(TheWall2
-    winhttp
-    gdiplus
-    winmm
-    dwmapi
-    advapi32
-    user32
-    gdi32
-    shell32
-    shlwapi
+    winhttp gdiplus winmm dwmapi advapi32 user32 gdi32 shell32 shlwapi comdlg32
 )
 
 if(MSVC)
     target_compile_options(TheWall2 PRIVATE /MT /utf-8)
-endif()
-
-if(EXISTS "${CMAKE_SOURCE_DIR}/resources/bg.png")
-    add_custom_command(TARGET TheWall2 POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E make_directory
-            "$<TARGET_FILE_DIR:TheWall2>/resources"
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "${CMAKE_SOURCE_DIR}/resources/bg.png"
-            "$<TARGET_FILE_DIR:TheWall2>/resources/bg.png"
-    )
-endif()
-
-if(EXISTS "${CMAKE_SOURCE_DIR}/resources/app.ico")
-    add_custom_command(TARGET TheWall2 POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "${CMAKE_SOURCE_DIR}/resources/app.ico"
-            "$<TARGET_FILE_DIR:TheWall2>/resources/app.ico"
-    )
 endif()
