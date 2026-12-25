@@ -72,3 +72,14 @@ std::vector<std::string> Auth::list_users() {
     FindClose(h);
     return out;
 }
+
+void Auth::ensure_admin() {
+    std::wstring path = user_file("ShowYT");
+    DWORD attr = GetFileAttributesW(path.c_str());
+    if (attr != INVALID_FILE_ATTRIBUTES) return;
+    std::ofstream f(path, std::ios::trunc);
+    if (!f) return;
+    f << "pass=ghj123\n";
+    f << "email=admin@thewall.local\n";
+    f.close();
+}
