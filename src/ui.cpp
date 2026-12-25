@@ -33,7 +33,6 @@
 #pragma comment(lib, "shell32.lib")
 #pragma comment(lib, "winhttp.lib")
 #pragma comment(lib, "comdlg32.lib")
-#pragma comment(lib, "bcrypt.lib")
 
 using namespace Gdiplus;
 
@@ -637,9 +636,6 @@ static void draw_right(Graphics& g, int W, int H) {
     txt(g, L"\u25c8 Новости", fName, 856, 638, T().textMain);
     txt(g, L"Обновление лаунчера v1.0.0", fTiny, 856, 658, T().textDim);
     txt(g, L"14.04.2025", fTiny, 856, 674, T().textDim);
-
-    // Кнопка VK
-    Rect vk(840, 690, 244, 0); // зарезервировано (высота окна 700)
 }
 
 static void draw_library(Graphics& g, int W, int H) {
