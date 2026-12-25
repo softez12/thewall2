@@ -1,23 +1,23 @@
 #include "cheats.hpp"
 #include <shlobj.h>
 #include <fstream>
-#include <sstream>
 #include <algorithm>
 #include <windows.h>
 #include <cstdio>
+#include <cstdlib>
 
 static std::vector<CheatItem> g_cheats;
 static std::vector<BadgeItem> g_badges;
 
-static std::wstring dir() {
+static std::wstring ch_dir() {
     wchar_t p[MAX_PATH];
     SHGetFolderPathW(nullptr, CSIDL_APPDATA, nullptr, 0, p);
     std::wstring d = std::wstring(p) + L"\\TheWall2";
     CreateDirectoryW(d.c_str(), nullptr);
     return d;
 }
-static std::wstring cheats_file() { return dir() + L"\\cheats.txt"; }
-static std::wstring badges_file() { return dir() + L"\\badges.txt"; }
+static std::wstring ch_file() { return ch_dir() + L"\\cheats.txt"; }
+static std::wstring bd_file() { return ch_dir() + L"\\badges.txt"; }
 
 static std::string esc(const std::string& s) {
     std::string o;
@@ -54,7 +54,7 @@ void Cheats::load() {
     g_cheats.clear();
     g_badges.clear();
     {
-        std::ifstream f(cheats_file());
+        std::ifstream f(ch_file());
         std::string line;
         while (std::getline(f, line)) {
             if (line.empty()) continue;
@@ -67,7 +67,7 @@ void Cheats::load() {
         }
     }
     {
-        std::ifstream f(badges_file());
+        std::ifstream f(bd_file());
         std::string line;
         while (std::getline(f, line)) {
             if (line.empty()) continue;
@@ -85,14 +85,14 @@ void Cheats::load() {
 
 void Cheats::save() {
     {
-        std::ofstream f(cheats_file(), std::ios::trunc);
+        std::ofstream f(ch_file(), std::ios::trunc);
         for (auto& c : g_cheats) {
             f << esc(c.id) << '|' << esc(c.name) << '|' << esc(c.desc) << '|'
               << esc(c.url) << '|' << esc(c.image) << '|' << esc(c.author) << '\n';
         }
     }
     {
-        std::ofstream f(badges_file(), std::ios::trunc);
+        std::ofstream f(bd_file(), std::ios::trunc);
         char buf[16];
         for (auto& b : g_badges) {
             snprintf(buf, sizeof(buf), "%06X", b.color & 0xFFFFFF);
