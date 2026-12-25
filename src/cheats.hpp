@@ -10,14 +10,15 @@ struct CheatItem {
     std::string name;
     std::string desc;
     std::string url;
-    std::string image;   // путь к скриншоту
+    std::string image;
     std::string author;
 };
 
 struct BadgeItem {
     std::string id;
     std::string label;
-    unsigned int color;  // 0xRRGGBB
+    unsigned int color;
+    int shape; // 0 круг, 1 ромб, 2 шестиугольник
 };
 
 namespace Cheats {
