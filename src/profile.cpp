@@ -51,6 +51,9 @@ Profile::Data Profile::load(const std::wstring& user) {
         else if (k == "avatar_image") d.avatar_image = v;
         else if (k == "banner_image") d.banner_image = v;
         else if (k == "avatar_shape") d.avatar_shape = to_int(v, 0);
+        else if (k == "ui_radius") d.ui_radius = to_int(v, 1);
+        else if (k == "ui_glass") d.ui_glass = to_int(v, 1);
+        else if (k == "ui_glow") d.ui_glow = to_int(v, 1);
         else if (k == "accent_pref") d.accent_pref = to_int(v, 0);
         else if (k == "bg_intensity") d.bg_intensity = to_int(v, 1);
         else if (k == "theme_pref") d.theme_pref = v;
@@ -85,6 +88,9 @@ bool Profile::save(const std::wstring& user, const Data& d) {
     body += "avatar_image=" + d.avatar_image + "\n";
     body += "banner_image=" + d.banner_image + "\n";
     body += "avatar_shape=" + std::to_string(d.avatar_shape) + "\n";
+    body += "ui_radius=" + std::to_string(d.ui_radius) + "\n";
+    body += "ui_glass=" + std::to_string(d.ui_glass) + "\n";
+    body += "ui_glow=" + std::to_string(d.ui_glow) + "\n";
     body += "accent_pref=" + std::to_string(d.accent_pref) + "\n";
     body += "bg_intensity=" + std::to_string(d.bg_intensity) + "\n";
     body += "theme_pref=" + d.theme_pref + "\n";

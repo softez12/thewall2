@@ -49,6 +49,9 @@ std::wstring event_text();   // сообщение для тоста
 std::wstring status();       // текущий статус для интерфейса
 int  state();                // 0 idle, 1 busy, 2 ok, 3 error
 
+// Диагностика: стучимся в /api/health и рассказываем, что ответил сервер.
+void probe_server();
+
 void shutdown();
 
 } // namespace Api

@@ -19,6 +19,7 @@ namespace Api {
 namespace {
 
 const std::wstring kDefaultServer = L"https://setting-ixib.onrender.com";
+std::atomic<bool> g_api_missing{false};   // на сервере нет /api/* — не долбим его каждым входом
 
 std::mutex g_mx;                  // защищает g_base/g_token/g_status/g_auto/g_pull
 std::wstring g_base;
@@ -232,6 +233,7 @@ void set_base_url(const std::wstring& url) {
     {
         std::lock_guard<std::mutex> lk(g_mx);
         g_base = url;
+        g_api_missing = false;
         while (!g_base.empty() && g_base.back() == L'/') g_base.pop_back();
         g_status = g_base.empty() ? L"сервер не настроен" : L"адрес сохранён";
         save_config_locked();
@@ -288,6 +290,7 @@ void remove_cheat(const std::string& id) {
 
 void request_pull() {
     if (!has_server()) return;
+    if (g_api_missing.load()) return;
     if (g_state.load() == 1) return;
     g_state = 1;
     set_status(L"скачиваем список с сервера…");
@@ -303,7 +306,11 @@ void request_pull() {
             g_status = L"список получен";
         } else {
             g_state = 3;
-            g_status = err.empty() ? (L"ошибка сервера: " + std::to_wstring(code)) : err;
+            if (code == 404) {
+                g_api_missing = true;
+                g_status = L"на сервере нет /api/cheats — там запущен не server/app.py";
+            } else
+                g_status = err.empty() ? (L"ошибка сервера: " + std::to_wstring(code)) : err;
             g_event_text = g_status;
             g_event = 3;
         }
@@ -448,6 +455,38 @@ void request_presence() {
 std::string presence_text() {
     std::lock_guard<std::mutex> lk(g_pres_mx);
     return g_pres_text;
+}
+
+void probe_server() {
+    if (!has_server()) {
+        std::lock_guard<std::mutex> lk(g_mx);
+        g_event_text = L"адрес сервера не задан";
+        g_event = 3;
+        return;
+    }
+    set_status(L"проверяем сервер…");
+    std::thread([]() {
+        DWORD code = 0;
+        std::wstring err;
+        std::string body = http_call(L"GET", L"/api/health", "", code, err);
+        DWORD code2 = 0;
+        std::wstring err2;
+        std::string cheats = http_call(L"GET", L"/api/cheats", "", code2, err2);
+        std::wstring msg;
+        if (code == 0) msg = L"сервер не отвечает: " + err;
+        else {
+            msg = L"/api/health → " + std::to_wstring(code);
+            msg += L" · /api/cheats → " + (code2 ? std::to_wstring(code2) : std::wstring(L"нет связи"));
+            if (code2 == 200) msg += L" · API работает";
+            else if (code2 == 404) msg += L" · на сервере не запущен server/app.py";
+            else if (code2 == 401) msg += L" · нужен токен (API_TOKEN)";
+        }
+        std::lock_guard<std::mutex> lk(g_mx);
+        g_state = (code2 == 200) ? 2 : 3;
+        g_status = msg;
+        g_event_text = msg;
+        g_event = (code2 == 200) ? 1 : 3;
+    }).detach();
 }
 
 int tick() {

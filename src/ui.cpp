@@ -108,7 +108,8 @@ enum SpotId {
     SP_SET_THEME = 120,    // 120..125
     SP_SET_ROW = 130,      // 130..135
     SP_SET_MODE = 140,     // 140..141
-    SP_SET_FOLDER = 144, SP_SET_RESET, SP_SET_DLL, SP_SET_LAUNCH,
+    SP_SET_FOLDER = 144, SP_SET_RESET, SP_SET_TEST, SP_SET_LAUNCH,
+    SP_SET_UI = 150,          // 150..158 — стиль интерфейса (3 ряда по 3)
     SP_ABOUT_LINK = 150,   // 150..151
     SP_QUICK_N = 3,
     SP_ONLINE_N = 5,
@@ -146,6 +147,9 @@ int  g_banner_style = 0;
 // тонкая настройка темы
 int  g_accent_pref = 0;      // 0 — родной акцент темы, 1..6 — свой
 int  g_bg_intensity = 1;     // 0 мягкий / 1 обычный / 2 насыщенный
+int  g_ui_rad = 1;           // 0 острые / 1 обычные / 2 круглые скругления
+int  g_ui_glass = 1;         // 0 плотные панели / 2 прозрачные
+int  g_ui_glow = 1;          // 0 тихое свечение / 2 яркое
 
 // просмотр чужого профиля
 std::wstring g_view_user;
@@ -490,6 +494,9 @@ void reload_profile() {
     g_banner_style = g_profile.banner % 4;
     g_accent_pref = g_profile.accent_pref % 7;
     g_bg_intensity = g_profile.bg_intensity % 3;
+    g_ui_rad = g_profile.ui_radius % 3;
+    g_ui_glass = g_profile.ui_glass % 3;
+    g_ui_glow = g_profile.ui_glow % 3;
 }
 
 // текст визитки -> в профиль (пишется сразу, «Сохранить» тоже не мешает)
@@ -773,11 +780,12 @@ void layout_profile() {
         set_spot(SP_PROF_COLOR + i,     R(576.f + i * 34.f, 292.f, 26.f, 26.f));
         set_spot(SP_PROF_COLOR + 8 + i, R(576.f + i * 34.f, 322.f, 26.f, 26.f));
     }
-    for (int i = 0; i < 3; ++i) set_spot(SP_PROF_FRAME + i,     R(848.f + i * 76.f, 292.f, 72.f, 26.f));
-    for (int i = 0; i < 2; ++i) set_spot(SP_PROF_FRAME + 3 + i, R(848.f + i * 76.f, 324.f, 72.f, 26.f));
-    for (int i = 0; i < 4; ++i) set_spot(SP_PROF_NICK + i,     R(576.f + i * 58.f, 374.f, 54.f, 26.f));
-    for (int i = 0; i < 4; ++i) set_spot(SP_PROF_NICK + 4 + i, R(576.f + i * 58.f, 406.f, 54.f, 26.f));
-    for (int i = 0; i < 3; ++i) set_spot(SP_PROF_BG + i, R(576.f + i * 78.f, 460.f, 74.f, 26.f));
+    for (int i = 0; i < 4; ++i) set_spot(SP_PROF_FRAME + i,     R(848.f + i * 52.f, 292.f, 48.f, 24.f));
+    for (int i = 0; i < 4; ++i) set_spot(SP_PROF_FRAME + 4 + i, R(848.f + i * 52.f, 320.f, 48.f, 24.f));
+    for (int i = 0; i < 4; ++i) set_spot(SP_PROF_NICK + i,     R(576.f + i * 58.f, 372.f, 54.f, 24.f));
+    for (int i = 0; i < 4; ++i) set_spot(SP_PROF_NICK + 4 + i, R(576.f + i * 58.f, 400.f, 54.f, 24.f));
+    for (int i = 0; i < 4; ++i) set_spot(SP_PROF_NICK + 8 + i, R(576.f + i * 58.f, 428.f, 54.f, 24.f));
+    for (int i = 0; i < 3; ++i) set_spot(SP_PROF_BG + i, R(576.f + i * 78.f, 480.f, 74.f, 24.f));
     for (int i = 0; i < 3; ++i) set_spot(SP_PROF_SHAPE + i, R(848.f + i * 70.f, 372.f, 66.f, 22.f));
     set_spot(SP_PROF_AVATAR_IMG, R(848.f, 492.f, 102.f, 22.f));
     set_spot(SP_PROF_SAVE, R(576.f, 524.f, 232.f, 44.f));
@@ -884,7 +892,10 @@ void layout_settings() {
     for (int i = 0; i < 3; ++i) set_spot(SP_SET_ROW + i, R(568.f, 384.f + i * 40.f, 44.f, 24.f));
     set_spot(SP_SET_MODE + 0, R(672.f, 392.f, 180.f, 38.f));
     set_spot(SP_SET_MODE + 1, R(860.f, 392.f, 180.f, 38.f));
-    set_spot(SP_SET_DLL, R(868.f, 456.f, 188.f, 34.f));
+    set_spot(SP_SET_TEST, R(868.f, 456.f, 188.f, 34.f));
+    for (int r = 0; r < 3; ++r)
+        for (int i = 0; i < 3; ++i)
+            set_spot(SP_SET_UI + r * 3 + i, R(376.f + i * 62.f, 504.f + r * 28.f, 58.f, 21.f));
     set_spot(SP_SET_LAUNCH, R(672.f, 536.f, 384.f, 44.f));
     set_spot(SP_SET_FOLDER, R(224.f, 590.f, 200.f, 34.f));
     set_spot(SP_SET_RESET, R(436.f, 590.f, 172.f, 34.f));
@@ -1008,6 +1019,9 @@ void update_animations() {
         g_T.accent = a;
         g_T.accent2 = th::tone(a, 0.42f);
     }
+    // сила свечения интерфейса
+    if (g_ui_glow == 0) g_T.glow = std::max(10, g_T.glow - 18);
+    else if (g_ui_glow == 2) g_T.glow = std::min(150, g_T.glow + 22);
     // насыщенность фона
     if (g_bg_intensity == 0) {
         g_T.bgTop = th::mix(g_T.bgTop, g_T.bgMid, 0.35f);
@@ -1429,10 +1443,24 @@ void draw_background(Graphics& g, int cw, int ch) {
 
 // ============================== виджеты ==============================
 
+// настройки «формы» интерфейса из профиля
+float ui_rad(float rad) {
+    float k = (g_ui_rad == 0) ? 0.45f : (g_ui_rad == 2 ? 1.7f : 1.f);
+    float out = rad * k;
+    return out > 26.f ? 26.f : out;
+}
+int ui_alpha(int base, float k) {
+    int a = (int)(base * k);
+    return a < 30 ? 30 : (a > 255 ? 255 : a);
+}
+
 void card(Graphics& g, R r, float rad = 14.f, bool accentBorder = false, float lift = 0.f) {
     R rr = r.offset(0.f, -lift);
+    rad = ui_rad(rad);
+    float glass = (g_ui_glass == 0) ? 1.f : (g_ui_glass == 2 ? 0.72f : 0.9f);
     draw::shadow(g, rr, rad, 5.f, 10.f, 70);
-    draw::vgrad(g, rr, rad, th::tone(g_T.panelHi, 0.04f), g_T.panel);
+    draw::vgrad(g, rr, rad, th::with_alpha(th::tone(g_T.panelHi, 0.04f), ui_alpha(255, glass)),
+                th::with_alpha(g_T.panel, ui_alpha(255, glass)));
     Color border = accentBorder ? th::with_alpha(g_T.accent, 120) : th::with_alpha(g_T.border, 70);
     draw::stroke_round(g, rr, rad, border, 1.f);
     // блик сверху
@@ -1620,8 +1648,28 @@ void avatar(Graphics& g, R r, const std::wstring& name, int colorIdx, int frame,
         draw::stroke_round(g, r.grow(2.f + p * 2.f), rad + 2.f + p * 2.f,
                            th::with_alpha(th::mix(g_T.accent, base, 0.4f), (int)(120 + 90 * p)), 1.6f);
         draw::stroke_round(g, r, rad, Color(255, 255, 255, 255), 1.2f);
+    } else if (frame == 5) {
+        // золото: двойное кольцо с тёплым свечением
+        draw::glow(g, r, rad, th::rgb(255, 196, 84), 0.5f * g_T.glow / 100.f, 3);
+        draw::stroke_round(g, r, rad, th::rgb(255, 214, 120), 2.2f);
+        draw::stroke_round(g, r.inset(3.5f), rad - 3.5f, th::with_alpha(th::rgb(255, 176, 48), 200), 1.2f);
+    } else if (frame == 6) {
+        // неон: пульсирующая обводка в два цвета
+        float p = 0.5f + 0.5f * std::sin(g_time_anim * 3.f);
+        draw::glow(g, r, rad, g_T.accent2, (0.35f + 0.45f * p) * g_T.glow / 100.f, 3);
+        draw::stroke_round(g, r, rad, th::with_alpha(g_T.accent2, (int)(170 + 70 * p)), 2.f);
+        draw::stroke_round(g, r, rad, th::with_alpha(g_T.accent, (int)(120 + 60 * (1.f - p))), 1.f);
+    } else if (frame == 7) {
+        // хром: металлический градиент по кругу
+        LinearGradientBrush br(PointF(r.x, r.y), PointF(r.right(), r.bottom()),
+                               th::rgb(240, 244, 250), th::rgb(148, 158, 176));
+        Pen p(&br, 2.6f);
+        GraphicsPath rp;
+        draw::round_path(rp, r, rad);
+        g.DrawPath(&p, &rp);
+        draw::stroke_round(g, r.inset(3.f), rad - 3.f, th::with_alpha(Color(255, 255, 255, 255), 70), 1.f);
     } else {
-        // frame >= 5 — «звезда»: тонкая рамка + блик
+        // frame >= 8 — «звезда»: тонкая рамка + блик
         draw::stroke_round(g, r, rad, th::with_alpha(th::tone(base, 0.5f), 230), 1.4f);
         draw::stroke_round(g, r.inset(3.f), rad - 3.f, th::with_alpha(g_T.accent, 90), 1.f);
     }
@@ -1796,7 +1844,7 @@ void draw_sidebar(Graphics& g) {
         g.FillEllipse(&b, x, tb.bottom() - 18.f, 5.f, 5.f);
     }
 
-    draw::text_px(g, L"v3.6", 9, false, R(20.f, (float)VH - 30.f, 100.f, 16.f),
+    draw::text_px(g, L"v3.7", 9, false, R(20.f, (float)VH - 30.f, 100.f, 16.f),
                   th::with_alpha(g_T.textDim, 150));
     draw::text_px(g, L"build 2026", 9, false, R(20.f, (float)VH - 30.f, 140.f, 16.f),
                   th::with_alpha(g_T.textDim, 110), AX::Far);
@@ -2276,6 +2324,50 @@ void draw_nick(Graphics& g, const std::wstring& nick, R box, int effect) {
         Color b = th::mix(g_T.accent2, Color(255, 80, 220, 255), 0.5f + 0.5f * std::cos(g_time_anim * 1.5f));
         LinearGradientBrush br(PointF(box.x, box.y), PointF(box.x + 260.f, box.bottom()), a, b);
         g.DrawString(nick.c_str(), -1, f, box.to_rectf(), draw::fmt(AX::Near, AY::Center, true), &br);
+        break;
+    }
+    case 8: {
+        // огонь: тёплый градиент + пульсирующее свечение снизу
+        float p = 0.5f + 0.5f * std::sin(g_time_anim * 4.f);
+        for (int i = 3; i >= 1; --i) {
+            SolidBrush glow(th::with_alpha(th::rgb(255, 140, 40), (int)(10 + 14 * p)));
+            g.DrawString(nick.c_str(), -1, f, box.offset(0.f, (float)i * 1.2f).to_rectf(),
+                         draw::fmt(AX::Near, AY::Center, true), &glow);
+        }
+        LinearGradientBrush br(PointF(box.x, box.y), PointF(box.x, box.bottom()),
+                               th::rgb(255, 232, 120), th::rgb(255, 96, 24));
+        g.DrawString(nick.c_str(), -1, f, box.to_rectf(), draw::fmt(AX::Near, AY::Center, true), &br);
+        break;
+    }
+    case 9: {
+        // лёд: голубой градиент + белая кромка
+        SolidBrush sh(th::with_alpha(th::rgb(120, 220, 255), 120));
+        g.DrawString(nick.c_str(), -1, f, box.offset(0.8f, 1.2f).to_rectf(),
+                     draw::fmt(AX::Near, AY::Center, true), &sh);
+        LinearGradientBrush br(PointF(box.x, box.y), PointF(box.x + 180.f, box.bottom()),
+                               th::rgb(240, 252, 255), th::rgb(96, 190, 255));
+        g.DrawString(nick.c_str(), -1, f, box.to_rectf(), draw::fmt(AX::Near, AY::Center, true), &br);
+        break;
+    }
+    case 10: {
+        // хром: светлая полоса пробегает по тексту
+        float t = 0.5f + 0.5f * std::sin(g_time_anim * 1.6f);
+        Color a = th::mix(th::rgb(226, 232, 240), Color(255, 255, 255, 255), t);
+        Color b = th::mix(th::rgb(120, 132, 150), th::rgb(200, 210, 226), t);
+        LinearGradientBrush br(PointF(box.x, box.y), PointF(box.x + 220.f, box.bottom()), a, b);
+        g.DrawString(nick.c_str(), -1, f, box.to_rectf(), draw::fmt(AX::Near, AY::Center, true), &br);
+        break;
+    }
+    case 11: {
+        // пиксель: три «сдвинутых» копии со ступенчатым смещением
+        SolidBrush c1(th::with_alpha(g_T.accent2, 150));
+        SolidBrush c2(th::with_alpha(g_T.accent, 150));
+        g.DrawString(nick.c_str(), -1, f, box.offset(-2.f, 2.f).to_rectf(),
+                     draw::fmt(AX::Near, AY::Center, true), &c1);
+        g.DrawString(nick.c_str(), -1, f, box.offset(2.f, -2.f).to_rectf(),
+                     draw::fmt(AX::Near, AY::Center, true), &c2);
+        SolidBrush w(g_T.light ? g_T.textMain : Color(255, 255, 255, 255));
+        g.DrawString(nick.c_str(), -1, f, box.to_rectf(), draw::fmt(AX::Near, AY::Center, true), &w);
         break;
     }
     default: {
@@ -2789,10 +2881,11 @@ void draw_profile(Graphics& g) {
     }
 
     // эффект ника (8)
-    draw::text_px(g, L"Эффект ника", 10, true, R(576.f, 356.f, 220.f, 14.f), g_T.textMain);
-    const wchar_t* effects[8] = { L"Обыч.", L"Град.", L"Неон", L"Глитч",
-                                  L"Золото", L"Тень", L"Контур", L"Радуга" };
-    for (int i = 0; i < 8; ++i) {
+    draw::text_px(g, L"Эффект ника", 10, true, R(576.f, 354.f, 220.f, 14.f), g_T.textMain);
+    const wchar_t* effects[12] = { L"Обыч.", L"Град.", L"Неон", L"Глитч",
+                                   L"Золото", L"Тень", L"Контур", L"Радуга",
+                                   L"Огонь", L"Лёд", L"Хром", L"Пиксель" };
+    for (int i = 0; i < 12; ++i) {
         R b = spot_rect(SP_PROF_NICK + i);
         bool sel = g_profile.nick_effect == i;
         float h = hot(SP_PROF_NICK + i);
@@ -2805,7 +2898,7 @@ void draw_profile(Graphics& g) {
     }
 
     // фон карточки
-    draw::text_px(g, L"Фон профиля", 10, true, R(576.f, 442.f, 220.f, 14.f), g_T.textMain);
+    draw::text_px(g, L"Фон профиля", 10, true, R(576.f, 460.f, 220.f, 14.f), g_T.textMain);
     const wchar_t* bgs[3] = { L"Градиент", L"Полосы", L"Точки" };
     for (int i = 0; i < 3; ++i) {
         R b = spot_rect(SP_PROF_BG + i);
@@ -2821,8 +2914,9 @@ void draw_profile(Graphics& g) {
 
     // правая колонка
     draw::text_px(g, L"Рамка аватара", 10, true, R(848.f, 272.f, 216.f, 14.f), g_T.textMain);
-    const wchar_t* frames[5] = { L"Тонкая", L"Двойная", L"Свечение", L"Градиент", L"Пульс" };
-    for (int i = 0; i < 5; ++i) {
+    const wchar_t* frames[8] = { L"Тонкая", L"Двойная", L"Свечение", L"Градиент",
+                                 L"Пульс", L"Золото", L"Неон", L"Хром" };
+    for (int i = 0; i < 8; ++i) {
         R b = spot_rect(SP_PROF_FRAME + i);
         bool sel = g_profile.avatar_frame == i;
         float h = hot(SP_PROF_FRAME + i);
@@ -2830,7 +2924,7 @@ void draw_profile(Graphics& g) {
                                         : th::with_alpha(g_T.overlay, (int)(8 + 16 * h)));
         draw::stroke_round(g, b, 8.f, sel ? th::with_alpha(g_T.accent, 180)
                                           : th::with_alpha(g_T.border, (int)(70 + 60 * h)), 1.f);
-        draw::text_px(g, frames[i], 8, true, b,
+        draw::text_px(g, frames[i], 7, true, b,
                       sel ? Color(255, 255, 255, 255) : th::mix(g_T.textDim, g_T.textMain, h), AX::Center);
     }
 
@@ -3255,16 +3349,32 @@ void draw_settings(Graphics& g) {
 
     draw::hairline(g, beh.x + 22.f, 500.f, beh.right() - 22.f, 500.f,
                    th::with_alpha(g_T.overlay, 16));
-    draw::text_px(g, L"ГОРЯЧИЕ КЛАВИШИ", 8, true, R(beh.x + 22.f, 510.f, 200.f, 14.f),
+    draw::text_px(g, L"СТИЛЬ ИНТЕРФЕЙСА", 8, true, R(beh.x + 22.f, 486.f, 200.f, 12.f),
                   th::with_alpha(g_T.textDim, 190));
-    const wchar_t* keys[3] = {
-        L"Enter — подтвердить · Esc — закрыть",
-        L"Tab — следующее поле · Ctrl+V — вставить",
-        L"Wheel — прокрутка списков"
-    };
-    for (int i = 0; i < 3; ++i) {
-        draw::text_px(g, keys[i], 8, false, R(beh.x + 22.f, 530.f + i * 16.f, beh.w - 44.f, 16.f),
-                      th::with_alpha(g_T.textDim, 160));
+    {
+        struct UIDef { const wchar_t* title; const wchar_t* opts[3]; int* val; };
+        UIDef ui[3] = {
+            { L"Скругления", { L"Острые", L"Обычные", L"Круглые" }, &g_ui_rad },
+            { L"Стекло",     { L"Плотно", L"Обычно",  L"Прозрачно" }, &g_ui_glass },
+            { L"Свечение",   { L"Тихо",   L"Норма",   L"Ярко" }, &g_ui_glow },
+        };
+        for (int r = 0; r < 3; ++r) {
+            float y = 504.f + r * 28.f;
+            draw::text_px(g, ui[r].title, 8, true, R(beh.x + 22.f, y, 140.f, 21.f),
+                          th::with_alpha(g_T.textMain, 220));
+            for (int i = 0; i < 3; ++i) {
+                R b = spot_rect(SP_SET_UI + r * 3 + i);
+                bool sel = (*ui[r].val % 3) == i;
+                float h = hot(SP_SET_UI + r * 3 + i);
+                draw::fill_round(g, b, 7.f, sel ? th::with_alpha(g_T.accent, 70)
+                                                : th::with_alpha(g_T.overlay, (int)(8 + 16 * h)));
+                draw::stroke_round(g, b, 7.f, sel ? th::with_alpha(g_T.accent, 190)
+                                                  : th::with_alpha(g_T.border, (int)(60 + 50 * h)), 1.f);
+                draw::text_px(g, ui[r].opts[i], 7, true, b,
+                              sel ? Color(255, 255, 255, 255)
+                                  : th::mix(g_T.textDim, g_T.textMain, h), AX::Center);
+            }
+        }
     }
 
     ghost_button(g, spot_rect(SP_SET_FOLDER), L"Папка данных", hot(SP_SET_FOLDER), icons::Id::Folder);
@@ -3290,13 +3400,12 @@ void draw_settings(Graphics& g) {
                       sel ? Color(255, 255, 255, 255) : th::mix(g_T.textDim, g_T.textMain, h));
     }
 
-    draw::text_px(g, L"DLL", 8, true, R(inj.x + 24.f, 462.f, 60.f, 18.f),
+    // как инжектить: DLL берётся из карточки чита в библиотеке
+    draw::text_px(g, L"DLL чита", 8, true, R(inj.x + 24.f, 456.f, 90.f, 18.f),
                   th::with_alpha(g_T.textDim, 200));
-    std::wstring dll = resolve_dll();
-    std::wstring name = dll.empty() ? L"не выбрана" : dll.substr(dll.find_last_of(L'\\') + 1);
-    draw::text_px(g, name.c_str(), 9, false, R(inj.x + 60.f, 462.f, 150.f, 18.f),
-                  dll.empty() ? th::with_alpha(g_T.danger, 190) : g_T.textMain);
-    ghost_button(g, spot_rect(SP_SET_DLL), L"Выбрать", hot(SP_SET_DLL), icons::Id::Folder);
+    draw::text_px(g, L"берётся из карточки в библиотеке", 8, false,
+                  R(inj.x + 24.f, 472.f, 200.f, 16.f), th::with_alpha(g_T.textDim, 150));
+    ghost_button(g, spot_rect(SP_SET_TEST), L"Проверить", hot(SP_SET_TEST), icons::Id::Globe);
 
     bool running = g_cs2;
     R st(inj.x + 22.f, 492.f, inj.w - 44.f, 26.f);
@@ -3621,14 +3730,6 @@ void install_cheat(const std::string& id) {
     save_profile_silent();
 }
 
-void choose_dll() {
-    std::wstring dll = browse_file(L"DLL чита (*.dll)\0*.dll\0Все файлы\0*.*\0", L"Выберите DLL чита");
-    if (dll.empty()) return;
-    g_profile.favorite_dll = U(dll);
-    save_profile_silent();
-    toast(L"DLL сохранена");
-}
-
 void reset_profile_settings() {
     int keepColor = g_profile.avatar_color;
     (void)keepColor;
@@ -3822,7 +3923,7 @@ void on_click(float x, float y) {
             if (spot_hit(SP_PROF_COLOR + i, x, y)) {
                 g_profile.avatar_color = i; save_profile_silent(); return;
             }
-        for (int i = 0; i < 5; ++i)
+        for (int i = 0; i < 8; ++i)
             if (spot_hit(SP_PROF_FRAME + i, x, y)) {
                 g_profile.avatar_frame = i; save_profile_silent(); return;
             }
@@ -3855,7 +3956,7 @@ void on_click(float x, float y) {
             }
             return;
         }
-        for (int i = 0; i < 8; ++i)
+        for (int i = 0; i < 12; ++i)
             if (spot_hit(SP_PROF_NICK + i, x, y)) {
                 g_profile.nick_effect = i; save_profile_silent(); return;
             }
@@ -4036,7 +4137,16 @@ void on_click(float x, float y) {
         for (int i = 0; i < 2; ++i) {
             if (spot_hit(SP_SET_MODE + i, x, y)) { set_mode(i == 0 ? InjectMode::Auto : InjectMode::ManualMap); return; }
         }
-        if (spot_hit(SP_SET_DLL, x, y)) { choose_dll(); return; }
+        if (spot_hit(SP_SET_TEST, x, y)) { Api::probe_server(); return; }
+        for (int r = 0; r < 3; ++r)
+            for (int i = 0; i < 3; ++i)
+                if (spot_hit(SP_SET_UI + r * 3 + i, x, y)) {
+                    if (r == 0) { g_profile.ui_radius = i; g_ui_rad = i; }
+                    else if (r == 1) { g_profile.ui_glass = i; g_ui_glass = i; }
+                    else { g_profile.ui_glow = i; g_ui_glow = i; }
+                    save_profile_silent();
+                    return;
+                }
         if (spot_hit(SP_SET_LAUNCH, x, y)) { start_injection(false); return; }
         if (spot_hit(SP_SET_FOLDER, x, y)) { open_folder(io::appdata_dir()); return; }
         if (spot_hit(SP_SET_RESET, x, y)) { reset_profile_settings(); return; }

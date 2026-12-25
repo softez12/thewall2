@@ -30,6 +30,9 @@ struct Data {
     int avatar_shape = 0;       // 0 круг, 1 скруглённый квадрат, 2 «суперэллипс»
     int accent_pref = 0;        // 0 — цвет темы, 1..6 — свой акцент
     int bg_intensity = 1;       // 0 мягкий, 1 обычный, 2 насыщенный фон
+    int ui_radius = 1;          // скругления интерфейса: 0 острые, 1 обычные, 2 круглые
+    int ui_glass = 1;           // «стекло» панелей: 0 плотно, 1 обычно, 2 прозрачно
+    int ui_glow = 1;            // сила свечения: 0 тихо, 1 обычно, 2 ярко
     std::string theme_pref;
     std::vector<std::string> tags;
     std::vector<std::string> favorites;   // id чит-элементов в избранном
