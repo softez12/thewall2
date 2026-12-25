@@ -1115,7 +1115,10 @@ LRESULT CALLBACK UI::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                         g_logged = true;
                         g_acc = Auth::current();
                         g_profile = Profile::load(to_ws(g_acc.username));
-                        Presence::heartbeat(to_ws(g_acc.username), g_profile.favorite_cheat);
+                        Presence::heartbeat(
+                            to_ws(g_acc.username),
+                            to_ws(std::string(g_profile.favorite_cheat))
+                        );
                         g_peers = Presence::fetch();
                         g_status = L"вы вошли";
                     } else g_status = L"неверное имя или пароль";
