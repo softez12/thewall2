@@ -1,23 +1,33 @@
 #include "crypto.hpp"
+#include <windows.h>
 #include <bcrypt.h>
 #include <vector>
-#pragma comment(lib,"bcrypt.lib")
-std::string sha256(const std::string& d) {
-    BCRYPT_ALG_HANDLE a = nullptr;
-    BCRYPT_HASH_HANDLE h = nullptr;
-    DWORD cd = 0, cb = 0, co = 0;
-    std::vector<BYTE> obj, hash;
-    BCryptOpenAlgorithmProvider(&a, BCRYPT_SHA256_ALGORITHM, nullptr, 0);
-    BCryptGetProperty(a, BCRYPT_OBJECT_LENGTH, (PUCHAR)&co, sizeof(DWORD), &cd, 0);
-    BCryptGetProperty(a, BCRYPT_HASH_LENGTH, (PUCHAR)&cb, sizeof(DWORD), &cd, 0);
-    obj.resize(co); hash.resize(cb);
-    BCryptCreateHash(a, &h, obj.data(), co, nullptr, 0, 0);
-    BCryptHashData(h, (PUCHAR)d.data(), (ULONG)d.size(), 0);
-    BCryptFinishHash(h, hash.data(), cb, 0);
-    BCryptDestroyHash(h);
-    BCryptCloseAlgorithmProvider(a, 0);
-    std::string o;
-    const char* x = "0123456789abcdef";
-    for (BYTE b : hash) { o.push_back(x[b >> 4]); o.push_back(x[b & 15]); }
-    return o;
+
+#pragma comment(lib, "bcrypt.lib")
+
+std::string Crypto::sha256(const std::string& data) {
+    BCRYPT_ALG_HANDLE hAlg = nullptr;
+    BCRYPT_HASH_HANDLE hHash = nullptr;
+    DWORD objLen = 0, cbData = 0, hashLen = 0;
+    std::string result;
+
+    if (BCryptOpenAlgorithmProvider(&hAlg, BCRYPT_SHA256_ALGORITHM, nullptr, 0) != 0)
+        return result;
+    BCryptGetProperty(hAlg, BCRYPT_OBJECT_LENGTH, (PUCHAR)&objLen, sizeof(objLen), &cbData, 0);
+    BCryptGetProperty(hAlg, BCRYPT_HASH_LENGTH, (PUCHAR)&hashLen, sizeof(hashLen), &cbData, 0);
+
+    std::vector<UCHAR> obj(objLen);
+    std::vector<UCHAR> hash(hashLen);
+    if (BCryptCreateHash(hAlg, &hHash, obj.data(), objLen, nullptr, 0, 0) == 0) {
+        BCryptHashData(hHash, (PUCHAR)data.data(), (ULONG)data.size(), 0);
+        BCryptFinishHash(hHash, hash.data(), hashLen, 0);
+        static const char* hex = "0123456789abcdef";
+        for (UCHAR c : hash) {
+            result.push_back(hex[c >> 4]);
+            result.push_back(hex[c & 15]);
+        }
+        BCryptDestroyHash(hHash);
+    }
+    BCryptCloseAlgorithmProvider(hAlg, 0);
+    return result;
 }
