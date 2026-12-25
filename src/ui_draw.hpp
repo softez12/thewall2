@@ -205,6 +205,12 @@ inline void text(Graphics& g, const wchar_t* s, Font* f, R box, Color c,
     const int bold = (style & FontStyleBold) ? 1 : 0;
     const int italic = (style & FontStyleItalic) ? 1 : 0;
 
+    // Цвет квантуем: анимированные цвета (hover, затухание) иначе создавали
+    // новую растеризацию каждый кадр и раздували кэш.
+    auto qc = [](BYTE v) { int q = ((v + 4) / 8) * 8; return (BYTE)(q > 255 ? 252 : q); };
+    Color cq(qc(c.GetA()), qc(c.GetR()), qc(c.GetG()), qc(c.GetB()));
+    c = cq;
+
     wchar_t kb[96];
     swprintf(kb, 96, L"\x1%08X|%d|%d|%d|%d|%d|%d|%d|%d|%d",
              (unsigned)c.GetValue(), px, bold, italic, bw, bh,
@@ -327,39 +333,145 @@ inline Color with_alpha_c(Color base, int a) {
     return Color((BYTE)a, base.GetR(), base.GetG(), base.GetB());
 }
 
-inline void badge_stub(Graphics& g, R r, unsigned int color, int shape, const wchar_t* label) {
-    Color c(255, (BYTE)((color >> 16) & 0xFF), (BYTE)((color >> 8) & 0xFF), (BYTE)(color & 0xFF));
-    GraphicsPath p;
+// ---------- значки ----------
+//
+// Значок = «медаль»: градиентная плитка нужной формы с обводкой, блик сверху,
+// тень снизу и глиф по центру. Плитка растеризуется один раз в физическом
+// разрешении и кэшируется (ключ: цвет + форма + размер), глиф рисуется уже
+// кэшем текста — в кадре остаются только две копии битмапа.
+
+inline std::map<unsigned long long, Bitmap*>& badge_cache() {
+    static std::map<unsigned long long, Bitmap*> c;
+    return c;
+}
+inline float& badge_cache_ss() { static float v = -1.f; return v; }
+
+inline void badge_cache_clear() {
+    for (auto& kv : badge_cache()) delete kv.second;
+    badge_cache().clear();
+    badge_cache_ss() = -1.f;
+}
+
+inline void badge_path(GraphicsPath& p, R r, int shape) {
     if (shape == 1) {
-        PointF pts[4] = {
-            PointF(r.cx(), r.y), PointF(r.right(), r.cy()),
-            PointF(r.cx(), r.bottom()), PointF(r.x, r.cy())
+        // ромб с чуть скошенными углами
+        float k = r.w * 0.12f;
+        PointF pts[8] = {
+            PointF(r.cx(), r.y), PointF(r.right() - k, r.y + k * 1.4f),
+            PointF(r.right(), r.cy()), PointF(r.right() - k, r.bottom() - k * 1.4f),
+            PointF(r.cx(), r.bottom()), PointF(r.x + k, r.bottom() - k * 1.4f),
+            PointF(r.x, r.cy()), PointF(r.x + k, r.y + k * 1.4f)
         };
-        p.AddPolygon(pts, 4);
+        p.AddPolygon(pts, 8);
     } else if (shape == 2) {
+        // шестиугольник
         PointF pts[6];
         for (int i = 0; i < 6; ++i) {
-            float a = (float)(i * 3.14159265 / 3.0);
+            float a = -1.5707963f + (float)i * 1.0471976f;
             pts[i] = PointF(r.cx() + r.w * 0.5f * std::cos(a), r.cy() + r.h * 0.5f * std::sin(a));
         }
         p.AddPolygon(pts, 6);
     } else {
         round_path(p, r, r.h * 0.5f);
     }
-    SolidBrush fill(with_alpha_c(c, 210));
-    g.FillPath(&fill, &p);
-    Pen pen(Color(150, 255, 255, 255), 1.f);
-    g.DrawPath(&pen, &p);
-    if (label && *label) {
-        Font* f = font(9, true);
-        SolidBrush tb(Color(255, 255, 255, 255));
-        g.DrawString(label, -1, f, r.to_rectf(), fmt(AX::Center, AY::Center, true), &tb);
+}
+
+inline Bitmap* badge_plate(unsigned int color, int shape, int px) {
+    if (px < 6) px = 6;
+    const float ss = supersample();
+    if (std::fabs(badge_cache_ss() - ss) > 0.001f) badge_cache_clear();
+    badge_cache_ss() = ss;
+
+    unsigned long long key = ((unsigned long long)color << 20) |
+                             ((unsigned long long)(shape & 7) << 16) | (unsigned)px;
+    auto& cache = badge_cache();
+    auto it = cache.find(key);
+    if (it != cache.end()) return it->second;
+
+    Color c(255, (BYTE)((color >> 16) & 0xFF), (BYTE)((color >> 8) & 0xFF), (BYTE)(color & 0xFF));
+    const int pad = 2;
+    const int full = px + pad * 2;
+    Bitmap* bmp = new Bitmap(full, full, PixelFormat32bppPARGB);
+    if (!bmp || bmp->GetLastStatus() != Ok) { delete bmp; return nullptr; }
+
+    {
+        Graphics g(bmp);
+        g.SetSmoothingMode(SmoothingModeAntiAlias);
+        g.SetPixelOffsetMode(PixelOffsetModeHalf);
+        g.SetCompositingMode(CompositingModeSourceCopy);
+        g.Clear(Color(0, 0, 0, 0));
+        g.SetCompositingMode(CompositingModeSourceOver);
+
+        R box((REAL)pad, (REAL)pad, (REAL)px, (REAL)px);
+        GraphicsPath p;
+        badge_path(p, box, shape);
+
+        // тело: диагональный градиент от светлого к тёмному
+        LinearGradientBrush body(PointF(box.x, box.y), PointF(box.right(), box.bottom()),
+                                 th::tone(c, 0.42f), th::tone(c, -0.34f));
+        g.FillPath(&body, &p);
+
+        // блик сверху
+        {
+            GraphicsState st = g.Save();
+            g.SetClip(&p);
+            RectF gl(box.x - box.w * 0.1f, box.y - box.h * 0.35f, box.w * 1.2f, box.h * 0.72f);
+            LinearGradientBrush gloss(PointF(0.f, gl.Y), PointF(0.f, gl.Y + gl.Height),
+                                      Color(115, 255, 255, 255), Color(0, 255, 255, 255));
+            g.FillEllipse(&gloss, gl);
+            // затемнение снизу
+            RectF dn(box.x, box.y + box.h * 0.55f, box.w, box.h * 0.6f);
+            LinearGradientBrush dark(PointF(0.f, dn.Y), PointF(0.f, dn.Y + dn.Height),
+                                     Color(0, 0, 0, 0), Color(58, 0, 0, 0));
+            g.FillEllipse(&dark, dn);
+            g.Restore(st);
+        }
+
+        // обводка
+        float w = px * 0.055f;
+        if (w < 1.f) w = 1.f;
+        Pen rim(th::with_alpha(th::tone(c, 0.62f), 235), w);
+        g.DrawPath(&rim, &p);
     }
+    cache[key] = bmp;
+    return bmp;
+}
+
+// Значок в кадре: ореол + плитка + глиф. Размер задаётся прямоугольником (квадрат).
+inline void badge(Graphics& g, R box, unsigned int color, int shape, const wchar_t* glyph,
+                  float glowK = 0.35f) {
+    if (!box.valid() || box.w < 4.f) return;
+    Color c(255, (BYTE)((color >> 16) & 0xFF), (BYTE)((color >> 8) & 0xFF), (BYTE)(color & 0xFF));
+    const float ss = supersample();
+    const int px = (int)std::lround(box.w * ss);
+    if (glowK > 0.02f) glow(g, box, box.h * 0.5f, c, glowK, 2);
+
+    Bitmap* plate = badge_plate(color, shape, px);
+    if (plate) {
+        const float inv = 1.f / ss;
+        float dx = std::floor(box.x * ss + 0.5f) * inv - 2.f * inv;
+        float dy = std::floor(box.y * ss + 0.5f) * inv - 2.f * inv;
+        g.DrawImage(plate, RectF(dx, dy, (REAL)px * inv + 4.f * inv, (REAL)px * inv + 4.f * inv),
+                    0.f, 0.f, (REAL)plate->GetWidth(), (REAL)plate->GetHeight(), UnitPixel);
+    }
+    if (glyph && *glyph) {
+        int gp = (int)std::lround(box.h * 0.56f);
+        if (gp < 7) gp = 7;
+        // мягкая тень под глифом + сам глиф
+        text_px(g, glyph, gp, true, R(box.x, box.y + box.h * 0.06f, box.w, box.h),
+                Color(60, 0, 0, 0), AX::Center, AY::Center, false);
+        text_px(g, glyph, gp, true, box, Color(255, 255, 255, 250), AX::Center, AY::Center, false);
+    }
+}
+
+inline void badge_stub(Graphics& g, R r, unsigned int color, int shape, const wchar_t* label) {
+    badge(g, r, color, shape, label, 0.f);
 }
 
 // Освобождает все кэшированные GDI+-объекты (вызывать до GdiplusShutdown).
 inline void shutdown() {
     text_cache_clear();
+    badge_cache_clear();
     for (auto& kv : font_cache()) delete kv.second;
     font_cache().clear();
     for (auto& kv : fmt_cache()) delete kv.second;
