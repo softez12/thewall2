@@ -240,8 +240,14 @@ inline void text(Graphics& g, const wchar_t* s, Font* f, R box, Color c,
 
     const TextEntry& e = it->second;
     const float inv = 1.f / ss;
-    RectF dst(box.x - (REAL)pad * inv, box.y - (REAL)pad * inv,
-              (REAL)e.w * inv, (REAL)e.h * inv);
+    // Привязываем позицию к физической пиксельной сетке: pad — целое число
+    // пикселей битмапа, поэтому после сдвига текст ложится точно на пиксели
+    // без билинейного размытия (из-за него шрифт и выглядел «неровным»).
+    float dx = box.x - (REAL)pad * inv;
+    float dy = box.y - (REAL)pad * inv;
+    dx = std::floor(dx * ss + 0.5f) * inv;
+    dy = std::floor(dy * ss + 0.5f) * inv;
+    RectF dst(dx, dy, (REAL)e.w * inv, (REAL)e.h * inv);
     g.DrawImage(e.bmp, dst, 0.f, 0.f, (REAL)e.w, (REAL)e.h, UnitPixel);
 }
 

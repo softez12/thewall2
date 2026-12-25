@@ -18,6 +18,7 @@ add_executable(TheWall2 WIN32
     src/cheats.cpp
     src/injector.cpp
     src/presence.cpp
+    src/api.cpp
     src/crypto.cpp
     src/badges.cpp
     resources/app.rc

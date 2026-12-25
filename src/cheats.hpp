@@ -28,6 +28,7 @@ namespace Cheats {
     void load();
     void save();
     void add(const CheatItem& c);
+    void replace_all(const std::vector<CheatItem>& items);
     void remove(const std::string& id);
     void add_badge(const BadgeItem& b);
     void remove_badge(const std::string& id);

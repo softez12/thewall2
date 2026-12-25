@@ -49,24 +49,9 @@ std::vector<std::string> split(const std::string& s, char d) {
     return out;
 }
 
-void seed_defaults() {
-    // Первый запуск: пустая библиотека выглядит как баг, поэтому кладём демо-записи.
-    CheatItem a;
-    a.id = "demo-esp";  a.name = "Wall ESP";    a.desc = "Подсветка игроков и объектов сквозь стены";
-    a.author = "ShowYT"; a.url = "";
-    CheatItem b;
-    b.id = "demo-aim";  b.name = "Aim Assist";  b.desc = "Плавное наведение с настройкой FOV";
-    b.author = "ShowYT"; b.url = "";
-    CheatItem c;
-    c.id = "demo-bhop"; c.name = "Bhop Helper"; c.desc = "Автоматический прыжок без потери скорости";
-    c.author = "ShowYT"; c.url = "";
-    g_cheats = { a, b, c };
-
-    BadgeItem f; f.id = "founder"; f.label = "Основатель"; f.color = 0xFFC83C; f.shape = 0;
-    BadgeItem v; v.id = "vip";     v.label = "VIP";        v.color = 0xFF78DC; v.shape = 1;
-    g_badges = { f, v };
-    Cheats::save();
-}
+// Демо-читы больше не создаём: библиотеку наполняет владелец вручную
+// (и дублирует на сервер). Пустой список — нормальное состояние.
+bool is_demo(const std::string& id) { return id.rfind("demo-", 0) == 0; }
 
 } // namespace
 
@@ -74,10 +59,7 @@ void Cheats::load() {
     g_cheats.clear();
     g_badges.clear();
 
-    if (!io::exists(ch_file()) && !io::exists(bd_file())) {
-        seed_defaults();
-        return;
-    }
+    if (!io::exists(ch_file()) && !io::exists(bd_file())) return;
 
     for (const std::string& line : io::lines(io::read_text(ch_file()))) {
         if (line.empty()) continue;
@@ -94,6 +76,17 @@ void Cheats::load() {
         g_cheats.push_back(c);
     }
 
+    // одноразовая уборка демо-записей, которые ставили версии <= 3.1
+    std::wstring marker = io::appdata_dir() + L"\\no_demo.txt";
+    bool cleaned = false;
+    if (!io::exists(marker)) {
+        size_t before = g_cheats.size();
+        g_cheats.erase(std::remove_if(g_cheats.begin(), g_cheats.end(),
+                          [](const CheatItem& c) { return is_demo(c.id); }), g_cheats.end());
+        cleaned = g_cheats.size() != before;
+        io::write_all(marker, "1\n");
+    }
+
     for (const std::string& line : io::lines(io::read_text(bd_file()))) {
         if (line.empty()) continue;
         auto p = split(line, '|');
@@ -107,6 +100,8 @@ void Cheats::load() {
         if (b.id.empty()) b.id = std::to_string(g_badges.size() + 1);
         g_badges.push_back(b);
     }
+
+    if (cleaned) save();
 }
 
 void Cheats::save() {
@@ -131,6 +126,11 @@ std::vector<CheatItem>& Cheats::all() { return g_cheats; }
 std::vector<BadgeItem>& Cheats::badges() { return g_badges; }
 
 void Cheats::add(const CheatItem& c) { g_cheats.push_back(c); save(); }
+
+void Cheats::replace_all(const std::vector<CheatItem>& items) {
+    g_cheats = items;
+    save();
+}
 
 void Cheats::remove(const std::string& id) {
     g_cheats.erase(std::remove_if(g_cheats.begin(), g_cheats.end(),

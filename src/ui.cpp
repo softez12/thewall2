@@ -2,6 +2,7 @@
 #include "auth.hpp"
 #include "cheats.hpp"
 #include "injector.hpp"
+#include "api.hpp"
 #include "json.hpp"
 #include "badges.hpp"
 #include "presence.hpp"
@@ -92,6 +93,7 @@ enum SpotId {
     SP_ADMIN_USER = 250,    // 250..257 — список пользователей
     SP_ADMIN_GRANTED = 260, // 260..279 — выданные значки (снять)
     SP_ADMIN_GRANT = 280,   // 280..310 — доступные значки (выдать)
+    SP_ADMIN_SERVER = 311, SP_ADMIN_PULL, SP_ADMIN_PUSH, SP_ADMIN_AUTO,
     SP_SET_THEME = 120,    // 120..125
     SP_SET_ROW = 130,      // 130..135
     SP_SET_MODE = 140,     // 140..141
@@ -144,6 +146,7 @@ float g_dt_anim = 0.f;               // dt для анимаций (0 при в�
 
 float g_time_anim = 0.f;             // время для декоративных эффектов (замирает без анимаций)
 float g_sw[4] = { 0.f, 0.f, 0.f, 0.f };   // плавные переключатели
+float g_sw_auto = 0.f;                    // тумблер автосинхронизации
 Bitmap* g_orb1 = nullptr;
 Bitmap* g_orb2 = nullptr;
 
@@ -183,6 +186,8 @@ int  g_admin_tab = 0;
 int  g_admin_field = -1;
 int  g_badge_shape = 0;
 std::string  g_badge_glyph = "\xE2\x98\x85";
+std::string g_server_text;
+bool        g_server_focus = false;
 std::vector<std::string> g_admin_users;
 std::wstring g_admin_user;
 std::vector<std::wstring> g_admin_user_badges;
@@ -208,6 +213,13 @@ std::string g_admin_badge_ids[5];
 // кэш фона
 Bitmap* g_bg = nullptr;
 Bitmap* g_frame = nullptr;
+HBITMAP g_dib = nullptr;
+HDC     g_memdc = nullptr;
+void*   g_dib_bits = nullptr;
+int     g_dib_w = 0, g_dib_h = 0;
+Bitmap* g_backdrop = nullptr;
+float   g_bd_time = -1.f, g_bd_parx = 0.f, g_bd_pary = 0.f, g_bd_blend = -1.f;
+const int BD_PAD = 32;   // запас фона под параллакс
 Bitmap* g_layer = nullptr;
 float   g_bg_blend_built = -1.f;
 int     g_bg_w = 0, g_bg_h = 0;
@@ -502,6 +514,8 @@ void do_login() {
         g_logged = true;
         g_field = 0;
         reload_profile();
+    Api::load_config();
+    if (Api::has_server() && Api::auto_sync()) Api::request_pull();
         Presence::heartbeat(W(g_acc.username), W(g_profile.favorite_cheat));
         g_peers = Presence::fetch();
         g_page = 0.f;
@@ -743,10 +757,14 @@ void layout_admin() {
     if (is_owner()) set_spot(SP_ADMIN_TAB + 1, R(CX + 148.f, 104.f, 140.f, 36.f));
 
     if (g_admin_tab == 0) {
-        for (int i = 0; i < 3; ++i) set_spot(SP_ADMIN_FIELD + i, R(224.f, 208.f + i * 52.f, 512.f, 36.f));
-        set_spot(SP_ADMIN_PICK, R(576.f, 372.f, 160.f, 36.f));
-        set_spot(SP_ADMIN_ADD, R(224.f, 418.f, 180.f, 38.f));
+        for (int i = 0; i < 3; ++i) set_spot(SP_ADMIN_FIELD + i, R(224.f, 206.f + i * 56.f, 512.f, 36.f));
+        set_spot(SP_ADMIN_PICK, R(576.f, 378.f, 160.f, 36.f));
+        set_spot(SP_ADMIN_ADD, R(224.f, 422.f, 180.f, 38.f));
         for (int i = 0; i < 3; ++i) set_spot(SP_ADMIN_DEL + i, R(700.f, 522.f + i * 34.f, 30.f, 26.f));
+        set_spot(SP_ADMIN_SERVER, R(800.f, 212.f, 256.f, 36.f));
+        set_spot(SP_ADMIN_PULL, R(800.f, 316.f, 256.f, 38.f));
+        set_spot(SP_ADMIN_PUSH, R(800.f, 362.f, 256.f, 38.f));
+        set_spot(SP_ADMIN_AUTO, R(1012.f, 412.f, 44.f, 22.f));
         return;
     }
 
@@ -778,8 +796,8 @@ void layout_settings() {
     set_spot(SP_SET_MODE + 1, R(860.f, 392.f, 180.f, 38.f));
     set_spot(SP_SET_DLL, R(868.f, 456.f, 188.f, 34.f));
     set_spot(SP_SET_LAUNCH, R(672.f, 536.f, 384.f, 44.f));
-    set_spot(SP_SET_FOLDER, R(224.f, 512.f, 200.f, 38.f));
-    set_spot(SP_SET_RESET, R(436.f, 512.f, 172.f, 38.f));
+    set_spot(SP_SET_FOLDER, R(224.f, 590.f, 200.f, 34.f));
+    set_spot(SP_SET_RESET, R(436.f, 590.f, 172.f, 34.f));
 }
 
 void layout_about() {
@@ -816,6 +834,7 @@ void rebuild_layout() {
 // ============================== анимации ==============================
 
 int g_timer_ms = 16;
+float g_frame_ema = 16.f;   // средняя длительность кадра, мс
 
 // 60 fps нужны только пока что-то реально движется; в покое хватает 8–10 fps,
 // при выключенных анимациях — 4 fps (только для служебных таймеров).
@@ -833,7 +852,7 @@ int desired_frame_ms() {
             float want = (g_spot_ok[i] && g_spot[i].has((float)g_mx, (float)g_my)) ? 1.f : 0.f;
             if (std::fabs(g_hot[i] - want) > 0.004f) { busy = true; break; }
         }
-    if (busy) return 16;
+    if (busy) return g_frame_ema > 21.f ? 20 : 16;
     return g_profile.enable_animations ? 110 : 250;
 }
 
@@ -872,6 +891,7 @@ void update_animations() {
     g_sw[1] = A(g_sw[1], g_profile.show_online_list ? 1.f : 0.f, 14.f);
     g_sw[2] = A(g_sw[2], g_profile.show_badges ? 1.f : 0.f, 14.f);
     g_sw[3] = A(g_sw[3], g_profile.show_stats ? 1.f : 0.f, 14.f);
+    g_sw_auto = A(g_sw_auto, Api::auto_sync() ? 1.f : 0.f, 14.f);
 
     // тема
     g_theme_blend = A(g_theme_blend, 1.f, 7.f);
@@ -893,7 +913,7 @@ void update_animations() {
             g_cs2 = Injector::is_process_running(L"cs2.exe");
         }
         g_presence_timer += g_dt;
-        if (g_presence_timer > 4.f) {
+        if (g_presence_timer > 6.f) {
             g_presence_timer = 0.f;
             g_peers = Presence::fetch();
         }
@@ -903,6 +923,10 @@ void update_animations() {
             if (g_acc.valid) Presence::heartbeat(W(g_acc.username), W(g_profile.favorite_cheat));
         }
     }
+
+    // сервер: результаты фоновых запросов
+    int apiEvent = Api::tick();
+    if (apiEvent) toast(Api::event_text(), apiEvent != 3);
 
     // результат инжекта
     int ph = g_phase.load();
@@ -965,6 +989,14 @@ void build_bg_cache() {
     if (g_bg) { delete g_bg; g_bg = nullptr; }
     if (g_orb1) { delete g_orb1; g_orb1 = nullptr; }
     if (g_orb2) { delete g_orb2; g_orb2 = nullptr; }
+    if (g_backdrop) { delete g_backdrop; g_backdrop = nullptr; }
+    if (g_frame) { delete g_frame; g_frame = nullptr; }
+    if (g_memdc) {
+        if (g_dib) SelectObject(g_memdc, GetStockObject(NULL_BRUSH));
+        DeleteDC(g_memdc);
+        g_memdc = nullptr;
+    }
+    if (g_dib) { DeleteObject(g_dib); g_dib = nullptr; }
     build_orb(g_orb1, 280.f, th::with_alpha(g_T.accent, 46));
     build_orb(g_orb2, 250.f, th::with_alpha(g_T.accent2, 34));
     g_bg = new Bitmap(VW, VH, PixelFormat32bppPARGB);
@@ -1016,19 +1048,15 @@ void build_bg_cache() {
     g_bg_blend_built = g_theme_blend;
 }
 
-void draw_background(Graphics& g) {
-    if (!g_bg || !g_orb1 || g_bg_w != VW || g_bg_h != VH ||
-        std::fabs(g_bg_blend_built - g_theme_blend) > 0.09f) {
-        build_bg_cache();
-    }
+void draw_backdrop_content(Graphics& g) {
+    // рисуется в битмап (VW+2*BD_PAD, VH+2*BD_PAD) со сдвигом BD_PAD
+    g.SetSmoothingMode(SmoothingModeAntiAlias);
+    GraphicsState st = g.Save();
+    g.TranslateTransform((REAL)BD_PAD, (REAL)BD_PAD);
     g.DrawImage(g_bg, 0, 0, VW, VH);
 
-    InterpolationMode prev_mode = g.GetInterpolationMode();
-    g.SetInterpolationMode(InterpolationModeLowQuality);
-
-    // живые «облака» акцента
-    float parX = g_par_x * 26.f;
-    float parY = g_par_y * 18.f;
+    const float parX = g_par_x * 26.f;
+    const float parY = g_par_y * 18.f;
 
     if (g_orb1) {
         float cx = VW * 0.78f + std::sin(g_time_anim * 0.13f) * 54.f + parX;
@@ -1040,19 +1068,55 @@ void draw_background(Graphics& g) {
         float cy = VH * 0.86f + std::sin(g_time_anim * 0.15f) * 30.f - parY;
         g.DrawImage(g_orb2, cx - 250.f, cy - 250.f, 500.f, 500.f);
     }
-    g.SetInterpolationMode(prev_mode);
-
-    // звёзды (прямоугольники без сглаживания — в разы дешевле эллипсов,
-    // на 1–2 px разницы не видно)
     for (const Star& s : g_stars) {
         float tw = anim::breathe(g_time_anim * s.speed + s.phase, 1.f);
         int q = (int)(tw * 4.99f);
         if (q < 0) q = 0;
         if (q > 4) q = 4;
-        float x = s.x + g_par_x * 12.f;
-        float y = s.y + g_par_y * 8.f;
-        g.FillRectangle(g_star_brush[q], x, y, s.size, s.size);
+        g.FillRectangle(g_star_brush[q], s.x, s.y, s.size, s.size);
     }
+    g.Restore(st);
+}
+
+void draw_background(Graphics& g) {
+    if (!g_bg || !g_orb1 || g_bg_w != VW || g_bg_h != VH ||
+        std::fabs(g_bg_blend_built - g_theme_blend) > 0.09f) {
+        build_bg_cache();
+        g_bd_blend = -1.f;
+    }
+
+    const int bw = VW + BD_PAD * 2, bh = VH + BD_PAD * 2;
+    bool rebuild = !g_backdrop || (int)g_backdrop->GetWidth() != bw ||
+                   (int)g_backdrop->GetHeight() != bh ||
+                   std::fabs(g_bd_blend - g_theme_blend) > 0.04f ||
+                   std::fabs(g_bd_time - g_time_anim) > 0.09f ||
+                   std::fabs(g_bd_parx - g_par_x) > 0.02f ||
+                   std::fabs(g_bd_pary - g_par_y) > 0.02f;
+    if (rebuild) {
+        if (!g_backdrop || (int)g_backdrop->GetWidth() != bw || (int)g_backdrop->GetHeight() != bh) {
+            delete g_backdrop;
+            g_backdrop = new Bitmap(bw, bh, PixelFormat32bppPARGB);
+        }
+        Graphics bg(g_backdrop);
+        bg.SetCompositingMode(CompositingModeSourceCopy);
+        bg.Clear(g_T.bgTop);
+        bg.SetCompositingMode(CompositingModeSourceOver);
+        bg.SetPixelOffsetMode(PixelOffsetModeHalf);
+        draw_backdrop_content(bg);
+        g_bd_time = g_time_anim;
+        g_bd_parx = g_par_x;
+        g_bd_pary = g_par_y;
+        g_bd_blend = g_theme_blend;
+    }
+
+    // параллакс — целочисленный сдвиг источника (блит без фильтрации)
+    int sx = BD_PAD - (int)std::lround(g_par_x * 26.f);
+    int sy = BD_PAD - (int)std::lround(g_par_y * 18.f);
+    if (sx < 0) sx = 0;
+    if (sy < 0) sy = 0;
+    if (sx > bw - VW) sx = bw - VW;
+    if (sy > bh - VH) sy = bh - VH;
+    g.DrawImage(g_backdrop, Rect(0, 0, VW, VH), sx, sy, VW, VH, UnitPixel);
 }
 
 // ============================== виджеты ==============================
@@ -1371,7 +1435,7 @@ void draw_sidebar(Graphics& g) {
         g.FillEllipse(&b, x, tb.bottom() - 18.f, 5.f, 5.f);
     }
 
-    draw::text_px(g, L"v3.1", 9, false, R(20.f, (float)VH - 30.f, 100.f, 16.f),
+    draw::text_px(g, L"v3.2", 9, false, R(20.f, (float)VH - 30.f, 100.f, 16.f),
                   th::with_alpha(g_T.textDim, 150));
     draw::text_px(g, L"build 2026", 9, false, R(20.f, (float)VH - 30.f, 140.f, 16.f),
                   th::with_alpha(g_T.textDim, 110), AX::Far);
@@ -1955,7 +2019,7 @@ void draw_profile(Graphics& g) {
                    th::with_alpha(Color(255, 255, 255, 255), 24));
 
     // значки
-    draw::text_px(g, L"ЗНАЧКИ", 7, true, R(left.x + 24.f, left.y + 150.f, 120.f, 12.f),
+    draw::text_px(g, L"ЗНАЧКИ", 8, true, R(left.x + 24.f, left.y + 150.f, 120.f, 12.f),
                   th::with_alpha(g_T.textDim, 200));
     draw::text_px(g, std::to_wstring(g_my_badges.size()) + L" шт.", 7, false,
                   R(left.right() - 124.f, left.y + 150.f, 100.f, 12.f),
@@ -1963,7 +2027,7 @@ void draw_profile(Graphics& g) {
     draw_badge_chips(g, left.x + 24.f, left.y + 166.f, left.right() - 24.f, 2, 24.f);
 
     // теги (клик по чипу — удалить)
-    draw::text_px(g, L"ТЕГИ", 7, true, R(left.x + 24.f, 222.f, 100.f, 12.f),
+    draw::text_px(g, L"ТЕГИ", 8, true, R(left.x + 24.f, 222.f, 100.f, 12.f),
                   th::with_alpha(g_T.textDim, 200));
     draw::text_px(g, L"клик по тегу — удалить", 7, false,
                   R(left.right() - 200.f, 222.f, 176.f, 12.f),
@@ -1987,7 +2051,7 @@ void draw_profile(Graphics& g) {
     icons::draw(g, icons::Id::Plus, addTag.inset(12.f), g_T.accent, 1.8f);
 
     // статус
-    draw::text_px(g, L"СТАТУС", 7, true, R(left.x + 24.f, 362.f, 100.f, 12.f),
+    draw::text_px(g, L"СТАТУС", 8, true, R(left.x + 24.f, 362.f, 100.f, 12.f),
                   th::with_alpha(g_T.textDim, 200));
     R st = spot_rect(SP_PROF_BANNER);
     float sh = hot(SP_PROF_BANNER);
@@ -2012,12 +2076,12 @@ void draw_profile(Graphics& g) {
                    th::with_alpha(Color(255, 255, 255, 255), 20));
 
     const CheatItem* act = active_cheat();
-    draw::text_px(g, L"ЛЮБИМЫЙ ЧИТ", 7, true, R(left.x + 24.f, 436.f, 160.f, 12.f),
+    draw::text_px(g, L"ЛЮБИМЫЙ ЧИТ", 8, true, R(left.x + 24.f, 436.f, 160.f, 12.f),
                   th::with_alpha(g_T.textDim, 200));
     draw::text_px(g, act ? W(act->name) : L"не выбран", 10, true, R(left.x + 24.f, 450.f, 296.f, 18.f),
                   act ? g_T.textMain : th::with_alpha(g_T.textDim, 160));
 
-    draw::text_px(g, L"DLL ДЛЯ ИНЖЕКТА", 7, true, R(left.x + 24.f, 478.f, 180.f, 12.f),
+    draw::text_px(g, L"DLL ДЛЯ ИНЖЕКТА", 8, true, R(left.x + 24.f, 478.f, 180.f, 12.f),
                   th::with_alpha(g_T.textDim, 200));
     std::wstring dll = resolve_dll();
     std::wstring dllName = dll.empty() ? L"не выбрана" : dll.substr(dll.find_last_of(L'\\') + 1);
@@ -2029,7 +2093,7 @@ void draw_profile(Graphics& g) {
         R sc(i == 0 ? left.x + 24.f : left.x + 178.f, 518.f, 142.f, 50.f);
         draw::fill_round(g, sc, 12.f, th::with_alpha(Color(255, 255, 255, 255), 8));
         draw::stroke_round(g, sc, 12.f, th::with_alpha(g_T.border, 50), 1.f);
-        draw::text_px(g, i == 0 ? L"БАЛАНС" : L"ЗНАЧКИ", 7, true,
+        draw::text_px(g, i == 0 ? L"БАЛАНС" : L"ЗНАЧКИ", 8, true,
                       R(sc.x + 12.f, sc.y + 8.f, sc.w - 24.f, 12.f), th::with_alpha(g_T.textDim, 200));
         draw::text_px(g, i == 0 ? L"0 ₽" : std::to_wstring(g_my_badges.size()).c_str(), 14, true,
                       R(sc.x + 12.f, sc.y + 24.f, sc.w - 24.f, 20.f), g_T.textMain);
@@ -2039,7 +2103,7 @@ void draw_profile(Graphics& g) {
                   R(left.x + 24.f, 580.f, 300.f, 14.f), th::with_alpha(g_T.success, 190));
 
     // ---------------- настройки ----------------
-    draw::text_px(g, L"ИНТЕРФЕЙС", 7, true, R(576.f, 84.f, 200.f, 12.f),
+    draw::text_px(g, L"ИНТЕРФЕЙС", 8, true, R(576.f, 84.f, 200.f, 12.f),
                   th::with_alpha(g_T.textDim, 200));
 
     struct ToggleDef { const wchar_t* title; const wchar_t* desc; bool* value; };
@@ -2058,7 +2122,7 @@ void draw_profile(Graphics& g) {
 
     draw::hairline(g, 576.f, 244.f, right.right() - 24.f, 244.f,
                    th::with_alpha(Color(255, 255, 255, 255), 18));
-    draw::text_px(g, L"ОФОРМЛЕНИЕ", 7, true, R(576.f, 252.f, 200.f, 12.f),
+    draw::text_px(g, L"ОФОРМЛЕНИЕ", 8, true, R(576.f, 252.f, 200.f, 12.f),
                   th::with_alpha(g_T.textDim, 200));
 
     // цвет аватара (10)
@@ -2088,7 +2152,7 @@ void draw_profile(Graphics& g) {
                                         : th::with_alpha(Color(255, 255, 255, 255), (int)(8 + 16 * h)));
         draw::stroke_round(g, b, 8.f, sel ? th::with_alpha(g_T.accent, 180)
                                           : th::with_alpha(g_T.border, (int)(70 + 60 * h)), 1.f);
-        draw::text_px(g, effects[i], 7, true, b,
+        draw::text_px(g, effects[i], 8, true, b,
                       sel ? Color(255, 255, 255, 255) : th::mix(g_T.textDim, g_T.textMain, h), AX::Center);
     }
 
@@ -2103,7 +2167,7 @@ void draw_profile(Graphics& g) {
                                         : th::with_alpha(Color(255, 255, 255, 255), (int)(8 + 16 * h)));
         draw::stroke_round(g, b, 8.f, sel ? th::with_alpha(g_T.accent, 180)
                                           : th::with_alpha(g_T.border, (int)(70 + 60 * h)), 1.f);
-        draw::text_px(g, bgs[i], 7, true, b,
+        draw::text_px(g, bgs[i], 8, true, b,
                       sel ? Color(255, 255, 255, 255) : th::mix(g_T.textDim, g_T.textMain, h), AX::Center);
     }
 
@@ -2118,7 +2182,7 @@ void draw_profile(Graphics& g) {
                                         : th::with_alpha(Color(255, 255, 255, 255), (int)(8 + 16 * h)));
         draw::stroke_round(g, b, 8.f, sel ? th::with_alpha(g_T.accent, 180)
                                           : th::with_alpha(g_T.border, (int)(70 + 60 * h)), 1.f);
-        draw::text_px(g, frames[i], 7, true, b,
+        draw::text_px(g, frames[i], 8, true, b,
                       sel ? Color(255, 255, 255, 255) : th::mix(g_T.textDim, g_T.textMain, h), AX::Center);
     }
 
@@ -2231,8 +2295,50 @@ void draw_admin(Graphics& g) {
             ly += 34;
         }
         if (Cheats::all().empty())
-            draw::text_px(g, L"пока ничего не добавлено", 9, false,
-                          R(list.x + 24.f, 520.f, 300.f, 20.f), th::with_alpha(g_T.textDim, 150));
+            draw::text_px(g, L"библиотека пуста — добавьте чит выше", 9, false,
+                          R(list.x + 24.f, 520.f, 400.f, 20.f), th::with_alpha(g_T.textDim, 150));
+
+        // ---------- сервер (render.com) ----------
+        R srv(776.f, 148.f, 304.f, 486.f);
+        card(g, srv, 16.f, false);
+        draw::text_px(g, L"Сервер", 13, true, R(srv.x + 24.f, srv.y + 14.f, 200.f, 20.f), g_T.textMain);
+        draw::text_px(g, L"render.com", 8, false, R(srv.x + 100.f, srv.y + 18.f, 160.f, 14.f),
+                      th::with_alpha(g_T.textDim, 190));
+
+        draw::text_px(g, L"АДРЕС", 8, true, R(srv.x + 24.f, 196.f, 200.f, 12.f),
+                      g_server_focus ? g_T.accent : th::with_alpha(g_T.textDim, 200));
+        R addr = spot_rect(SP_ADMIN_SERVER);
+        input_box(g, addr, W(g_server_text), L"https://app.onrender.com", g_server_focus,
+                  hot(SP_ADMIN_SERVER));
+
+        int st = Api::state();
+        Color sc = st == 2 ? g_T.success : (st == 3 ? g_T.danger : th::with_alpha(g_T.textDim, 200));
+        std::wstring statusText = Api::status();
+        if (st == 1) statusText = L"синхронизация…";
+        draw::fill_round(g, R(srv.x + 24.f, 258.f, srv.w - 48.f, 34.f), 8.f, th::with_alpha(sc, 22));
+        SolidBrush sdot(st == 1 ? th::with_alpha(g_T.accent, 230) : sc);
+        g.FillEllipse(&sdot, srv.x + 34.f, 273.f, 6.f, 6.f);
+        draw::text_px(g, statusText, 8, false, R(srv.x + 48.f, 258.f, srv.w - 72.f, 34.f),
+                      st == 0 ? th::with_alpha(g_T.textDim, 210) : sc);
+
+        ghost_button(g, spot_rect(SP_ADMIN_PULL), L"Скачать с сервера", hot(SP_ADMIN_PULL),
+                     icons::Id::Refresh);
+        ghost_button(g, spot_rect(SP_ADMIN_PUSH), L"Загрузить на сервер", hot(SP_ADMIN_PUSH),
+                     icons::Id::Check);
+
+        R asr = spot_rect(SP_ADMIN_AUTO);
+        draw::text_px(g, L"Автосинхронизация", 9, true, R(srv.x + 24.f, 404.f, 200.f, 30.f), g_T.textMain);
+        switch_widget(g, asr, g_sw_auto, Api::auto_sync());
+
+        const wchar_t* srvHint[4] = {
+            L"GET  /api/cheats — скачать список",
+            L"POST /api/cheats — сохранить список",
+            L"новые читы уходят сами (если включено)",
+            L"адрес хранится в %APPDATA%/TheWall2/server.txt",
+        };
+        for (int i = 0; i < 4; ++i)
+            draw::text_px(g, srvHint[i], 8, false, R(srv.x + 24.f, 446.f + i * 16.f, srv.w - 48.f, 16.f),
+                          th::with_alpha(g_T.textDim, 150));
     } else {
         // ================= создание значка =================
         R form(CX, 148.f, 404.f, 254.f);
@@ -2789,6 +2895,7 @@ void admin_add_cheat() {
     c.author = g_acc.username;
     Cheats::add(c);
     g_ch_name.clear(); g_ch_desc.clear(); g_ch_url.clear(); g_ch_img.clear();
+    if (Api::auto_sync()) Api::request_push();
     toast(L"чит добавлен в библиотеку");
 }
 
@@ -3011,9 +3118,36 @@ void on_click(float x, float y) {
                     if (i < (int)Cheats::all().size()) {
                         Cheats::remove(Cheats::all()[i].id);
                         toast(L"чит удалён");
+                        if (Api::auto_sync()) Api::request_push();
                     }
                     return;
                 }
+            }
+            // сервер
+            if (spot_hit(SP_ADMIN_SERVER, x, y)) {
+                g_server_focus = true;
+                g_admin_field = -1;
+                g_server_text = U(Api::base_url());
+                return;
+            }
+            if (spot_hit(SP_ADMIN_PULL, x, y)) {
+                Api::set_base_url(W(io::trim(g_server_text)));
+                if (!Api::has_server()) { toast(L"укажите адрес сервера", false); return; }
+                Api::request_pull();
+                toast(L"запрашиваем список с сервера…");
+                return;
+            }
+            if (spot_hit(SP_ADMIN_PUSH, x, y)) {
+                Api::set_base_url(W(io::trim(g_server_text)));
+                if (!Api::has_server()) { toast(L"укажите адрес сервера", false); return; }
+                Api::request_push();
+                toast(L"отправляем список на сервер…");
+                return;
+            }
+            if (spot_hit(SP_ADMIN_AUTO, x, y)) {
+                Api::set_auto_sync(!Api::auto_sync());
+                toast(Api::auto_sync() ? L"автосинхронизация включена" : L"автосинхронизация выключена");
+                return;
             }
         } else {
             if (!is_owner()) { g_admin_tab = 0; return; }
@@ -3155,6 +3289,7 @@ void on_backspace() {
     if (g_search_focus) { backspace_utf8(g_search); g_lib_scroll = 0; return; }
     if (g_status_focus) { backspace_utf8(g_profile.status_text); return; }
     if (g_tag_focus) { backspace_utf8(g_tag_text); return; }
+    if (g_server_focus) { backspace_utf8(g_server_text); return; }
     if (g_screen == S_ADMIN && is_admin_user() && g_admin_field >= 0) {
         if (g_admin_tab == 0) {
             if (g_admin_field == 0) backspace_utf8(g_ch_name);
@@ -3179,6 +3314,7 @@ void on_char(wchar_t ch) {
     if (g_search_focus) { append_utf8(g_search, ch); g_lib_scroll = 0; return; }
     if (g_status_focus) { append_utf8(g_profile.status_text, ch); return; }
     if (g_tag_focus) { append_utf8(g_tag_text, ch); return; }
+    if (g_server_focus) { append_utf8(g_server_text, ch); return; }
     if (g_screen == S_ADMIN && is_admin_user() && g_admin_field >= 0) {
         if (g_admin_tab == 0) {
             if (g_admin_field == 0) append_utf8(g_ch_name, ch);
@@ -3202,6 +3338,7 @@ void paste_clipboard() {
     if (g_search_focus) { g_search += clip; g_lib_scroll = 0; return; }
     if (g_status_focus) { g_profile.status_text += clip; return; }
     if (g_tag_focus) { g_tag_text += clip; return; }
+    if (g_server_focus) { g_server_text += clip; return; }
     if (g_screen == S_ADMIN && is_admin_user() && g_admin_field >= 0) {
         if (g_admin_tab == 0) {
             if (g_admin_field == 0) g_ch_name += clip;
@@ -3230,6 +3367,7 @@ void on_escape() {
     g_search_focus = false;
     g_status_focus = false;
     g_tag_focus = false;
+    g_server_focus = false;
     if (g_admin_field >= 0) g_admin_field = -1;
 }
 
@@ -3247,6 +3385,7 @@ void UI::render(HDC hdc) {
 
     g_time += dt;
     g_dt = dt;
+    g_frame_ema = g_frame_ema * 0.9f + dt * 1000.f * 0.1f;
     bool animations = g_logged ? g_profile.enable_animations : true;
     g_dt_anim = animations ? dt : 0.f;
     g_time_anim = animations ? g_time : 0.f;
@@ -3267,9 +3406,39 @@ void UI::render(HDC hdc) {
     float ox = std::floor(((float)cw - (float)VW * scale) * 0.5f);
     float oy = std::floor(((float)ch - (float)VH * scale) * 0.5f);
 
-    if (!g_frame || g_frame->GetWidth() != (UINT)cw || g_frame->GetHeight() != (UINT)ch) {
-        if (g_frame) delete g_frame;
-        g_frame = new Bitmap(cw, ch, PixelFormat32bppPARGB);
+    // кадр — DIB-секция: GDI+ рисует прямо в память, а на экран отдаём BitBlt
+    if (!g_dib || g_dib_w != cw || g_dib_h != ch) {
+        if (g_frame) { delete g_frame; g_frame = nullptr; }
+        if (g_memdc) {
+            if (g_dib) SelectObject(g_memdc, GetStockObject(NULL_BRUSH));
+            DeleteDC(g_memdc);
+            g_memdc = nullptr;
+        }
+        if (g_dib) { DeleteObject(g_dib); g_dib = nullptr; }
+        g_dib_bits = nullptr;
+
+        BITMAPINFO bi{};
+        bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+        bi.bmiHeader.biWidth = cw;
+        bi.bmiHeader.biHeight = -ch;      // top-down
+        bi.bmiHeader.biPlanes = 1;
+        bi.bmiHeader.biBitCount = 32;
+        bi.bmiHeader.biCompression = BI_RGB;
+        HDC screen_dc = GetDC(g_hwnd);
+        g_memdc = CreateCompatibleDC(screen_dc);
+        g_dib = CreateDIBSection(screen_dc, &bi, DIB_RGB_COLORS, &g_dib_bits, nullptr, 0);
+        ReleaseDC(g_hwnd, screen_dc);
+        if (!g_dib || !g_memdc || !g_dib_bits) {
+            // запасной путь: обычный GDI+ битмап
+            if (g_dib) { DeleteObject(g_dib); g_dib = nullptr; }
+            if (g_memdc) { DeleteDC(g_memdc); g_memdc = nullptr; }
+            g_frame = new Bitmap(cw, ch, PixelFormat32bppPARGB);
+        } else {
+            SelectObject(g_memdc, g_dib);
+            g_frame = new Bitmap(cw, ch, cw * 4, PixelFormat32bppPARGB, (BYTE*)g_dib_bits);
+            g_dib_w = cw;
+            g_dib_h = ch;
+        }
     }
     if (!g_layer) g_layer = new Bitmap(VW, VH, PixelFormat32bppPARGB);
 
@@ -3361,10 +3530,15 @@ void UI::render(HDC hdc) {
     draw_theme_popup(g);
     draw_toast(g);
 
-    // кадр уже в физическом разрешении — просто блитируем
-    Graphics screen(hdc);
-    screen.SetCompositingMode(CompositingModeSourceCopy);
-    screen.DrawImage(g_frame, 0, 0, cw, ch);
+    // кадр уже в физическом разрешении — отдаём BitBlt (быстрее DrawImage)
+    if (g_memdc && g_dib) {
+        GdiFlush();
+        BitBlt(hdc, 0, 0, cw, ch, g_memdc, 0, 0, SRCCOPY);
+    } else {
+        Graphics screen(hdc);
+        screen.SetCompositingMode(CompositingModeSourceCopy);
+        screen.DrawImage(g_frame, 0, 0, cw, ch);
+    }
 
     int want_ms = desired_frame_ms();
     if (want_ms != g_timer_ms && g_hwnd) {
@@ -3531,6 +3705,11 @@ LRESULT CALLBACK UI::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             else if (g_search_focus) g_search_focus = false;
             else if (g_status_focus) { g_status_focus = false; save_profile_silent(); }
             else if (g_tag_focus) { add_tag_from_input(); }
+            else if (g_server_focus) {
+                g_server_focus = false;
+                Api::set_base_url(W(io::trim(g_server_text)));
+                toast(L"адрес сервера сохранён");
+            }
             else if (g_screen == S_ADMIN && is_admin_user() && g_admin_field >= 0) {
                 if (g_admin_tab == 0) admin_add_cheat(); else admin_add_badge();
             }
@@ -3660,7 +3839,16 @@ int UI::run(HINSTANCE h, int n) {
     if (g_bg) { delete g_bg; g_bg = nullptr; }
     if (g_orb1) { delete g_orb1; g_orb1 = nullptr; }
     if (g_orb2) { delete g_orb2; g_orb2 = nullptr; }
+    if (g_backdrop) { delete g_backdrop; g_backdrop = nullptr; }
+    if (g_frame) { delete g_frame; g_frame = nullptr; }
+    if (g_memdc) {
+        if (g_dib) SelectObject(g_memdc, GetStockObject(NULL_BRUSH));
+        DeleteDC(g_memdc);
+        g_memdc = nullptr;
+    }
+    if (g_dib) { DeleteObject(g_dib); g_dib = nullptr; }
     for (int i = 0; i < 5; ++i) { delete g_star_brush[i]; g_star_brush[i] = nullptr; }
+    Api::shutdown();
     draw::shutdown();
 
     GdiplusShutdown(g_token);

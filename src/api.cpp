@@ -1,0 +1,347 @@
+#include "api.hpp"
+#include "cheats.hpp"
+#include "fileio.hpp"
+#include "json.hpp"
+
+#include <windows.h>
+#include <winhttp.h>
+
+#include <atomic>
+#include <cstdio>
+#include <mutex>
+#include <functional>
+#include <thread>
+
+namespace Api {
+
+namespace {
+
+std::mutex g_mx;                  // защищает g_base/g_token/g_status/g_auto/g_pull
+std::wstring g_base;
+std::wstring g_token;
+bool g_auto = true;
+bool g_loaded = false;
+std::wstring g_status = L"сервер не настроен";
+std::atomic<int> g_state{0};
+std::atomic<int> g_event{0};
+std::wstring g_event_text;
+std::string g_pull_body;
+bool g_pull_ready = false;
+std::thread g_thr;
+
+std::wstring config_path() { return io::appdata_dir() + L"\\server.txt"; }
+
+void set_status(const std::wstring& s) {
+    std::lock_guard<std::mutex> lk(g_mx);
+    g_status = s;
+}
+
+struct Url {
+    std::wstring host;
+    std::wstring prefix;   // может быть пустым, без завершающего '/'
+    bool https = true;
+    INTERNET_PORT port = INTERNET_DEFAULT_HTTPS_PORT;
+};
+
+bool parse_url(const std::wstring& raw, Url& out) {
+    std::wstring u = io::to_wide(io::trim(io::to_utf8(raw)));
+    if (u.empty()) return false;
+    if (u.rfind(L"https://", 0) == 0) { out.https = true; out.port = INTERNET_DEFAULT_HTTPS_PORT; u = u.substr(8); }
+    else if (u.rfind(L"http://", 0) == 0) { out.https = false; out.port = INTERNET_DEFAULT_HTTP_PORT; u = u.substr(7); }
+    else { out.https = true; out.port = INTERNET_DEFAULT_HTTPS_PORT; }
+    while (!u.empty() && u.back() == L'/') u.pop_back();
+    size_t slash = u.find(L'/');
+    if (slash == std::wstring::npos) { out.host = u; out.prefix.clear(); }
+    else { out.host = u.substr(0, slash); out.prefix = u.substr(slash); }
+    return !out.host.empty();
+}
+
+// Короткий HTTP-запрос с таймаутами (чтобы фоновый поток не висел).
+std::string http_call(const std::wstring& method, const std::wstring& path,
+                      const std::string& body, DWORD& code, std::wstring& err) {
+    std::string result;
+    Url u;
+    {
+        std::lock_guard<std::mutex> lk(g_mx);
+        if (!parse_url(g_base, u)) { err = L"неверный адрес сервера"; return result; }
+    }
+    std::wstring token;
+    { std::lock_guard<std::mutex> lk(g_mx); token = g_token; }
+
+    HINTERNET s = WinHttpOpen(L"TheWallLoader/3.2", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+                              WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    if (!s) { err = L"WinHTTP недоступен"; return result; }
+    WinHttpSetTimeouts(s, 6000, 6000, 15000, 15000);
+
+    HINTERNET c = WinHttpConnect(s, u.host.c_str(), u.port, 0);
+    if (!c) { WinHttpCloseHandle(s); err = L"нет соединения с сервером"; return result; }
+
+    std::wstring full = (u.prefix.empty() ? std::wstring() : u.prefix) + path;
+    DWORD flags = u.https ? WINHTTP_FLAG_SECURE : 0;
+    HINTERNET q = WinHttpOpenRequest(c, method.c_str(), full.c_str(), nullptr,
+                                     WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, flags);
+    if (!q) {
+        WinHttpCloseHandle(c);
+        WinHttpCloseHandle(s);
+        err = L"не удалось создать запрос";
+        return result;
+    }
+
+    std::wstring hd = L"Content-Type: application/json\r\nAccept: application/json\r\n";
+    if (!token.empty()) hd += L"Authorization: Bearer " + token + L"\r\n";
+    WinHttpAddRequestHeaders(q, hd.c_str(), (DWORD)-1L, WINHTTP_ADDREQ_FLAG_ADD);
+
+    BOOL ok = WinHttpSendRequest(q, WINHTTP_NO_ADDITIONAL_HEADERS, 0,
+                                 body.empty() ? nullptr : (LPVOID)body.data(),
+                                 (DWORD)body.size(), (DWORD)body.size(), 0);
+    if (ok) ok = WinHttpReceiveResponse(q, nullptr);
+    if (!ok) {
+        err = L"сервер не отвечает";
+        WinHttpCloseHandle(q);
+        WinHttpCloseHandle(c);
+        WinHttpCloseHandle(s);
+        return result;
+    }
+
+    code = 0;
+    DWORD len = sizeof(code);
+    WinHttpQueryHeaders(q, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                        WINHTTP_HEADER_NAME_BY_INDEX, &code, &len, WINHTTP_NO_HEADER_INDEX);
+
+    DWORD avail = 0;
+    do {
+        avail = 0;
+        if (!WinHttpQueryDataAvailable(q, &avail)) break;
+        if (!avail) break;
+        std::vector<char> buf(avail);
+        DWORD rd = 0;
+        if (!WinHttpReadData(q, buf.data(), avail, &rd)) break;
+        result.append(buf.data(), rd);
+    } while (avail > 0);
+
+    WinHttpCloseHandle(q);
+    WinHttpCloseHandle(c);
+    WinHttpCloseHandle(s);
+    return result;
+}
+
+std::string jesc(const std::string& s) {
+    std::string o;
+    for (char c : s) {
+        switch (c) {
+        case '"': o += "\\\""; break;
+        case '\\': o += "\\\\"; break;
+        case '\n': o += "\\n"; break;
+        case '\r': break;
+        case '\t': o += "\\t"; break;
+        default:
+            if ((unsigned char)c < 0x20) o += ' ';
+            else o += c;
+        }
+    }
+    return o;
+}
+
+std::string cheats_json(const std::vector<CheatItem>& v) {
+    std::string b = "{\"cheats\":[";
+    for (size_t i = 0; i < v.size(); ++i) {
+        const CheatItem& c = v[i];
+        if (i) b += ',';
+        b += "{\"id\":\"" + jesc(c.id) + "\",\"name\":\"" + jesc(c.name) +
+             "\",\"desc\":\"" + jesc(c.desc) + "\",\"url\":\"" + jesc(c.url) +
+             "\",\"image\":\"" + jesc(c.image) + "\",\"author\":\"" + jesc(c.author) + "\"}";
+    }
+    b += "]}";
+    return b;
+}
+
+bool parse_cheats(const std::string& body, std::vector<CheatItem>& out) {
+    if (body.empty()) return false;
+    Json j = Json::parse(body);
+    const std::vector<Json>* arr = nullptr;
+    if (j.type == Json::ARR) arr = &j.a;
+    else if (j.type == Json::OBJ) {
+        auto it = j.o.find("cheats");
+        if (it != j.o.end() && it->second.type == Json::ARR) arr = &it->second.a;
+    }
+    if (!arr) return false;
+    out.clear();
+    for (const auto& e : *arr) {
+        if (e.type != Json::OBJ) continue;
+        CheatItem c;
+        c.id = e.str("id");
+        c.name = e.str("name");
+        c.desc = e.str("desc");
+        c.url = e.str("url");
+        c.image = e.str("image");
+        c.author = e.str("author");
+        if (c.id.empty()) c.id = "srv-" + std::to_string(out.size() + 1);
+        if (c.name.empty()) continue;
+        out.push_back(c);
+    }
+    return true;
+}
+
+void launch(std::function<void()> job) {
+    if (g_thr.joinable()) g_thr.join();
+    g_thr = std::thread(std::move(job));
+}
+
+} // namespace
+
+void load_config() {
+    std::lock_guard<std::mutex> lk(g_mx);
+    g_loaded = true;
+    g_base.clear();
+    g_token.clear();
+    g_auto = true;
+    std::string text = io::read_text(config_path());
+    int i = 0;
+    for (const std::string& line : io::lines(text)) {
+        std::string v = io::trim(line);
+        if (i == 0) g_base = io::to_wide(v);
+        else if (i == 1) g_token = io::to_wide(v);
+        else if (i == 2) g_auto = (v != "0");
+        ++i;
+    }
+    if (g_base.empty()) g_status = L"сервер не настроен";
+    else g_status = io::to_wide(io::sanitize_name(io::to_utf8(g_base))) + L" · готов к синхронизации";
+}
+
+void save_config_locked() {
+    std::string body = io::to_utf8(g_base) + "\n" + io::to_utf8(g_token) + "\n" + (g_auto ? "1" : "0") + "\n";
+    io::write_all(config_path(), body);
+}
+
+std::wstring base_url() {
+    std::lock_guard<std::mutex> lk(g_mx);
+    return g_base;
+}
+
+void set_base_url(const std::wstring& url) {
+    {
+        std::lock_guard<std::mutex> lk(g_mx);
+        g_base = url;
+        while (!g_base.empty() && g_base.back() == L'/') g_base.pop_back();
+        g_status = g_base.empty() ? L"сервер не настроен" : L"адрес сохранён";
+        save_config_locked();
+    }
+    g_state = 0;
+}
+
+bool auto_sync() {
+    std::lock_guard<std::mutex> lk(g_mx);
+    return g_auto;
+}
+
+void set_auto_sync(bool on) {
+    std::lock_guard<std::mutex> lk(g_mx);
+    g_auto = on;
+    save_config_locked();
+}
+
+bool has_server() {
+    std::lock_guard<std::mutex> lk(g_mx);
+    return !g_base.empty();
+}
+
+void request_pull() {
+    if (!has_server()) return;
+    if (g_state.load() == 1) return;
+    g_state = 1;
+    set_status(L"скачиваем список с сервера…");
+    launch([] {
+        DWORD code = 0;
+        std::wstring err;
+        std::string body = http_call(L"GET", L"/api/cheats", "", code, err);
+        std::lock_guard<std::mutex> lk(g_mx);
+        if (code >= 200 && code < 300 && !body.empty()) {
+            g_pull_body = body;
+            g_pull_ready = true;
+            g_state = 2;
+            g_status = L"список получен";
+        } else {
+            g_state = 3;
+            g_status = err.empty() ? (L"ошибка сервера: " + std::to_wstring(code)) : err;
+            g_event_text = g_status;
+            g_event = 3;
+        }
+    });
+}
+
+void request_push() {
+    if (!has_server()) return;
+    if (g_state.load() == 1) return;
+    g_state = 1;
+    set_status(L"отправляем список на сервер…");
+    launch([] {
+        std::string body = cheats_json(Cheats::all());
+        DWORD code = 0;
+        std::wstring err;
+        std::string resp = http_call(L"POST", L"/api/cheats", body, code, err);
+        std::lock_guard<std::mutex> lk(g_mx);
+        if (code >= 200 && code < 300) {
+            g_state = 2;
+            g_status = L"список сохранён на сервере";
+            g_event_text = L"синхронизация: список сохранён на сервере";
+            g_event = 2;
+        } else {
+            g_state = 3;
+            g_status = err.empty() ? (L"ошибка сервера: " + std::to_wstring(code)) : err;
+            g_event_text = L"сервер: " + g_status;
+            g_event = 3;
+        }
+        (void)resp;
+    });
+}
+
+int tick() {
+    bool pulled = false;
+    std::string body;
+    {
+        std::lock_guard<std::mutex> lk(g_mx);
+        if (g_pull_ready) {
+            g_pull_ready = false;
+            body = g_pull_body;
+            g_pull_body.clear();
+            pulled = true;
+        }
+    }
+    if (pulled) {
+        std::vector<CheatItem> items;
+        if (parse_cheats(body, items)) {
+            Cheats::replace_all(items);
+            {
+                std::lock_guard<std::mutex> lk(g_mx);
+                g_event_text = L"загружено читов с сервера: " + std::to_wstring(items.size());
+            }
+            return 1;
+        }
+        {
+            std::lock_guard<std::mutex> lk(g_mx);
+            g_state = 3;
+            g_status = L"сервер вернул неожиданный ответ";
+            g_event_text = g_status;
+        }
+        return 3;
+    }
+    return g_event.exchange(0);
+}
+
+std::wstring event_text() {
+    std::lock_guard<std::mutex> lk(g_mx);
+    return g_event_text;
+}
+
+std::wstring status() {
+    std::lock_guard<std::mutex> lk(g_mx);
+    return g_status;
+}
+
+int state() { return g_state.load(); }
+
+void shutdown() {
+    if (g_thr.joinable()) g_thr.join();
+}
+
+} // namespace Api

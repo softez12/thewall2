@@ -1,0 +1,38 @@
+#pragma once
+#ifndef THEWALL2_API_HPP
+#define THEWALL2_API_HPP
+
+#include <string>
+#include <vector>
+
+struct CheatItem;
+
+// Синхронизация библиотеки читов с сервером (render.com и любой другой).
+// Конфиг: %APPDATA%\TheWall2\server.txt  (url / token / auto)
+//
+//   GET  {url}/api/cheats   -> {"cheats":[{id,name,desc,url,image,author}, ...]}
+//   POST {url}/api/cheats   <- то же тело, сервер заменяет свой список
+namespace Api {
+
+void load_config();
+std::wstring base_url();
+void set_base_url(const std::wstring& url);
+bool auto_sync();
+void set_auto_sync(bool on);
+bool has_server();
+
+void request_pull();     // скачать список с сервера
+void request_push();     // отправить локальный список на сервер
+
+// UI-поток: забирает готовые результаты. Возвращает событие:
+// 0 — ничего, 1 — список скачан, 2 — успешно отправлено, 3 — ошибка
+int tick();
+std::wstring event_text();   // сообщение для тоста
+std::wstring status();       // текущий статус для интерфейса
+int  state();                // 0 idle, 1 busy, 2 ok, 3 error
+
+void shutdown();
+
+} // namespace Api
+
+#endif // THEWALL2_API_HPP

@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: thewall-cheats
+    runtime: python
+    plan: free
+    buildCommand: ""
+    startCommand: python server/app.py
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.4
+      - key: DATA_FILE
+        value: /var/data/cheats.json
+    disk:
+      name: cheats-data
+      mountPath: /var/data
+      sizeGB: 1
