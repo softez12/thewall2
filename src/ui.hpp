@@ -1,8 +1,10 @@
 #pragma once
+#ifndef THEWALL2_UI_HPP
+#define THEWALL2_UI_HPP
+
 #include <windows.h>
 #include <string>
 #include <vector>
-#include "auth.hpp"
 
 struct ChatItem {
     std::string name;
@@ -17,3 +19,5 @@ namespace UI {
     void render(HDC hdc);
     LRESULT CALLBACK wnd_proc(HWND, UINT, WPARAM, LPARAM);
 }
+
+#endif // THEWALL2_UI_HPP
