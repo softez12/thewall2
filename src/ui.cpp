@@ -542,7 +542,7 @@ static void draw_home(Graphics& g, int W, int H) {
     txt(g, L"Библиотека", fSec, 175, 250 + slideY, T().textMain);
     Font fLink(&FontFamily(L"Segoe UI"), 10, FontStyleRegular, UnitPixel);
     txt(g, L"Показать всё  →", fLink, 720, 254 + slideY, T().accent1);
-    Font fSmall(&FontFamily(L"Segoe UI"), 10, FontStyleBold, UnitPixel); // <-- поднято выше
+    Font fSmall(&FontFamily(L"Segoe UI"), 10, FontStyleBold, UnitPixel);
 
     const wchar_t* names[4] = { L"Aim Helper", L"Wallhack", L"BunnyHop", L"Trigger Bot" };
     const wchar_t* descs[4] = { L"Идеальный прицел", L"Вид врагов сквозь стены", L"Автоматический прыжок", L"Автоматический выстрел" };
@@ -797,6 +797,15 @@ void UI::render(HDC hdc) {
 
 LRESULT CALLBACK UI::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
+    case WM_PAINT: {
+        PAINTSTRUCT ps;
+        HDC hdc = BeginPaint(hwnd, &ps);
+        UI::render(hdc);
+        EndPaint(hwnd, &ps);
+        return 0;
+    }
+    case WM_ERASEBKGND:
+        return 1;
     case WM_MOUSEMOVE:
         g_mx = GET_X_LPARAM(lp); g_my = GET_Y_LPARAM(lp);
         InvalidateRect(hwnd, nullptr, FALSE);
@@ -873,6 +882,9 @@ LRESULT CALLBACK UI::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         return 0;
     }
+    case WM_TIMER:
+        InvalidateRect(hwnd, nullptr, FALSE);
+        return 0;
     case WM_APP + 1:
         g_peers = Presence::fetch();
         InvalidateRect(hwnd, nullptr, FALSE);
@@ -892,11 +904,14 @@ int UI::run(HINSTANCE h, int n) {
     wc.hInstance = h;
     wc.lpszClassName = L"TheWall2UI";
     wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
+    wc.hbrBackground = (HBRUSH)GetStockObject(BLACK_BRUSH);
     RegisterClassExW(&wc);
 
     g_hwnd = CreateWindowExW(0, L"TheWall2UI", L"The Wall 2.0",
         WS_POPUP | WS_VISIBLE, 100, 100, 1100, 700, nullptr, nullptr, h, nullptr);
 
+    ShowWindow(g_hwnd, SW_SHOW);
+    UpdateWindow(g_hwnd);
     SetTimer(g_hwnd, 1, 16, nullptr);
 
     MSG m;
