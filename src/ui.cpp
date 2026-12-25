@@ -324,16 +324,15 @@ static void update_animations() {
     approach(g_hover_launch,(g_mx >= 200  && g_mx <= 420  && g_my >= 166 && g_my <= 212) ? 1.0f : 0.0f, 0.18f);
     approach(g_hover_theme, (g_mx >= 16   && g_mx <= 144  && g_my >= 600 && g_my <= 644) ? 1.0f : 0.0f, 0.18f);
 
-    // ссылка внизу логина
-    int cx = 1100/2 - 170, cy = 170;
-    int yy = cy + 30 + 18; // f1
+    int cx = 1100/2 - 170, cy = 170 + (int)(14.0f * (1.0f - (1.0f - g_login_anim)*(1.0f - g_login_anim)));
+    int yy = cy + 30 + 18;
     yy += 52;
     if (g_reg) yy += 52;
-    yy += 18; // f2
-    yy += 60; // btn
+    yy += 18;
+    yy += 60;
     int linkY = yy + 70;
-    bool hov_link = (!g_logged && g_my >= linkY - 12 && g_my <= linkY + 16 &&
-                     g_mx >= 390 && g_mx <= 710);
+    bool hov_link = (!g_logged && g_my >= linkY - 4 && g_my <= linkY + 24 &&
+                     g_mx >= 380 && g_mx <= 720);
     approach(g_hover_link, hov_link ? 1.0f : 0.0f, 0.18f);
 
     int scr = (int)g_screen;
@@ -890,7 +889,6 @@ static void draw_login(Graphics& g, int W, int H) {
     txt_center(g, g_reg ? L"ЗАРЕГИСТРИРОВАТЬСЯ" : L"ВОЙТИ", fBtn,
                (float)W/2, (float)(btn.Y+12), Color(255,255,255,255));
 
-    // ссылка-переключатель — только маленькая область вокруг текста
     int linkY = y + 70;
     Color linkCol = lerp_color(T().accent, Color(255,255,255,255), g_hover_link * 0.6f);
     txt_center(g, g_reg ? L"Уже есть аккаунт? Войти" : L"Нет аккаунта? Зарегистрироваться",
@@ -1158,8 +1156,8 @@ LRESULT CALLBACK UI::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 return 0;
             }
 
-            // переключатель только в узкой зоне ссылки, а не по всей панели
-            if (y >= linkY - 10 && y <= linkY + 20 && x >= 380 && x <= 720) {
+            // узкая зона строго под кнопкой
+            if (y >= linkY && y <= linkY + 26 && x >= 390 && x <= 710) {
                 g_reg = !g_reg; g_pass.clear(); g_status.clear();
                 InvalidateRect(hwnd, nullptr, FALSE);
                 return 0;
