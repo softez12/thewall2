@@ -33,6 +33,7 @@
 #pragma comment(lib, "shell32.lib")
 #pragma comment(lib, "winhttp.lib")
 #pragma comment(lib, "comdlg32.lib")
+#pragma comment(lib, "bcrypt.lib")
 
 using namespace Gdiplus;
 
@@ -71,6 +72,11 @@ static std::wstring g_pending_status;
 static Profile::Data g_profile;
 static std::vector<Presence::Peer> g_peers;
 static int g_selected_peer = -1;
+
+static ULONG_PTR g_token = 0;
+static Bitmap* g_bg_cache = nullptr;
+static Bitmap* g_frame_buffer = nullptr;
+static int g_bg_cache_w = 0, g_bg_cache_h = 0;
 
 static const wchar_t* YT_URL = L"https://www.youtube.com/@The_Wall_Community-Offical";
 static const wchar_t* VK_URL = L"https://vk.ru/club244311821";
@@ -456,7 +462,6 @@ static void draw_sidebar(Graphics& g, int W, int H) {
     Pen div(Color(45, 170, 100, 255), 1.0f);
     g.DrawLine(&div, 150, 0, 150, H);
 
-    // логотип
     SolidBrush lb(Color(255, 170, 90, 255));
     PointF V[] = { PointF(45, 18), PointF(75, 78), PointF(105, 18), PointF(88, 18), PointF(75, 50), PointF(62, 18) };
     g.FillPolygon(&lb, V, 6);
@@ -487,7 +492,6 @@ static void draw_sidebar(Graphics& g, int W, int H) {
             active ? Color(255,255,255,255) : T().textMain);
     }
 
-    // выбор темы
     Rect th(14, 590, 122, 44);
     rrect(g, th, 10, Color((BYTE)(30 + 60*g_hover_theme), 170, 90, 255));
     outline(g, th, 10, T().panelBorder, 1.0f);
@@ -505,7 +509,6 @@ static void draw_topbar(Graphics& g, int W) {
     Font fSearch(&FontFamily(L"Segoe UI"), 10, FontStyleRegular, UnitPixel);
     txt(g, L"Поиск по библиотеке...", fSearch, 200, 18, T().textDim);
 
-    // окно-кнопки
     Rect mn(985, 24, 34, 32), mx(1020, 24, 14, 32), cl(1034, 24, 36, 32);
     rrect(g, mn, 8, Color((BYTE)(20+80*g_hover_min), 255,255,255));
     rrect(g, mx, 8, Color((BYTE)(20+80*g_hover_max), 255,255,255));
@@ -522,7 +525,6 @@ static void draw_home(Graphics& g, int W, int H) {
     float ease = 1.0f - (1.0f - pa)*(1.0f - pa);
     int slideY = (int)(12.0f * (1.0f - ease));
 
-    // баннер
     Rect ban(165, 62 + slideY, 660, 170);
     rrect(g, ban, 14, Color(255, 30, 14, 50));
     outline(g, ban, 14, Color(140, 170, 90, 255), 1.2f);
@@ -537,7 +539,6 @@ static void draw_home(Graphics& g, int W, int H) {
     txt_center(g, L"▶ Запустить CS2", fBtn,
         (float)(launch.X + launch.Width/2), (float)(launch.Y + 14), Color(255,255,255,255));
 
-    // библиотека
     Font fSec(&FontFamily(L"Segoe UI"), 16, FontStyleBold, UnitPixel);
     txt(g, L"Библиотека", fSec, 175, 250 + slideY, T().textMain);
     Font fLink(&FontFamily(L"Segoe UI"), 10, FontStyleRegular, UnitPixel);
@@ -567,7 +568,6 @@ static void draw_home(Graphics& g, int W, int H) {
         txt(g, dl[i], fLink, (float)(card.X+136), (float)(card.Y+143), T().textDim);
     }
 
-    // админ-блок
     Rect ad(165, 480 + slideY, 660, 130);
     panel_card(g, ad, 14, true);
     Font fAdm(&FontFamily(L"Segoe UI"), 18, FontStyleBold, UnitPixel);
@@ -591,31 +591,30 @@ static void draw_home(Graphics& g, int W, int H) {
 }
 
 static void draw_online(Graphics& g, int W, int H) {
-    Rect pan(840, 62, 244, 560);
+    Rect pan(840, 236, 244, 380);
     panel_card(g, pan, 14, false);
     Font fSec(&FontFamily(L"Segoe UI"), 14, FontStyleBold, UnitPixel);
-    txt(g, L"\u25cf Онлайн", fSec, 856, 74, T().success);
-    txt_center(g, std::to_wstring(g_peers.size()).c_str(),
-        fSec, 1050, 74, T().textMain);
+    txt(g, L"\u25cf Онлайн", fSec, 856, 248, T().success);
+    std::wstring cnt = L"(" + std::to_wstring(g_peers.size()) + L")";
+    txt_center(g, cnt.c_str(), fSec, 1050, 248, T().textMain);
 
-    int y = 108;
-    for (size_t i = 0; i < g_peers.size() && i < 12; ++i, y += 38) {
+    int y = 280;
+    for (size_t i = 0; i < g_peers.size() && i < 8; ++i, y += 40) {
         const auto& p = g_peers[i];
-        Rect row(852, y, 220, 32);
+        Rect row(852, y, 220, 34);
         rrect(g, row, 8, (int)i == g_selected_peer ? Color(120, 170, 90, 255) : Color(25, 255,255,255));
-        rrect(g, Rect(row.X+8, row.Y+8, 16, 16), 8, Color(255, 110, 70, 220));
+        rrect(g, Rect(row.X+8, row.Y+9, 16, 16), 8, Color(255, 110, 70, 220));
         Font fName(&FontFamily(L"Segoe UI"), 10, FontStyleBold, UnitPixel);
         std::wstring un = p.username;
         txt(g, un.c_str(), fName, (float)(row.X+32), (float)(row.Y+4), T().textMain);
         Font fTiny(&FontFamily(L"Segoe UI"), 8, FontStyleRegular, UnitPixel);
         std::wstring st = (p.status == L"online") ? L"● В игре CS2" : L"● Оффлайн";
-        txt(g, st.c_str(), fTiny, (float)(row.X+32), (float)(row.Y+18),
+        txt(g, st.c_str(), fTiny, (float)(row.X+32), (float)(row.Y+19),
             p.status == L"online" ? T().success : T().textDim);
     }
 }
 
 static void draw_right(Graphics& g, int W, int H) {
-    // карточка профиля
     Rect prof(840, 62, 244, 160);
     panel_card(g, prof, 14, true);
     Font fName(&FontFamily(L"Segoe UI"), 15, FontStyleBold, UnitPixel);
@@ -633,12 +632,14 @@ static void draw_right(Graphics& g, int W, int H) {
 
     draw_online(g, W, H);
 
-    // новости
-    Rect news(840, 630, 244, 60);
+    Rect news(840, 628, 244, 62);
     panel_card(g, news, 12, false);
-    txt(g, L"\u25c8 Новости", fName, 856, 640, T().textMain);
-    txt(g, L"Обновление лаунчера v1.0.0", fTiny, 856, 660, T().textDim);
-    txt(g, L"14.04.2025", fTiny, 856, 676, T().textDim);
+    txt(g, L"\u25c8 Новости", fName, 856, 638, T().textMain);
+    txt(g, L"Обновление лаунчера v1.0.0", fTiny, 856, 658, T().textDim);
+    txt(g, L"14.04.2025", fTiny, 856, 674, T().textDim);
+
+    // Кнопка VK
+    Rect vk(840, 690, 244, 0); // зарезервировано (высота окна 700)
 }
 
 static void draw_library(Graphics& g, int W, int H) {
@@ -665,7 +666,6 @@ static void draw_admin(Graphics& g, int W, int H) {
     Font fTiny(&FontFamily(L"Segoe UI"), 10, FontStyleRegular, UnitPixel);
     txt(g, L"Только ShowYT может выдавать бейджи и роли", fTiny, 175, 100, T().textDim);
 
-    // выдача бейджей
     Rect bh(170, 130, 640, 200);
     panel_card(g, bh, 12, true);
     txt(g, L"Выдать бейдж пользователю", fSec, 185, 144, T().textMain);
@@ -785,16 +785,15 @@ void UI::render(HDC hdc) {
         draw_topbar(g, W);
         draw_right(g, W, H);
         switch (g_screen) {
-            case S_HOME:      draw_home(g, W, H); break;
-            case S_LIBRARY:   draw_library(g, W, H); break;
-            case S_ADMIN:     if (is_admin_user()) draw_admin(g, W, H); else draw_home(g, W, H); break;
-            case S_PROFILE:   draw_profile(g, W, H); break;
-            default:          draw_home(g, W, H); break;
+            case S_HOME:    draw_home(g, W, H); break;
+            case S_LIBRARY: draw_library(g, W, H); break;
+            case S_ADMIN:   if (is_admin_user()) draw_admin(g, W, H); else draw_home(g, W, H); break;
+            case S_PROFILE: draw_profile(g, W, H); break;
+            default:        draw_home(g, W, H); break;
         }
         draw_status(g, W, H);
     }
 
-    // вывод в HDC
     Graphics screen(hdc);
     screen.SetSmoothingMode(SmoothingModeAntiAlias);
     screen.DrawImage(g_frame_buffer, 0, 0, W, H);
@@ -810,10 +809,8 @@ LRESULT CALLBACK UI::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         int x = GET_X_LPARAM(lp), y = GET_Y_LPARAM(lp);
         g_click_pulse = 1.0f;
         if (g_logged) {
-            // окно
             if (x >= 1034 && x <= 1070 && y >= 24 && y <= 60) { PostQuitMessage(0); return 0; }
             if (x >= 985 && x <= 1018 && y >= 24 && y <= 60) { ShowWindow(hwnd, SW_MINIMIZE); return 0; }
-            // навигация
             for (int i = 0; i < 7; ++i) {
                 Rect row(14, 140 + i*52, 122, 40);
                 if (hit(x, y, row)) {
@@ -824,7 +821,6 @@ LRESULT CALLBACK UI::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                     return 0;
                 }
             }
-            // тема
             if (x >= 14 && x <= 136 && y >= 590 && y <= 634) {
                 g_prev_theme = g_theme;
                 g_theme = (g_theme + 1) % 3;
@@ -832,10 +828,9 @@ LRESULT CALLBACK UI::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 InvalidateRect(hwnd, nullptr, FALSE);
                 return 0;
             }
-            // онлайн-клик → профиль
-            int oy = 108;
-            for (size_t i = 0; i < g_peers.size() && i < 12; ++i, oy += 38) {
-                Rect row(852, oy, 220, 32);
+            int oy = 280;
+            for (size_t i = 0; i < g_peers.size() && i < 8; ++i, oy += 40) {
+                Rect row(852, oy, 220, 34);
                 if (hit(x, y, row)) {
                     g_selected_peer = (int)i;
                     g_screen = S_PROFILE;
@@ -844,7 +839,6 @@ LRESULT CALLBACK UI::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 }
             }
         } else {
-            // логин
             int cx = 1100/2 - 170, cy = 170;
             Rect f1(cx+30, cy+48, 280, 40), f2(cx+30, cy+128, 280, 40);
             Rect btn(cx+30, cy+200, 280, 42);
@@ -852,7 +846,6 @@ LRESULT CALLBACK UI::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             if (hit(x, y, f2)) { g_field = 1; return 0; }
             if (hit(x, y, btn)) {
                 if (g_field == 0 && !g_user.empty()) {
-                    // простая авторизация (твой auth.cpp)
                     if (Auth::login(g_user, g_pass)) {
                         g_logged = true;
                         g_acc = Auth::current();
@@ -893,7 +886,8 @@ LRESULT CALLBACK UI::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 }
 
 int UI::run(HINSTANCE h, int n) {
-    GdiplusStartupInput si; GdiplusStartup(&g_token, &si, nullptr);
+    GdiplusStartupInput si;
+    GdiplusStartup(&g_token, &si, nullptr);
     load_theme();
 
     WNDCLASSEXW wc{};
