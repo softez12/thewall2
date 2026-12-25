@@ -18,7 +18,7 @@ struct BadgeItem {
     std::string id;
     std::string label;
     unsigned int color;
-    int shape; // 0 круг, 1 ромб, 2 шестиугольник
+    int shape;
 };
 
 namespace Cheats {
