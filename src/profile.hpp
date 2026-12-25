@@ -20,6 +20,13 @@ struct Data {
     int profile_theme = 0;
     int bg_style = 0;
     std::string status_text;
+    std::string bio;            // «о себе» в профиле
+    std::string link_yt;        // ссылка на YouTube
+    std::string link_other;     // вторая ссылка (Telegram/Discord/что угодно)
+    std::string link_other_name;
+    int banner = 0;             // стиль баннера профиля
+    int accent_pref = 0;        // 0 — цвет темы, 1..6 — свой акцент
+    int bg_intensity = 1;       // 0 мягкий, 1 обычный, 2 насыщенный фон
     std::string theme_pref;
     std::vector<std::string> tags;
     std::vector<std::string> favorites;   // id чит-элементов в избранном

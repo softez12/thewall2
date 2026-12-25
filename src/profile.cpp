@@ -43,6 +43,13 @@ Profile::Data Profile::load(const std::wstring& user) {
         else if (k == "profile_theme") d.profile_theme = to_int(v, 0);
         else if (k == "bg_style") d.bg_style = to_int(v, 0);
         else if (k == "status_text") d.status_text = v;
+        else if (k == "bio") d.bio = v;
+        else if (k == "link_yt") d.link_yt = v;
+        else if (k == "link_other") d.link_other = v;
+        else if (k == "link_other_name") d.link_other_name = v;
+        else if (k == "banner") d.banner = to_int(v, 0);
+        else if (k == "accent_pref") d.accent_pref = to_int(v, 0);
+        else if (k == "bg_intensity") d.bg_intensity = to_int(v, 1);
         else if (k == "theme_pref") d.theme_pref = v;
         else if (k == "favorite_dll") d.favorite_dll = v;
         else if (k.rfind("tag", 0) == 0 && !v.empty()) d.tags.push_back(v);
@@ -67,6 +74,13 @@ bool Profile::save(const std::wstring& user, const Data& d) {
     body += "profile_theme=" + std::to_string(d.profile_theme) + "\n";
     body += "bg_style=" + std::to_string(d.bg_style) + "\n";
     body += "status_text=" + d.status_text + "\n";
+    body += "bio=" + d.bio + "\n";
+    body += "link_yt=" + d.link_yt + "\n";
+    body += "link_other=" + d.link_other + "\n";
+    body += "link_other_name=" + d.link_other_name + "\n";
+    body += "banner=" + std::to_string(d.banner) + "\n";
+    body += "accent_pref=" + std::to_string(d.accent_pref) + "\n";
+    body += "bg_intensity=" + std::to_string(d.bg_intensity) + "\n";
     body += "theme_pref=" + d.theme_pref + "\n";
     body += "favorite_dll=" + d.favorite_dll + "\n";
     for (size_t i = 0; i < d.tags.size() && i < 6; ++i) {
