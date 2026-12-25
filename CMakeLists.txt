@@ -20,24 +20,46 @@ add_executable(TheWall2 WIN32
     src/presence.cpp
     src/crypto.cpp
     src/badges.cpp
+    resources/app.rc
 )
 
 target_include_directories(TheWall2 PRIVATE src)
 
+# .rc подключает app.ico/app.manifest относительными путями
+set_source_files_properties(resources/app.rc PROPERTIES
+    COMPILE_FLAGS "/I \"${CMAKE_CURRENT_SOURCE_DIR}/resources\"")
+
+target_compile_definitions(TheWall2 PRIVATE
+    UNICODE
+    _UNICODE
+    NOMINMAX
+    WIN32_LEAN_AND_MEAN
+)
+
 target_compile_options(TheWall2 PRIVATE
     /utf-8
+    /W3
+    /permissive-
     $<$<CONFIG:Release>:/O2 /GL>
 )
 
 target_link_options(TheWall2 PRIVATE
+    /MANIFEST:NO
     $<$<CONFIG:Release>:/LTCG /OPT:REF /OPT:ICF>
 )
 
 target_link_libraries(TheWall2 PRIVATE
     gdiplus
+    gdi32
+    user32
     winmm
     dwmapi
     shell32
+    shlwapi
+    ole32
+    comctl32
     winhttp
+    bcrypt
+    advapi32
     comdlg32
 )

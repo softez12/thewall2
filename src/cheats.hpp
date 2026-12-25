@@ -17,8 +17,8 @@ struct CheatItem {
 struct BadgeItem {
     std::string id;
     std::string label;
-    unsigned int color;
-    int shape;
+    unsigned int color = 0xAA46FF;
+    int shape = 0;
 };
 
 namespace Cheats {
@@ -30,6 +30,10 @@ namespace Cheats {
     void remove(const std::string& id);
     void add_badge(const BadgeItem& b);
     void remove_badge(const std::string& id);
+
+    const CheatItem* find(const std::string& id);
+    void update(const CheatItem& c);
+    std::vector<const CheatItem*> search(const std::string& query);
 }
 
 #endif // THEWALL2_CHEATS_HPP

@@ -3,16 +3,6 @@
 #define THEWALL2_UI_HPP
 
 #include <windows.h>
-#include <string>
-#include <vector>
-
-struct ChatItem {
-    std::string name;
-    std::string filePath;
-    std::string desc;
-    std::string imagePath;
-    std::string url;
-};
 
 namespace UI {
     int run(HINSTANCE h, int n);

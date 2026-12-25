@@ -22,6 +22,11 @@ public:
     static Account current();
     static std::vector<std::string> list_users();
     static void ensure_admin();
+
+    // Человекочитаемая причина последней неудачи (UTF-8), пусто при успехе.
+    static std::string last_error();
+    // Проверка корректности ника без обращения к диску.
+    static bool validate_username(const std::string& user, std::string& err);
 };
 
 #endif // THEWALL2_AUTH_HPP

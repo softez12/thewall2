@@ -531,7 +531,7 @@ bool manual_map_dll(DWORD pid, const std::wstring& dllPath, std::string& error) 
             while (origThunk->u1.AddressOfData) {
                 if (IMAGE_SNAP_BY_ORDINAL64(origThunk->u1.Ordinal)) {
                     WORD ordinal = (WORD)IMAGE_ORDINAL64(origThunk->u1.Ordinal);
-                    firstThunk->u1.Function = (ULONGLONG)GetProcAddress(hMod, (LPCSTR)ordinal);
+                    firstThunk->u1.Function = (ULONGLONG)GetProcAddress(hMod, (LPCSTR)(ULONG_PTR)ordinal);
                 } else {
                     auto* ibn = (IMAGE_IMPORT_BY_NAME*)(localImage + origThunk->u1.AddressOfData);
                     firstThunk->u1.Function = (ULONGLONG)GetProcAddress(hMod, (LPCSTR)ibn->Name);

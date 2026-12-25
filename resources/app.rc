@@ -3,10 +3,11 @@
 #define IDI_ICON1 101
 
 IDI_ICON1 ICON "app.ico"
+1 RT_MANIFEST "app.manifest"
 
 1 VERSIONINFO
-FILEVERSION 2,0,0,0
-PRODUCTVERSION 2,0,0,0
+FILEVERSION 3,0,0,0
+PRODUCTVERSION 3,0,0,0
 FILEOS 0x40004
 FILETYPE 0x1
 BEGIN
@@ -16,11 +17,11 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "The Wall"
             VALUE "FileDescription", "The Wall 2.0 Loader"
-            VALUE "FileVersion", "2.0.0.0"
+            VALUE "FileVersion", "3.0.0.0"
             VALUE "InternalName", "TheWall2"
             VALUE "OriginalFilename", "TheWall2.exe"
             VALUE "ProductName", "The Wall 2.0"
-            VALUE "ProductVersion", "2.0.0.0"
+            VALUE "ProductVersion", "3.0.0.0"
         END
     END
     BLOCK "VarFileInfo"

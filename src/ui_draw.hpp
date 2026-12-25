@@ -1,0 +1,284 @@
+#pragma once
+#ifndef THEWALL2_UI_DRAW_HPP
+#define THEWALL2_UI_DRAW_HPP
+
+#include "ui_geom.hpp"
+#include "ui_theme.hpp"
+#include "ui_icons.hpp"
+
+#include <windows.h>
+#include <gdiplus.h>
+#include <map>
+#include <set>
+#include <string>
+#include <cmath>
+
+namespace draw {
+
+using namespace Gdiplus;
+using th::Color;
+
+enum class AX { Near, Center, Far };
+enum class AY { Near, Center, Far };
+
+// ---------- шрифты ----------
+
+inline std::map<int, Font*>& font_cache() {
+    static std::map<int, Font*> cache;
+    return cache;
+}
+
+inline Font* font(int px, bool bold = false, bool italic = false) {
+    std::map<int, Font*>& cache = font_cache();
+    if (px < 6) px = 6;
+    int key = px * 4 + (bold ? 1 : 0) + (italic ? 2 : 0);
+    auto it = cache.find(key);
+    if (it != cache.end()) return it->second;
+    INT style = FontStyleRegular;
+    if (bold && italic) style = FontStyleBoldItalic;
+    else if (bold) style = FontStyleBold;
+    else if (italic) style = FontStyleItalic;
+    Font* f = new Font(L"Segoe UI", (REAL)px, style, UnitPixel);
+    cache[key] = f;
+    return f;
+}
+
+
+
+// ---------- форматы ----------
+
+inline std::map<int, StringFormat*>& fmt_cache() {
+    static std::map<int, StringFormat*> cache;
+    return cache;
+}
+
+inline StringFormat* fmt(AX ax, AY ay, bool ellipsis = false) {
+    std::map<int, StringFormat*>& cache = fmt_cache();
+    int a = (int)ax, b = (int)ay;
+    if (a < 0 || a > 2 || b < 0 || b > 2) { a = 0; b = 0; }
+    int e = ellipsis ? 1 : 0;
+    int key = a * 100 + b * 10 + e;
+    auto found = cache.find(key);
+    if (found != cache.end()) return found->second;
+    StringFormat* f = new StringFormat();
+    f->SetAlignment(ax == AX::Near ? StringAlignmentNear
+                   : ax == AX::Center ? StringAlignmentCenter : StringAlignmentFar);
+    f->SetLineAlignment(ay == AY::Near ? StringAlignmentNear
+                        : ay == AY::Center ? StringAlignmentCenter : StringAlignmentFar);
+    f->SetFormatFlags(StringFormatFlagsNoWrap);
+    if (ellipsis) f->SetTrimming(StringTrimmingEllipsisCharacter);
+    cache[key] = f;
+    return f;
+}
+
+// ---------- примитивы ----------
+
+inline void round_path(GraphicsPath& p, R r, float rad) {
+    float d = rad * 2.f;
+    if (d > r.w) d = r.w;
+    if (d > r.h) d = r.h;
+    if (d < 0.5f) {
+        p.AddRectangle(r.to_rectf());
+        return;
+    }
+    p.AddArc(r.x, r.y, d, d, 180.f, 90.f);
+    p.AddArc(r.x + r.w - d, r.y, d, d, 270.f, 90.f);
+    p.AddArc(r.x + r.w - d, r.y + r.h - d, d, d, 0.f, 90.f);
+    p.AddArc(r.x, r.y + r.h - d, d, d, 90.f, 90.f);
+    p.CloseFigure();
+}
+
+inline void fill_round(Graphics& g, R r, float rad, Color c) {
+    if (!r.valid()) return;
+    if (r.w < 1.f || r.h < 1.f) return;
+    GraphicsPath p;
+    round_path(p, r, rad);
+    SolidBrush b(c);
+    g.FillPath(&b, &p);
+}
+
+inline void stroke_round(Graphics& g, R r, float rad, Color c, float width = 1.f) {
+    if (!r.valid() || r.w < 1.f || r.h < 1.f) return;
+    GraphicsPath p;
+    round_path(p, r, rad);
+    Pen pen(c, width);
+    g.DrawPath(&pen, &p);
+}
+
+inline void hairline(Graphics& g, float x1, float y1, float x2, float y2, Color c, float w = 1.f) {
+    Pen pen(c, w);
+    g.DrawLine(&pen, x1, y1, x2, y2);
+}
+
+inline void vgrad(Graphics& g, R r, float rad, Color top, Color bottom) {
+    if (!r.valid() || r.w < 1.f || r.h < 1.f) return;
+    GraphicsPath p;
+    round_path(p, r, rad);
+    LinearGradientBrush b(PointF(r.x, r.y), PointF(r.x, r.bottom() + 0.01f), top, bottom);
+    g.FillPath(&b, &p);
+}
+
+inline void diag_grad(Graphics& g, R r, float rad, Color a, Color b) {
+    if (!r.valid() || r.w < 1.f || r.h < 1.f) return;
+    GraphicsPath p;
+    round_path(p, r, rad);
+    LinearGradientBrush br(PointF(r.x, r.y), PointF(r.right(), r.bottom()), a, b);
+    g.FillPath(&br, &p);
+}
+
+inline void bg_gradient(Graphics& g, R r, Color top, Color bottom) {
+    LinearGradientBrush b(PointF(r.x, r.y), PointF(r.x, r.bottom()), top, bottom);
+    g.FillRectangle(&b, r.to_rectf());
+}
+
+// Мягкое свечение вокруг прямоугольника (несколько расширяющихся контуров).
+inline void glow(Graphics& g, R r, float rad, Color c, float strength = 1.f, int layers = 5) {
+    if (strength <= 0.01f) return;
+    for (int i = layers; i >= 1; --i) {
+        float spread = (float)i * 1.8f + 1.f;
+        int a = (int)((float)(layers - i + 1) * (2.2f * strength) * 255.f / (layers * 8.f));
+        if (a <= 0) continue;
+        if (a > 90) a = 90;
+        stroke_round(g, r.grow(spread), rad + spread, th::with_alpha(c, (int)(a * strength)), 1.f + spread * 0.5f);
+    }
+}
+
+// Мягкая тень «под» элементом.
+inline void shadow(Graphics& g, R r, float rad, float offsetY = 4.f, float spread = 8.f, int alpha = 60) {
+    for (int i = 3; i >= 1; --i) {
+        float s = spread * (float)i / 3.f;
+        R rr = r.grow(s).offset(0.f, offsetY);
+        int a = alpha / (i * 3);
+        fill_round(g, rr, rad + s, Color((BYTE)a, 0, 0, 0));
+    }
+}
+
+// ---------- текст ----------
+
+inline void text(Graphics& g, const wchar_t* s, Font* f, R box, Color c,
+                 AX ax = AX::Near, AY ay = AY::Center, bool ellipsis = true) {
+    if (!s || !*s || !f || !box.valid()) return;
+    SolidBrush b(c);
+    g.DrawString(s, -1, f, box.to_rectf(), fmt(ax, ay, ellipsis), &b);
+}
+
+inline void text(Graphics& g, const std::wstring& s, Font* f, R box, Color c,
+                 AX ax = AX::Near, AY ay = AY::Center, bool ellipsis = true) {
+    text(g, s.c_str(), f, box, c, ax, ay, ellipsis);
+}
+
+inline void text_px(Graphics& g, const wchar_t* s, int px, bool bold, R box, Color c,
+                    AX ax = AX::Near, AY ay = AY::Center, bool ellipsis = true) {
+    text(g, s, font(px, bold), box, c, ax, ay, ellipsis);
+}
+
+inline void text_px(Graphics& g, const std::wstring& s, int px, bool bold, R box, Color c,
+                    AX ax = AX::Near, AY ay = AY::Center, bool ellipsis = true) {
+    text_px(g, s.c_str(), px, bold, box, c, ax, ay, ellipsis);
+}
+
+inline float measure(Graphics& g, const wchar_t* s, Font* f) {
+    if (!s || !*s || !f) return 0.f;
+    RectF out;
+    g.MeasureString(s, -1, f, PointF(0, 0), &out);
+    return out.Width;
+}
+
+// ---------- изображения ----------
+
+inline std::map<std::wstring, Bitmap*>& image_cache() {
+    static std::map<std::wstring, Bitmap*> cache;
+    return cache;
+}
+
+inline std::set<std::wstring>& image_failed() {
+    static std::set<std::wstring> failed;
+    return failed;
+}
+
+inline Bitmap* image(const std::wstring& path) {
+    std::map<std::wstring, Bitmap*>& cache = image_cache();
+    std::set<std::wstring>& failed = image_failed();
+    if (path.empty()) return nullptr;
+    auto it = cache.find(path);
+    if (it != cache.end()) return it->second;
+    if (failed.count(path)) return nullptr;
+    Bitmap* bmp = new Bitmap(path.c_str());
+    if (bmp->GetLastStatus() != Ok || bmp->GetWidth() == 0 || bmp->GetHeight() == 0) {
+        delete bmp;
+        failed.insert(path);
+        return nullptr;
+    }
+    cache[path] = bmp;
+    return bmp;
+}
+
+
+
+// Вписать изображение в прямоугольник с обрезкой «cover».
+inline void image_cover(Graphics& g, Bitmap* bmp, R dst, float rad) {
+    if (!bmp || !dst.valid()) return;
+    float bw = (float)bmp->GetWidth(), bh = (float)bmp->GetHeight();
+    if (bw <= 0.f || bh <= 0.f) return;
+    float scale = (dst.w / bw > dst.h / bh) ? dst.w / bw : dst.h / bh;
+    float sw = dst.w / scale, sh = dst.h / scale;
+    float sx = (bw - sw) * 0.5f, sy = (bh - sh) * 0.5f;
+
+    GraphicsState st = g.Save();
+    GraphicsPath clip;
+    round_path(clip, dst, rad);
+    g.SetClip(&clip);
+    g.DrawImage(bmp, dst.to_rectf(), sx, sy, sw, sh, UnitPixel);
+    g.Restore(st);
+}
+
+
+// Значок-чип произвольной формы (для админки и профиля).
+inline Color with_alpha_c(Color base, int a) {
+    return Color((BYTE)a, base.GetR(), base.GetG(), base.GetB());
+}
+
+inline void badge_stub(Graphics& g, R r, unsigned int color, int shape, const wchar_t* label) {
+    Color c(255, (BYTE)((color >> 16) & 0xFF), (BYTE)((color >> 8) & 0xFF), (BYTE)(color & 0xFF));
+    GraphicsPath p;
+    if (shape == 1) {
+        PointF pts[4] = {
+            PointF(r.cx(), r.y), PointF(r.right(), r.cy()),
+            PointF(r.cx(), r.bottom()), PointF(r.x, r.cy())
+        };
+        p.AddPolygon(pts, 4);
+    } else if (shape == 2) {
+        PointF pts[6];
+        for (int i = 0; i < 6; ++i) {
+            float a = (float)(i * 3.14159265 / 3.0);
+            pts[i] = PointF(r.cx() + r.w * 0.5f * std::cos(a), r.cy() + r.h * 0.5f * std::sin(a));
+        }
+        p.AddPolygon(pts, 6);
+    } else {
+        round_path(p, r, r.h * 0.5f);
+    }
+    SolidBrush fill(with_alpha_c(c, 210));
+    g.FillPath(&fill, &p);
+    Pen pen(Color(150, 255, 255, 255), 1.f);
+    g.DrawPath(&pen, &p);
+    if (label && *label) {
+        Font* f = font(9, true);
+        SolidBrush tb(Color(255, 255, 255, 255));
+        g.DrawString(label, -1, f, r.to_rectf(), fmt(AX::Center, AY::Center, true), &tb);
+    }
+}
+
+// Освобождает все кэшированные GDI+-объекты (вызывать до GdiplusShutdown).
+inline void shutdown() {
+    for (auto& kv : font_cache()) delete kv.second;
+    font_cache().clear();
+    for (auto& kv : fmt_cache()) delete kv.second;
+    fmt_cache().clear();
+    for (auto& kv : image_cache()) delete kv.second;
+    image_cache().clear();
+    image_failed().clear();
+}
+
+} // namespace draw
+
+#endif // THEWALL2_UI_DRAW_HPP

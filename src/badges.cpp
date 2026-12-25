@@ -1,18 +1,17 @@
 #include "badges.hpp"
-#include <shlobj.h>
-#include <fstream>
+#include "fileio.hpp"
+
 #include <algorithm>
 
 namespace Badges {
 static std::wstring dir() {
-    wchar_t p[MAX_PATH]; SHGetFolderPathW(nullptr, CSIDL_APPDATA, nullptr, 0, p);
-    std::wstring base = std::wstring(p) + L"\\TheWall2";
-    CreateDirectoryW(base.c_str(), nullptr);
-    std::wstring d = base + L"\\badges";
-    CreateDirectoryW(d.c_str(), nullptr);
+    std::wstring d = io::appdata_dir() + L"\\badges";
+    io::ensure_dir(d);
     return d;
 }
-static std::wstring file_for(const std::wstring& u) { return dir() + L"\\" + u + L".txt"; }
+static std::wstring file_for(const std::wstring& u) {
+    return dir() + L"\\" + io::to_wide(io::sanitize_name(io::to_utf8(u))) + L".txt";
+}
 
 const std::vector<BadgeDef>& all() {
     static const std::vector<BadgeDef> v = {
@@ -35,11 +34,9 @@ const BadgeDef* find(const std::wstring& id) {
 }
 std::vector<std::wstring> for_user(const std::wstring& u) {
     std::vector<std::wstring> out;
-    std::ifstream f(file_for(u));
-    std::string line;
-    while (std::getline(f, line)) {
+    for (const std::string& line : io::lines(io::read_text(file_for(u)))) {
         if (line.empty()) continue;
-        out.emplace_back(line.begin(), line.end());
+        out.push_back(io::to_wide(line));
     }
     return out;
 }
@@ -48,15 +45,17 @@ bool grant(const std::wstring& u, const std::wstring& id) {
     auto cur = for_user(u);
     if (std::find(cur.begin(), cur.end(), id) != cur.end()) return true;
     cur.push_back(id);
-    std::ofstream f(file_for(u), std::ios::trunc);
-    for (auto& b : cur) f << std::string(b.begin(), b.end()) << "\n";
+    std::string body;
+    for (auto& b : cur) body += io::to_utf8(b) + "\n";
+    io::write_all(file_for(u), body);
     return true;
 }
 bool revoke(const std::wstring& u, const std::wstring& id) {
     auto cur = for_user(u);
     cur.erase(std::remove(cur.begin(), cur.end(), id), cur.end());
-    std::ofstream f(file_for(u), std::ios::trunc);
-    for (auto& b : cur) f << std::string(b.begin(), b.end()) << "\n";
+    std::string body;
+    for (auto& b : cur) body += io::to_utf8(b) + "\n";
+    io::write_all(file_for(u), body);
     return true;
 }
 }
