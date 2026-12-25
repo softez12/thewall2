@@ -945,6 +945,8 @@ void rebuild_layout() {
 
 // ============================== анимации ==============================
 
+bool scene_fx_enabled();   // живые частицы сцены (определено ниже)
+
 int g_timer_ms = 16;
 float g_frame_ema = 16.f;   // средняя длительность кадра, мс
 
@@ -965,13 +967,14 @@ int desired_frame_ms() {
             if (std::fabs(g_hot[i] - want) > 0.004f) { busy = true; break; }
         }
     if (busy) return g_frame_ema > 21.f ? 20 : 16;
+    if (scene_fx_enabled()) return 33;   // живая сцена: 30 fps, но кэш фона не трогаем
     return g_profile.enable_animations ? 110 : 250;
 }
 
 void update_spot_hover() {
     for (int i = 0; i < SP_COUNT; ++i) {
         bool inside = g_spot_ok[i] && g_spot[i].has((float)g_mx, (float)g_my);
-        g_hot[i] = A(g_hot[i], inside ? 1.f : 0.f, inside ? 18.f : 12.f);
+        g_hot[i] = A(g_hot[i], inside ? 1.f : 0.f, inside ? 24.f : 15.f);
     }
 }
 
@@ -1295,6 +1298,31 @@ void bg_pattern(Graphics& g) {
             }
         }
 
+        // тени пальм на мокром песке (тянутся от солнца)
+        {
+            auto shadow = [&](float bx, float len, float dir, float w) {
+                for (int i = 0; i < 9; ++i) {
+                    float t = (float)i / 8.f;
+                    float x = bx + dir * len * t;
+                    float y = VH * 0.905f + t * t * 46.f;
+                    float ww = w * (1.f - t * 0.55f);
+                    SolidBrush b(th::with_alpha(th::rgb(84, 52, 34), (int)(62 * (1.f - t * 0.7f))));
+                    // тень косо уходит от ствола: сдвиг по Y даёт ощущение перспективы
+                    g.FillEllipse(&b, x - ww * 0.5f, y + dir * t * 6.f, ww, 7.f + t * 9.f);
+                }
+            };
+            shadow(96.f, 220.f, -1.f, 46.f);
+            shadow((float)VW - 92.f, 260.f, 1.f, 54.f);
+            shadow((float)VW - 196.f, 150.f, 1.f, 34.f);
+        }
+        // дымка над водой (атмосферная перспектива)
+        for (int i = 0; i < 4; ++i) {
+            LinearGradientBrush mist(PointF(0.f, horizon - 26.f + i * 12.f),
+                                     PointF(0.f, horizon + 30.f + i * 12.f),
+                                     Color(0, 0, 0, 0), th::with_alpha(th::rgb(255, 230, 200), 22));
+            g.FillRectangle(&mist, -40.f, horizon - 30.f + i * 12.f, (REAL)VW + 80.f, 70.f);
+        }
+
         // --- пальмы-силуэты с листвой и подсветкой
         auto palm = [&](float bx, float by, float h, float lean) {
             Color dark = th::rgb(24, 18, 16);
@@ -1519,6 +1547,24 @@ void bg_pattern(Graphics& g) {
             g.FillPath(&sb, &snow);
         };
         snow_ground();
+
+        // лунные тени ёлок на снегу (луна справа, тени влево)
+        {
+            auto snow_shadow = [&](float bx, float len, float w, float alpha) {
+                for (int i = 0; i < 10; ++i) {
+                    float t = (float)i / 9.f;
+                    float x = bx - len * t;
+                    float y = ground + 34.f + t * 34.f;
+                    float ww = w * (1.f - t * 0.55f);
+                    SolidBrush b(th::with_alpha(th::rgb(40, 62, 96), (int)(alpha * (1.f - t * 0.6f))));
+                    g.FillEllipse(&b, x - ww * 0.5f, y, ww, 8.f + t * 12.f);
+                }
+            };
+            snow_shadow(VW * 0.13f, 260.f, 70.f, 54.f);
+            snow_shadow(VW * 0.31f, 190.f, 48.f, 44.f);
+            snow_shadow(VW * 0.74f, 280.f, 78.f, 56.f);
+            snow_shadow(VW * 0.90f, 200.f, 54.f, 46.f);
+        }
 
         // --- дальний лес в дымке (два слоя)
         auto treeline = [&](float baseY, float hMin, float hMax, int alpha, unsigned int seed,
@@ -1918,6 +1964,31 @@ void bg_pattern(Graphics& g) {
                 g.DrawLine(&gp2, x, y, x - 3.f, y - hh);
                 g.DrawLine(&gp2, x, y, x + 4.f, y - hh * 0.8f);
             }
+        }
+
+        // длинные тени деревьев по земле (солнце слева)
+        {
+            auto tree_shadow = [&](float bx, float len, float w, float alpha) {
+                for (int i = 0; i < 12; ++i) {
+                    float t = (float)i / 11.f;
+                    float x = bx + len * t;
+                    float y = ground + 26.f + t * 40.f;
+                    float ww = w * (1.f - t * 0.5f);
+                    SolidBrush b(th::with_alpha(th::rgb(48, 28, 14), (int)(alpha * (1.f - t * 0.65f))));
+                    g.FillEllipse(&b, x - ww * 0.5f, y, ww, 9.f + t * 13.f);
+                }
+            };
+            tree_shadow(VW * 0.10f, 300.f, 60.f, 66.f);
+            tree_shadow(VW * 0.28f, 250.f, 48.f, 56.f);
+            tree_shadow(VW * 0.52f, 280.f, 52.f, 52.f);
+            tree_shadow(VW * 0.845f, 190.f, 78.f, 60.f);
+        }
+        // туман в низине
+        for (int i = 0; i < 3; ++i) {
+            LinearGradientBrush fog(PointF(0.f, ground - 30.f + i * 14.f),
+                                    PointF(0.f, ground + 40.f + i * 14.f),
+                                    Color(0, 0, 0, 0), th::with_alpha(th::rgb(255, 226, 180), 26));
+            g.FillRectangle(&fog, -40.f, ground - 34.f + i * 14.f, (REAL)VW + 80.f, 90.f);
         }
 
         // --- лужи с отражением неба
@@ -2335,6 +2406,137 @@ void draw_background(Graphics& g, int cw, int ch) {
     g.DrawImage(g_bg, Rect(0, 0, cw, ch), sx, sy, cw, ch, UnitPixel);
 }
 
+// ============================== живые частицы фона ==============================
+// Сцена лежит в кэше, а «жизнь» (снег, листья, пыльца, искры) считается в кадре —
+// это 100-150 простых фигур, кэш фона при этом не перерисовывается.
+
+struct FxP { float x, y, vx, vy, size, phase, rot, vr, layer; };
+
+namespace {
+std::vector<FxP> g_fx;
+int   g_fx_kind = -1;
+float g_fx_t = 0.f;
+}
+
+bool scene_fx_enabled() {
+    if (g_safe_mode || !g_profile.enable_animations) return false;
+    int k = g_T.pattern;
+    return k == 1 || k == 2 || k == 3 || k == 5;
+}
+
+void fx_build(int kind) {
+    g_fx.clear();
+    g_fx_kind = kind;
+    unsigned int sd = 864213u + (unsigned)kind * 7919u;
+    auto rnd = [&]() {
+        sd = sd * 1664525u + 1013904223u;
+        return (float)((sd >> 9) & 0xFFFF) / 65535.f;
+    };
+    auto add = [&](int n, float vx0, float vx1, float vy0, float vy1,
+                   float s0, float s1, float layer) {
+        for (int i = 0; i < n; ++i) {
+            FxP p;
+            p.x = rnd() * (float)VW;
+            p.y = rnd() * (float)VH;
+            p.vx = vx0 + rnd() * (vx1 - vx0);
+            p.vy = vy0 + rnd() * (vy1 - vy0);
+            p.size = s0 + rnd() * (s1 - s0);
+            p.phase = rnd() * 6.283f;
+            p.rot = rnd() * 6.283f;
+            p.vr = -1.2f + rnd() * 2.4f;
+            p.layer = layer;
+            g_fx.push_back(p);
+        }
+    };
+    if (kind == 2) {          // зима: снег в три плана
+        add(70, 6.f, 16.f, 14.f, 26.f, 1.2f, 1.9f, 0.f);
+        add(34, 10.f, 24.f, 26.f, 44.f, 2.2f, 3.2f, 1.f);
+        add(14, 16.f, 30.f, 48.f, 74.f, 4.5f, 7.5f, 2.f);
+        g_fx_kind = 2;
+    } else if (kind == 1) {   // лето: пыльца и блики на воде
+        add(46, 4.f, 14.f, -14.f, -4.f, 1.4f, 2.6f, 0.f);
+        add(22, 10.f, 26.f, -8.f, 6.f, 1.6f, 2.6f, 3.f);   // блики на воде
+        g_fx_kind = 1;
+    } else if (kind == 3) {   // осень: листопад
+        add(26, -12.f, 12.f, 22.f, 46.f, 5.f, 9.f, 0.f);
+        add(10, -6.f, 16.f, 10.f, 24.f, 9.f, 15.f, 2.f);
+        g_fx_kind = 3;
+    } else if (kind == 5) {   // праздничная: искры вверх
+        add(34, -8.f, 8.f, -30.f, -12.f, 1.4f, 2.8f, 0.f);
+        g_fx_kind = 5;
+    }
+    // разброс по экрану для искр: пусть начинаются снизу
+    if (kind == 5)
+        for (auto& p : g_fx) p.y = (float)VH * (0.35f + (p.y / (float)VH) * 0.65f);
+}
+
+void draw_scene_fx(Graphics& g, float w, float h) {
+    if (!scene_fx_enabled()) return;
+    if (g_fx_kind != g_T.pattern) fx_build(g_T.pattern);
+    float dt = g_dt;
+    if (dt <= 0.f) dt = 0.016f;
+    if (dt > 0.12f) dt = 0.12f;
+    g_fx_t += dt;
+    const int kind = g_T.pattern;
+
+    for (auto& p : g_fx) {
+        // ветер: медленная синусоида, у каждого своя фаза
+        float wind = std::sin(g_fx_t * 0.55f + p.phase) * (kind == 2 ? 10.f : 16.f);
+        p.x += (p.vx + wind) * dt;
+        p.y += p.vy * dt;
+        p.rot += p.vr * dt;
+        if (kind == 5) {
+            if (p.y < -20.f) { p.y = (float)VH + 10.f; p.x = (float)((int)(p.x * 7.f) % (int)w); }
+        } else {
+            if (p.y > h + 24.f) { p.y = -24.f; p.x = (float)((int)(p.x * 13.f) % (int)w); }
+        }
+        if (p.x > w + 30.f) p.x = -30.f;
+        if (p.x < -30.f) p.x = w + 30.f;
+
+        if (kind == 2) {
+            int a = (p.layer == 0.f) ? 130 : (p.layer == 1.f ? 165 : 120);
+            if (p.layer == 2.f) {
+                // ближний снег — мягкое пятно (расфокус)
+                for (int k = 3; k >= 1; --k) {
+                    SolidBrush b(th::with_alpha(Color(255, 255, 255, 255), a / (k + 1)));
+                    float e = p.size * (0.35f * (float)k);
+                    g.FillEllipse(&b, p.x - e, p.y - e, e * 2.f, e * 2.f);
+                }
+            } else {
+                SolidBrush b(th::with_alpha(Color(255, 255, 255, 255), a));
+                g.FillEllipse(&b, p.x, p.y, p.size, p.size);
+            }
+        } else if (kind == 1) {
+            if (p.layer == 3.f) {
+                // блик на воде: короткий штрих, вспыхивает
+                float tw = 0.5f + 0.5f * std::sin(g_fx_t * 3.4f + p.phase);
+                SolidBrush b(th::with_alpha(th::rgb(255, 246, 214), (int)(120 + 110 * tw)));
+                g.FillEllipse(&b, p.x, p.y, p.size * (1.6f + tw), 1.8f);
+            } else {
+                float tw = 0.5f + 0.5f * std::sin(g_fx_t * 1.8f + p.phase);
+                SolidBrush b(th::with_alpha(th::rgb(255, 244, 200), (int)(60 + 90 * tw)));
+                g.FillEllipse(&b, p.x, p.y, p.size, p.size);
+            }
+        } else if (kind == 3) {
+            GraphicsState st = g.Save();
+            g.TranslateTransform(p.x, p.y);
+            g.RotateTransform(p.rot * 57.2958f);
+            Color c = (p.layer == 2.f) ? th::rgb(232, 148, 42)
+                                       : (((int)(p.phase * 10.f) % 3 == 0) ? th::rgb(196, 76, 34)
+                                                                          : th::rgb(238, 176, 52));
+            SolidBrush b(th::with_alpha(c, p.layer == 2.f ? 225 : 175));
+            g.FillEllipse(&b, -p.size, -p.size * 0.42f, p.size * 2.f, p.size * 0.84f);
+            Pen v(th::with_alpha(th::rgb(120, 68, 26), 130), 1.f);
+            g.DrawLine(&v, -p.size * 0.9f, 0.f, p.size * 0.9f, 0.f);
+            g.Restore(st);
+        } else if (kind == 5) {
+            float tw = 0.5f + 0.5f * std::sin(g_fx_t * 5.f + p.phase);
+            SolidBrush b(th::with_alpha(th::mix(g_T.accent2, g_T.accent, tw), (int)(90 + 120 * tw)));
+            g.FillEllipse(&b, p.x, p.y, p.size, p.size);
+        }
+    }
+}
+
 // ============================== виджеты ==============================
 
 // настройки «формы» интерфейса из профиля
@@ -2747,7 +2949,7 @@ void draw_sidebar(Graphics& g) {
         g.FillEllipse(&b, x, tb.bottom() - 18.f, 5.f, 5.f);
     }
 
-    draw::text_px(g, L"v4.0", 9, false, R(20.f, (float)VH - 30.f, 100.f, 16.f),
+    draw::text_px(g, L"v4.1", 9, false, R(20.f, (float)VH - 30.f, 100.f, 16.f),
                   th::with_alpha(g_T.textDim, 150));
     draw::text_px(g, L"build 2026", 9, false, R(20.f, (float)VH - 30.f, 140.f, 16.f),
                   th::with_alpha(g_T.textDim, 110), AX::Far);
@@ -4195,7 +4397,8 @@ void draw_settings(Graphics& g) {
 
     for (int i = 0; i < th::THEME_COUNT; ++i) {
         float h = hot(SP_SET_THEME + i);
-        R c = spot_rect(SP_SET_THEME + i).offset(0.f, -h * 3.f);
+        float appear = anim::ease_out_cubic(std::min(1.f, std::max(0.f, g_page * 1.4f - (float)i * 0.06f)));
+        R c = spot_rect(SP_SET_THEME + i).offset(0.f, -h * 3.f + (1.f - appear) * 10.f);
         bool sel = (g_theme == i);
         const th::Theme& t = th::base(i);
         card(g, c, 14.f, sel, 0.f);
@@ -4470,7 +4673,9 @@ void draw_toast(Graphics& g) {
     Font* f = draw::font(10, true);
     float tw = draw::measure(g, g_toast.c_str(), f);
     float w = std::min(tw + 78.f, (float)VW - 80.f);
-    R r(VW * 0.5f - w * 0.5f, (float)VH - 44.f + slide, w, 34.f);
+    float pop = anim::ease_out_cubic(std::min(1.f, t / 0.22f));
+    float ww = w * (0.94f + 0.06f * pop);
+    R r(VW * 0.5f - ww * 0.5f, (float)VH - 44.f + slide, ww, 34.f * (0.92f + 0.08f * pop));
     Color accent = g_toast_ok ? g_T.success : g_T.danger;
 
     draw::shadow(g, r, r.h * 0.5f, 4.f, 10.f, 90);
@@ -5282,6 +5487,7 @@ void UI::render(HDC hdc) {
     }
     if (g_bg) draw_background(g, cw, ch);
     else { SolidBrush lb(g_T.bgTop); g.FillRectangle(&lb, 0, 0, cw, ch); }
+    draw_scene_fx(g, (float)cw, (float)ch);
 
     g.TranslateTransform(ox, oy);
     g.ScaleTransform(scale, scale);
@@ -5292,8 +5498,10 @@ void UI::render(HDC hdc) {
     }
 
     float ease = anim::ease_out_cubic(g_page);
+    // лёгкий «довыброс» в конце — движение перестаёт быть линейным
+    ease = std::min(1.f, ease + 0.02f * std::sin(ease * 3.14159265f));
     float alpha = g_logged ? ease : anim::ease_out_cubic(g_login);
-    float slide = g_logged ? (1.f - ease) * 14.f : (1.f - anim::ease_out_cubic(g_login)) * 16.f;
+    float slide = g_logged ? (1.f - ease) * 18.f : (1.f - anim::ease_out_cubic(g_login)) * 16.f;
 
     // когда переход завершён, рисуем напрямую в кадр — так дешевле
     bool direct = (alpha >= 0.999f && slide <= 0.01f);
