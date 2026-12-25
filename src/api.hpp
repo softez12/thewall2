@@ -21,8 +21,21 @@ bool auto_sync();
 void set_auto_sync(bool on);
 bool has_server();
 
+// --- аккаунты на сервере (регистрация/вход) ---
+// POST {url}/api/register {"username","password","email"} -> {"ok":true} | {"ok":false,"error":"..."}
+// POST {url}/api/login    {"username","password"}         -> {"ok":true,"email":"..."} | {"ok":false,"error":"..."}
+bool server_register(const std::string& user, const std::string& pass,
+                     const std::string& email, std::string& err);
+bool server_login(const std::string& user, const std::string& pass,
+                  std::string& email, std::string& err);
+
 void request_pull();     // скачать список с сервера
 void request_push();     // отправить локальный список на сервер
+
+// --- присутствие (кто онлайн) на сервере ---
+void presence_push(const std::string& user, const std::string& fav, long long epoch);
+void request_presence();          // асинхронно обновляет кэш
+std::string presence_text();      // последний ответ: строки "user|online|favorite|epoch"
 
 // UI-поток: забирает готовые результаты. Возвращает событие:
 // 0 — ничего, 1 — список скачан, 2 — успешно отправлено, 3 — ошибка

@@ -427,11 +427,15 @@ inline Bitmap* badge_plate(unsigned int color, int shape, int px) {
             g.Restore(st);
         }
 
-        // обводка
-        float w = px * 0.055f;
+        // обводка + внутренний контур
+        float w = px * 0.06f;
         if (w < 1.f) w = 1.f;
-        Pen rim(th::with_alpha(th::tone(c, 0.62f), 235), w);
+        Pen rim(th::with_alpha(th::tone(c, 0.72f), 240), w);
         g.DrawPath(&rim, &p);
+        Pen inner(th::with_alpha(th::tone(c, -0.45f), 90), std::max(1.f, w * 0.7f));
+        GraphicsPath innerP;
+        badge_path(innerP, box.inset(w * 1.9f), shape);
+        g.DrawPath(&inner, &innerP);
     }
     cache[key] = bmp;
     return bmp;
@@ -455,12 +459,12 @@ inline void badge(Graphics& g, R box, unsigned int color, int shape, const wchar
                     0.f, 0.f, (REAL)plate->GetWidth(), (REAL)plate->GetHeight(), UnitPixel);
     }
     if (glyph && *glyph) {
-        int gp = (int)std::lround(box.h * 0.56f);
-        if (gp < 7) gp = 7;
-        // мягкая тень под глифом + сам глиф
-        text_px(g, glyph, gp, true, R(box.x, box.y + box.h * 0.06f, box.w, box.h),
-                Color(60, 0, 0, 0), AX::Center, AY::Center, false);
-        text_px(g, glyph, gp, true, box, Color(255, 255, 255, 250), AX::Center, AY::Center, false);
+        int gp = (int)std::lround(box.h * 0.62f);
+        if (gp < 8) gp = 8;
+        // тень + светлый глиф: читается и на золоте, и на тёмном
+        text_px(g, glyph, gp, true, R(box.x, box.y + box.h * 0.09f, box.w, box.h),
+                Color(110, 0, 0, 0), AX::Center, AY::Center, false);
+        text_px(g, glyph, gp, true, box, Color(255, 255, 255, 252), AX::Center, AY::Center, false);
     }
 }
 

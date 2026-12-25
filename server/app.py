@@ -12,17 +12,28 @@ API:
   POST /api/cheats   <- {"cheats":[...]}  (полная замена списка)
   GET  /api/health   -> {"ok":true}
 
+Аккаунты и присутствие (использует лаунчер):
+  POST /api/register <- {"username","password","email"} -> {"ok":true} | {"ok":false,"error":".."}
+  POST /api/login    <- {"username","password"}         -> {"ok":true,"email":".."} | {"ok":false,"error":".."}
+  GET  /api/users    -> {"users":[{username,email,created}], "count":N}
+  POST /api/presence <- {"username","favorite","epoch","online":true}
+  GET  /api/presence[?fmt=lines] -> {"peers":[...]} | строки "user|online|favorite|epoch"
+
 Хранение: файл DATA_FILE (по умолчанию cheats.json рядом со скриптом).
 На бесплатном плане Render диск эфемерный — данные переживут сон сервиса,
 но не редеплой. Чтобы сохранялись навсегда, добавьте Persistent Disk
 и укажите DATA_FILE=/var/data/cheats.json.
 """
+import hashlib
 import json
 import os
+import re
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 DATA_FILE = os.environ.get("DATA_FILE", os.path.join(os.path.dirname(os.path.abspath(__file__)), "cheats.json"))
+USERS_FILE = os.environ.get("USERS_FILE", os.path.join(os.path.dirname(os.path.abspath(DATA_FILE)), "users.json"))
 TOKEN = os.environ.get("API_TOKEN", "")  # опционально: тот же токен в лаунчере
 LOCK = threading.Lock()
 
@@ -45,6 +56,76 @@ def save(items):
     os.replace(tmp, DATA_FILE)
 
 
+# ---------------------------- аккаунты ----------------------------
+
+def _read_json(path, default):
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except (FileNotFoundError, json.JSONDecodeError, OSError):
+        return default
+
+
+def _write_json(path, data):
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, path)
+
+
+def load_users():
+    data = _read_json(USERS_FILE, {})
+    return data if isinstance(data, dict) else {}
+
+
+def save_users(users):
+    _write_json(USERS_FILE, users)
+
+
+def hash_pass(username, password):
+    return hashlib.sha256(("thewall2$" + username + "$" + password).encode("utf-8")).hexdigest()
+
+
+def check_user(username, password):
+    users = load_users()
+    rec = users.get(username)
+    if not rec:
+        return None, "аккаунт не найден на сервере"
+    if rec.get("pass_sha256") != hash_pass(username, password):
+        return None, "неверное имя или пароль"
+    return rec, None
+
+
+PRESENCE = {}
+PRESENCE_WINDOW = 150
+
+
+def presence_add(username, favorite, epoch, online):
+    PRESENCE[username] = {
+        "username": username,
+        "favorite": favorite[:64],
+        "epoch": int(epoch or time.time()),
+        "online": bool(online),
+    }
+
+
+def presence_list():
+    now = time.time()
+    out = []
+    for rec in PRESENCE.values():
+        fresh = (now - rec["epoch"]) < PRESENCE_WINDOW
+        online = rec["online"] and fresh
+        out.append({
+            "username": rec["username"],
+            "favorite": rec["favorite"],
+            "online": online,
+            "epoch": rec["epoch"],
+        })
+    out.sort(key=lambda r: (not r["online"], r["username"].lower()))
+    return out
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "TheWallLibrary/1.0"
 
@@ -58,6 +139,24 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         self.end_headers()
         self.wfile.write(body)
+
+    def _text(self, code, text):
+        body = text.encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _body(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        raw = self.rfile.read(length) if length else b"{}"
+        try:
+            data = json.loads(raw.decode("utf-8") or "{}")
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            return None
+        return data if isinstance(data, dict) else None
 
     def _auth_ok(self):
         if not TOKEN:
@@ -78,10 +177,88 @@ class Handler(BaseHTTPRequestHandler):
                 items = load()
             self._json(200, {"cheats": items, "count": len(items)})
             return
+        if path == "/api/users":
+            users = load_users()
+            self._json(200, {
+                "count": len(users),
+                "users": [
+                    {"username": u, "email": r.get("email", ""), "created": r.get("created", 0)}
+                    for u, r in sorted(users.items())
+                ],
+            })
+            return
+        if path == "/api/presence":
+            peers = presence_list()
+            if "fmt=lines" in self.path:
+                lines = "\n".join(
+                    f'{p["username"]}|{"online" if p["online"] else "offline"}|{p["favorite"]}|{int(p["epoch"])}'
+                    for p in peers
+                )
+                self._text(200, lines)
+            else:
+                self._json(200, {"peers": peers, "count": len(peers)})
+            return
         self._json(404, {"error": "not found"})
 
     def do_POST(self):
         path = self.path.split("?")[0].rstrip("/")
+
+        if path == "/api/register":
+            data = self._body()
+            if data is None:
+                self._json(400, {"ok": False, "error": "bad json"})
+                return
+            username = str(data.get("username", "")).strip()
+            password = str(data.get("password", ""))
+            email = str(data.get("email", "")).strip()[:120]
+            if not re.fullmatch(r"[\w.\-А-Яа-яЁё]{2,24}", username, re.UNICODE):
+                self._json(200, {"ok": False, "error": "имя: 2-24 символа, без пробелов"})
+                return
+            if len(password) < 4:
+                self._json(200, {"ok": False, "error": "пароль слишком короткий (минимум 4)"})
+                return
+            users = load_users()
+            if username in users:
+                self._json(200, {"ok": False, "error": "это имя уже занято"})
+                return
+            users[username] = {
+                "pass_sha256": hash_pass(username, password),
+                "email": email,
+                "created": int(time.time()),
+            }
+            save_users(users)
+            presence_add(username, "", int(time.time()), False)
+            self._json(200, {"ok": True, "username": username, "email": email})
+            return
+
+        if path == "/api/login":
+            data = self._body()
+            if data is None:
+                self._json(400, {"ok": False, "error": "bad json"})
+                return
+            username = str(data.get("username", "")).strip()
+            password = str(data.get("password", ""))
+            rec, err = check_user(username, password)
+            if err:
+                self._json(200, {"ok": False, "error": err})
+                return
+            self._json(200, {"ok": True, "username": username, "email": rec.get("email", "")})
+            return
+
+        if path == "/api/presence":
+            data = self._body()
+            if data is None:
+                self._json(400, {"ok": False, "error": "bad json"})
+                return
+            username = str(data.get("username", "")).strip()
+            if not username:
+                self._json(400, {"ok": False, "error": "no username"})
+                return
+            presence_add(username, str(data.get("favorite", "")),
+                         data.get("epoch") or time.time(), bool(data.get("online", True)))
+            self._json(200, {"ok": True})
+            return
+
         if path != "/api/cheats":
             self._json(404, {"error": "not found"})
             return

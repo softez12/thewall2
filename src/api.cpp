@@ -1,4 +1,6 @@
 #include "api.hpp"
+
+#include <ctime>
 #include "cheats.hpp"
 #include "fileio.hpp"
 #include "json.hpp"
@@ -15,6 +17,8 @@
 namespace Api {
 
 namespace {
+
+const std::wstring kDefaultServer = L"https://setting-ixib.onrender.com";
 
 std::mutex g_mx;                  // защищает g_base/g_token/g_status/g_auto/g_pull
 std::wstring g_base;
@@ -189,6 +193,8 @@ void launch(std::function<void()> job) {
 
 } // namespace
 
+void save_config_locked();
+
 void load_config() {
     std::lock_guard<std::mutex> lk(g_mx);
     g_loaded = true;
@@ -203,6 +209,10 @@ void load_config() {
         else if (i == 1) g_token = io::to_wide(v);
         else if (i == 2) g_auto = (v != "0");
         ++i;
+    }
+    if (g_base.empty()) {
+        g_base = kDefaultServer;   // сервер проекта по умолчанию
+        save_config_locked();
     }
     if (g_base.empty()) g_status = L"сервер не настроен";
     else g_status = io::to_wide(io::sanitize_name(io::to_utf8(g_base))) + L" · готов к синхронизации";
@@ -293,6 +303,118 @@ void request_push() {
         }
         (void)resp;
     });
+}
+
+namespace {
+
+std::string json_escape(const std::string& in) {
+    std::string o;
+    for (char ch : in) {
+        if (ch == '"' || ch == '\\') { o += '\\'; o += ch; }
+        else if (ch == '\n' || ch == '\r') o += ' ';
+        else o += ch;
+    }
+    return o;
+}
+
+// достаём строковое поле из ответа (простой поиск, формат ответа наш)
+bool json_str(const std::string& body, const char* key, std::string& out) {
+    std::string pat = std::string("\"") + key + "\"";
+    size_t p = body.find(pat);
+    if (p == std::string::npos) return false;
+    p = body.find(':', p + pat.size());
+    if (p == std::string::npos) return false;
+    ++p;
+    while (p < body.size() && (body[p] == ' ' || body[p] == '\t')) ++p;
+    if (p >= body.size() || body[p] != '"') return false;
+    ++p;
+    std::string v;
+    while (p < body.size() && body[p] != '"') {
+        if (body[p] == '\\' && p + 1 < body.size()) { v += body[p + 1]; p += 2; continue; }
+        v += body[p++];
+    }
+    out = v;
+    return true;
+}
+
+bool json_ok(const std::string& body) { return body.find("\"ok\":true") != std::string::npos ||
+                                              body.find("\"ok\": true") != std::string::npos; }
+
+} // namespace
+
+bool server_register(const std::string& user, const std::string& pass,
+                     const std::string& email, std::string& err) {
+    DWORD code = 0;
+    std::wstring werr;
+    std::string body = "{\"username\":\"" + json_escape(user) + "\",\"password\":\"" +
+                       json_escape(pass) + "\",\"email\":\"" + json_escape(email) + "\"}";
+    std::string resp = http_call(L"POST", L"/api/register", body, code, werr);
+    if (code == 0) { err = "нет связи с сервером (" + io::to_utf8(werr) + ")"; return false; }
+    if (json_ok(resp)) return true;
+    std::string msg;
+    if (json_str(resp, "error", msg)) err = msg;
+    else err = "сервер отклонил регистрацию (код " + std::to_string(code) + ")";
+    return false;
+}
+
+bool server_login(const std::string& user, const std::string& pass,
+                  std::string& email, std::string& err) {
+    DWORD code = 0;
+    std::wstring werr;
+    std::string body = "{\"username\":\"" + json_escape(user) + "\",\"password\":\"" +
+                       json_escape(pass) + "\"}";
+    std::string resp = http_call(L"POST", L"/api/login", body, code, werr);
+    if (code == 0) { err = "нет связи с сервером (" + io::to_utf8(werr) + ")"; return false; }
+    if (json_ok(resp)) {
+        json_str(resp, "email", email);
+        return true;
+    }
+    std::string msg;
+    if (json_str(resp, "error", msg)) err = msg;
+    else err = "сервер отклонил вход (код " + std::to_string(code) + ")";
+    return false;
+}
+
+namespace {
+std::mutex g_pres_mx;
+std::string g_pres_text;
+long long g_pres_last = 0;
+} // namespace
+
+void presence_push(const std::string& user, const std::string& fav, long long epoch) {
+    if (user.empty() || !has_server()) return;
+    std::string body = "{\"username\":\"" + json_escape(user) + "\",\"favorite\":\"" +
+                       json_escape(fav) + "\",\"epoch\":" + std::to_string(epoch) +
+                       ",\"online\":true}";
+    std::thread([body]() {
+        DWORD code = 0;
+        std::wstring err;
+        http_call(L"POST", L"/api/presence", body, code, err);
+    }).detach();
+}
+
+void request_presence() {
+    if (!has_server()) return;
+    {
+        std::lock_guard<std::mutex> lk(g_pres_mx);
+        long long now = (long long)time(nullptr);
+        if (now - g_pres_last < 8) return;   // не чаще раза в 8 секунд
+        g_pres_last = now;
+    }
+    std::thread([]() {
+        DWORD code = 0;
+        std::wstring err;
+        std::string body = http_call(L"GET", L"/api/presence?fmt=lines", "", code, err);
+        if (code == 200) {
+            std::lock_guard<std::mutex> lk(g_pres_mx);
+            g_pres_text = body;
+        }
+    }).detach();
+}
+
+std::string presence_text() {
+    std::lock_guard<std::mutex> lk(g_pres_mx);
+    return g_pres_text;
 }
 
 int tick() {

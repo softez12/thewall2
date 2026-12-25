@@ -546,34 +546,64 @@ void logout() {
     g_toast_t = 0.f;
 }
 
-void do_login() {
-    if (g_reg) {
-        if (Auth::register_user(g_user, g_email, g_pass)) {
-            g_reg = false;
-            g_pass.clear();
-            toast(L"аккаунт создан — теперь войдите");
-        } else {
-            toast(W(Auth::last_error()), false);
-        }
-        return;
-    }
-    if (Auth::login(g_user, g_pass)) {
-        g_acc = Auth::current();
-        g_logged = true;
-        g_field = 0;
-        reload_profile();
+// Аккаунты живут на сервере проекта; локальный файл — зеркало для офлайна.
+bool net_fail(const std::string& e) { return e.rfind("нет связи", 0) == 0; }
+
+void finish_login() {
+    g_acc = Auth::current();
+    g_logged = true;
+    g_field = 0;
+    reload_profile();
     Api::load_config();
     if (Api::has_server() && Api::auto_sync()) Api::request_pull();
-        Presence::heartbeat(W(g_acc.username), W(g_profile.favorite_cheat));
-        g_peers = Presence::fetch();
-        g_page = 0.f;
-        g_last_screen = g_screen;
-        g_screen = S_HOME;
-        toast(L"с возвращением, " + W(g_acc.username));
-        g_pass.clear();
-    } else {
-        toast(W(Auth::last_error()), false);
+    Presence::heartbeat(W(g_acc.username), W(g_profile.favorite_cheat));
+    g_peers = Presence::fetch();
+    g_page = 0.f;
+    g_last_screen = g_screen;
+    g_screen = S_HOME;
+    toast(L"с возвращением, " + W(g_acc.username));
+    g_pass.clear();
+}
+
+void do_login() {
+    const std::string& u8 = g_user;
+    const std::string& p8 = g_pass;
+    const std::string& e8 = g_email;
+    std::string serr;
+
+    if (g_reg) {
+        if (Api::server_register(u8, p8, e8, serr)) {
+            Auth::register_user(g_user, g_email, g_pass);
+            g_reg = false;
+            g_pass.clear();
+            toast(L"аккаунт создан на сервере проекта — войдите");
+            return;
+        }
+        if (net_fail(serr) && Auth::register_user(g_user, g_email, g_pass)) {
+            g_reg = false;
+            g_pass.clear();
+            toast(L"сервер недоступен — аккаунт создан локально");
+            return;
+        }
+        toast(net_fail(serr) ? W(Auth::last_error()) : W(serr), false);
+        return;
     }
+
+    std::string semail;
+    if (Api::server_login(u8, p8, semail, serr)) {
+        if (!Auth::login(g_user, g_pass)) {
+            Auth::register_user(g_user, semail, g_pass);
+            Auth::login(g_user, g_pass);
+        }
+        if (Auth::current().valid) { finish_login(); return; }
+        toast(L"не удалось создать локальную сессию", false);
+        return;
+    }
+    if (net_fail(serr) && Auth::login(g_user, g_pass)) {
+        finish_login();
+        return;
+    }
+    toast(net_fail(serr) ? W(Auth::last_error()) : W(serr), false);
 }
 
 // ============================== ввод ==============================
@@ -741,8 +771,6 @@ void layout_profile() {
     for (int i = 0; i < 4; ++i) set_spot(SP_PROF_NICK + i,     R(576.f + i * 58.f, 374.f, 54.f, 26.f));
     for (int i = 0; i < 4; ++i) set_spot(SP_PROF_NICK + 4 + i, R(576.f + i * 58.f, 406.f, 54.f, 26.f));
     for (int i = 0; i < 3; ++i) set_spot(SP_PROF_BG + i, R(576.f + i * 78.f, 460.f, 74.f, 26.f));
-    set_spot(SP_PROF_DLL, R(848.f, 388.f, 216.f, 28.f));
-    for (int i = 0; i < 2; ++i) set_spot(SP_PROF_MODE + i, R(848.f + i * 110.f, 440.f, 106.f, 26.f));
     set_spot(SP_PROF_SAVE, R(576.f, 524.f, 232.f, 44.f));
     set_spot(SP_PROF_LOGOUT, R(824.f, 524.f, 232.f, 44.f));
 }
@@ -1599,7 +1627,7 @@ void draw_sidebar(Graphics& g) {
         g.FillEllipse(&b, x, tb.bottom() - 18.f, 5.f, 5.f);
     }
 
-    draw::text_px(g, L"v3.4", 9, false, R(20.f, (float)VH - 30.f, 100.f, 16.f),
+    draw::text_px(g, L"v3.5", 9, false, R(20.f, (float)VH - 30.f, 100.f, 16.f),
                   th::with_alpha(g_T.textDim, 150));
     draw::text_px(g, L"build 2026", 9, false, R(20.f, (float)VH - 30.f, 140.f, 16.f),
                   th::with_alpha(g_T.textDim, 110), AX::Far);
@@ -2136,19 +2164,35 @@ R badge_chip_rect(float x, float y, const Badges::Info& bi, float h) {
     return R(x, y, w, h);
 }
 
+Color badge_color(unsigned int rgbv) {
+    return Color(255, (BYTE)((rgbv >> 16) & 0xFF), (BYTE)((rgbv >> 8) & 0xFF), (BYTE)(rgbv & 0xFF));
+}
+
 void draw_badge_chip(Graphics& g, R chip, const Badges::Info& bi, float hov, bool withCross) {
-    Color c(bi.color);
+    Color c = badge_color(bi.color);
     bool light = g_T.light;
-    Color bg = th::with_alpha(c, (int)(light ? 30 + 22 * hov : 40 + 26 * hov));
-    draw::fill_round(g, chip, chip.h * 0.5f, bg);
-    draw::stroke_round(g, chip, chip.h * 0.5f, th::with_alpha(c, (int)(150 + 70 * hov)), 1.f);
+    // фон: мягкий градиент от цвета значка к панели
+    draw::diag_grad(g, chip, chip.h * 0.5f, th::with_alpha(c, (int)(light ? 46 + 26 * hov : 60 + 30 * hov)),
+                    th::with_alpha(th::mix(g_T.panel, c, 0.25f), (int)(light ? 190 : 210)));
+    draw::stroke_round(g, chip, chip.h * 0.5f, th::with_alpha(c, (int)(165 + 70 * hov)), 1.2f);
+    // верхний блик
+    {
+        GraphicsState st = g.Save();
+        GraphicsPath clip;
+        draw::round_path(clip, chip, chip.h * 0.5f);
+        g.SetClip(&clip);
+        SolidBrush hl(th::with_alpha(Color(255, 255, 255, 255), light ? 34 : 22));
+        g.FillRectangle(&hl, chip.x, chip.y, chip.w, chip.h * 0.45f);
+        g.Restore(st);
+    }
 
     float s = chip.h - 6.f;
     draw::badge(g, R(chip.x + 3.f, chip.cy() - s * 0.5f, s, s), bi.color, bi.shape,
                 bi.glyph.c_str(), 0.2f + 0.22f * hov);
     draw::text_px(g, bi.label, 9, true,
                   R(chip.x + 3.f + s + 5.f, chip.y, chip.w - s - (withCross ? 24.f : 14.f), chip.h),
-                  light ? th::tone(c, -0.62f) : th::tone(c, 0.6f));
+                  light ? th::mix(th::tone(c, -0.8f), g_T.textMain, 0.30f)
+                        : th::mix(Color(255, 255, 255, 255), c, 0.34f));
     if (withCross)
         draw::text_px(g, L"×", 10, true, R(chip.right() - 17.f, chip.y, 13.f, chip.h),
                       th::with_alpha(g_T.danger, (int)(150 + 90 * hov)), AX::Center);
@@ -2503,10 +2547,6 @@ void draw_profile(Graphics& g) {
     draw::stroke_round(g, addTag, 8.f, th::with_alpha(g_T.accent, (int)(120 + 80 * hot(SP_PROF_TAG_ADD))), 1.f);
     icons::draw(g, icons::Id::Plus, addTag.inset(12.f), g_T.accent, 1.8f);
 
-    std::wstring dllPath = resolve_dll();
-    std::wstring dllName = dllPath.empty() ? L"не выбрана"
-                                           : dllPath.substr(dllPath.find_last_of(L'\\') + 1);
-
     draw::text_px(g, L"аккаунт активен · всё сохраняется автоматически", 8, false,
                   R(left.x + 24.f, 604.f, 320.f, 14.f), th::with_alpha(g_T.success, 190));
 
@@ -2594,22 +2634,50 @@ void draw_profile(Graphics& g) {
                       sel ? Color(255, 255, 255, 255) : th::mix(g_T.textDim, g_T.textMain, h), AX::Center);
     }
 
-    draw::text_px(g, L"DLL чита", 10, true, R(848.f, 356.f, 216.f, 14.f), g_T.textMain);
-    draw::text_px(g, dllName, 8, false, R(848.f, 372.f, 216.f, 12.f),
-                  th::with_alpha(g_T.textDim, 200));
-    ghost_button(g, spot_rect(SP_PROF_DLL), L"Выбрать DLL", hot(SP_PROF_DLL), icons::Id::Folder);
+    // живой предпросмотр визитки: так её видят другие
+    draw::text_px(g, L"Предпросмотр визитки", 10, true, R(848.f, 356.f, 216.f, 14.f), g_T.textMain);
+    {
+        R pv(848.f, 374.f, 216.f, 152.f);
+        draw::fill_round(g, pv, 14.f, th::with_alpha(g_T.panel, 225));
+        draw::stroke_round(g, pv, 14.f, th::with_alpha(g_T.accent, 70), 1.f);
 
-    draw::text_px(g, L"Режим инжекта", 10, true, R(848.f, 424.f, 216.f, 14.f), g_T.textMain);
-    for (int i = 0; i < 2; ++i) {
-        R b = spot_rect(SP_PROF_MODE + i);
-        bool sel = (i == 0 && g_mode == InjectMode::Auto) || (i == 1 && g_mode == InjectMode::ManualMap);
-        float h = hot(SP_PROF_MODE + i);
-        draw::fill_round(g, b, 8.f, sel ? th::with_alpha(g_T.accent, 55)
-                                        : th::with_alpha(g_T.overlay, (int)(8 + 16 * h)));
-        draw::stroke_round(g, b, 8.f, sel ? th::with_alpha(g_T.accent, 160)
-                                          : th::with_alpha(g_T.border, (int)(70 + 50 * h)), 1.f);
-        draw::text_px(g, i == 0 ? L"Авто" : L"Manual", 8, true, b,
-                      sel ? Color(255, 255, 255, 255) : th::with_alpha(g_T.textDim, 200), AX::Center);
+        R pb(pv.x + 8.f, pv.y + 8.f, pv.w - 16.f, 46.f);
+        draw::diag_grad(g, pb, 8.f, th::with_alpha(g_T.accent, 130),
+                        th::with_alpha(th::tone(g_T.accent, -0.45f), 90));
+        {
+            GraphicsState st = g.Save();
+            GraphicsPath clip;
+            draw::round_path(clip, pb, 8.f);
+            g.SetClip(&clip);
+            SolidBrush hl(th::with_alpha(Color(255, 255, 255, 255), 26));
+            g.FillRectangle(&hl, pb.x, pb.y, pb.w, pb.h * 0.5f);
+            g.Restore(st);
+        }
+
+        float pulse = anim::breathe(g_time_anim * 1.6f);
+        avatar(g, R(pb.x + 8.f, pb.bottom() - 20.f, 44.f, 44.f), W(g_acc.username),
+               g_profile.avatar_color, g_profile.avatar_frame, pulse);
+
+        draw_nick(g, W(g_acc.username), R(pv.x + 58.f, pb.bottom() - 4.f, 148.f, 22.f),
+                  g_profile.nick_effect);
+        draw::text_px(g, L"online · " + (is_owner() ? std::wstring(L"owner") : std::wstring(L"player")),
+                      8, false, R(pv.x + 58.f, pb.bottom() + 16.f, 148.f, 12.f),
+                      th::with_alpha(g_T.success, 200));
+
+        // пара тегов/значков, чтобы предпросмотр был живым
+        float tx = pv.x + 14.f, ty = pb.bottom() + 36.f;
+        for (size_t i = 0; i < g_profile.tags.size() && i < 3; ++i) {
+            std::wstring tag = W(g_profile.tags[i]);
+            float w = 14.f + (float)tag.size() * 6.6f;
+            if (tx + w > pv.right() - 10.f) break;
+            R chip(tx, ty, w, 18.f);
+            draw::fill_round(g, chip, 9.f, th::with_alpha(g_T.accent, 34));
+            draw::stroke_round(g, chip, 9.f, th::with_alpha(g_T.accent, 110), 1.f);
+            draw::text_px(g, tag, 8, true, chip, th::tone(g_T.textMain, 0.2f), AX::Center);
+            tx += w + 6.f;
+        }
+        draw::text_px(g, L"так видят тебя другие", 8, false, R(pv.x + 14.f, pv.bottom() - 20.f, 190.f, 12.f),
+                      th::with_alpha(g_T.textDim, 170));
     }
 
     draw::hairline(g, 576.f, 508.f, right.right() - 24.f, 508.f,
@@ -3065,11 +3133,11 @@ void draw_about(Graphics& g) {
                       th::with_alpha(g_T.textDim, 220));
     }
 
-    ghost_button(g, spot_rect(SP_ABOUT_LINK + 0), L"GitHub проекта", hot(SP_ABOUT_LINK + 0), icons::Id::Globe);
+    ghost_button(g, spot_rect(SP_ABOUT_LINK + 0), L"Сервер проекта", hot(SP_ABOUT_LINK + 0), icons::Id::Globe);
     ghost_button(g, spot_rect(SP_ABOUT_LINK + 1), L"Папка данных", hot(SP_ABOUT_LINK + 1), icons::Id::Folder);
 
     float p = anim::breathe(g_time_anim * 1.2f);
-    draw::text_px(g, L"сделано с ♥ для теста · данные не покидают твой ПК", 9, false,
+    draw::text_px(g, L"аккаунты, библиотека и значки — на сервере проекта · " + (Api::base_url().empty() ? std::wstring(L"сервер не выбран") : Api::base_url()), 9, false,
                   R(c.x + 40.f, c.bottom() - 56.f, c.w - 80.f, 18.f),
                   th::with_alpha(g_T.textDim, (int)(150 + 70 * p)));
 }
@@ -3539,12 +3607,6 @@ void on_click(float x, float y) {
             if (spot_hit(SP_PROF_BG + i, x, y)) {
                 g_profile.bg_style = i; save_profile_silent(); return;
             }
-        for (int i = 0; i < 2; ++i)
-            if (spot_hit(SP_PROF_MODE + i, x, y)) {
-                g_mode = i == 0 ? InjectMode::Auto : InjectMode::ManualMap;
-                toast(i == 0 ? L"режим: авто" : L"режим: manual map");
-                return;
-            }
         // теги
         for (int i = 0; i < 4; ++i)
             if (spot_hit(SP_PROF_TAG + i, x, y)) {
@@ -3584,7 +3646,6 @@ void on_click(float x, float y) {
             g_search_focus = false;
             return;
         }
-        if (spot_hit(SP_PROF_DLL, x, y)) { choose_dll(); return; }
         if (spot_hit(SP_PROF_SAVE, x, y)) { save_profile_silent(); toast(L"профиль сохранён"); return; }
         if (spot_hit(SP_PROF_LOGOUT, x, y)) { logout(); return; }
         g_status_focus = false;
@@ -3726,7 +3787,9 @@ void on_click(float x, float y) {
     }
     case S_ABOUT: {
         if (spot_hit(SP_ABOUT_LINK + 0, x, y)) {
-            open_url(L"https://github.com/softez12/thewall2");
+            std::wstring srv = Api::base_url();
+            if (srv.empty()) srv = L"https://setting-ixib.onrender.com";
+            open_url(srv);
             return;
         }
         if (spot_hit(SP_ABOUT_LINK + 1, x, y)) { open_folder(io::appdata_dir()); return; }

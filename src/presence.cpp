@@ -1,5 +1,6 @@
 #include "presence.hpp"
 #include "badges.hpp"
+#include "api.hpp"
 #include "fileio.hpp"
 
 #include <algorithm>
@@ -63,6 +64,7 @@ void heartbeat(const std::wstring& u, const std::wstring& fav) {
     body += "epoch=" + std::to_string(now_epoch()) + "\n";
     body += "pid=" + std::to_string((unsigned long)GetCurrentProcessId()) + "\n";
     io::write_all(file_for(u), body);
+    Api::presence_push(io::to_utf8(u), io::to_utf8(fav), now_epoch());
 }
 
 void go_offline(const std::wstring& u) {
@@ -75,6 +77,7 @@ void go_offline(const std::wstring& u) {
 
 std::vector<Peer> fetch() {
     std::vector<Peer> out;
+    Api::request_presence();
     std::wstring d = dir();
     WIN32_FIND_DATAW fd{};
     HANDLE h = FindFirstFileW((d + L"\\*.txt").c_str(), &fd);
@@ -107,6 +110,46 @@ std::vector<Peer> fetch() {
         out.push_back(p);
     } while (FindNextFileW(h, &fd));
     FindClose(h);
+
+    // слияние со списком сервера: "user|online|favorite|epoch"
+    {
+        std::string srv = Api::presence_text();
+        size_t pos = 0;
+        while (pos < srv.size()) {
+            size_t nl = srv.find('\n', pos);
+            std::string line = srv.substr(pos, nl == std::string::npos ? std::string::npos : nl - pos);
+            pos = (nl == std::string::npos) ? srv.size() : nl + 1;
+            if (line.empty()) continue;
+            std::vector<std::string> parts;
+            size_t p0 = 0;
+            while (true) {
+                size_t bar = line.find('|', p0);
+                parts.push_back(line.substr(p0, bar == std::string::npos ? std::string::npos : bar - p0));
+                if (bar == std::string::npos) break;
+                p0 = bar + 1;
+            }
+            if (parts.size() < 4 || parts[0].empty()) continue;
+            std::wstring name = io::to_wide(parts[0]);
+            bool online = (parts[1] == "online");
+            long long ep = strtoll(parts[3].c_str(), nullptr, 10);
+            auto it = std::find_if(out.begin(), out.end(),
+                                   [&](const Peer& q) { return q.username == name; });
+            if (it == out.end()) {
+                Peer q;
+                q.username = name;
+                q.status = online ? L"online" : L"offline";
+                q.favorite = io::to_wide(parts[2]);
+                q.last_seen_epoch = ep;
+                q.online = online;
+                out.push_back(q);
+            } else if (ep >= it->last_seen_epoch) {
+                it->last_seen_epoch = ep;
+                if (!parts[2].empty()) it->favorite = io::to_wide(parts[2]);
+                it->status = online ? L"online" : L"offline";
+                it->online = online;
+            }
+        }
+    }
 
     std::sort(out.begin(), out.end(), [](const Peer& a, const Peer& b) {
         if (a.online != b.online) return a.online;
