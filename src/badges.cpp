@@ -16,16 +16,16 @@ static std::wstring file_for(const std::wstring& u) { return dir() + L"\\" + u +
 
 const std::vector<BadgeDef>& all() {
     static const std::vector<BadgeDef> v = {
-        { L"founder", L"Основатель", RGB(255,200,60), L"\u2605" },
-        { L"admin",   L"Админ",      RGB(255,80,80),  L"\u2691" },
-        { L"mod",     L"Модератор",  RGB(120,200,255), L"\u2694" },
-        { L"vip",     L"VIP",        RGB(255,120,220), L"\u2666" },
-        { L"tester",  L"Тестер",     RGB(120,255,180), L"\u2699" },
-        { L"contrib", L"Контрибьютор", RGB(180,140,255), L"\u2726" },
-        { L"verified",L"Проверен",   RGB(90,200,255), L"\u2714" },
-        { L"early",   L"Ранний доступ", RGB(255,160,90), L"\u25c6" },
-        { L"legend",  L"Легенда",    RGB(255,70,200), L"\u2620" },
-        { L"og",      L"OG",         RGB(255,220,140), L"\u265b" },
+        { L"founder", L"Основатель",    RGB(255,200,60),  L"\u2605" },
+        { L"admin",   L"Админ",         RGB(255,80,80),   L"\u2691" },
+        { L"mod",     L"Модератор",     RGB(120,200,255), L"\u2694" },
+        { L"vip",     L"VIP",           RGB(255,120,220), L"\u2666" },
+        { L"tester",  L"Тестер",        RGB(120,255,180), L"\u2699" },
+        { L"contrib", L"Контрибьютор",  RGB(180,140,255), L"\u2726" },
+        { L"verified",L"Проверен",      RGB(90,200,255),  L"\u2714" },
+        { L"early",   L"Ранний доступ", RGB(255,160,90),  L"\u25c6" },
+        { L"legend",  L"Легенда",       RGB(255,70,200),  L"\u2620" },
+        { L"og",      L"OG",            RGB(255,220,140), L"\u265b" },
     };
     return v;
 }
