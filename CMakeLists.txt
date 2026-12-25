@@ -10,16 +10,16 @@ add_executable(TheWall2 WIN32
     src/main.cpp
     src/auth.cpp
     src/injector.cpp
-    src/ui.cpp
     src/crypto.cpp
     src/badges.cpp
     src/presence.cpp
     src/profile.cpp
+    src/ui.cpp
     resources/app.rc
 )
 
 target_link_libraries(TheWall2
-    winhttp gdiplus winmm dwmapi advapi32 user32 gdi32 shell32 shlwapi comdlg32
+    winhttp gdiplus winmm dwmapi advapi32 user32 gdi32 shell32 shlwapi comdlg32 bcrypt
 )
 
 if(MSVC)
