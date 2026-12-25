@@ -103,6 +103,7 @@ void Cheats::load() {
         b.label = unesc(p[1]);
         b.color = (unsigned int)strtoul(p[2].c_str(), nullptr, 16);
         b.shape = atoi(p[3].c_str());
+        if (p.size() > 4) b.glyph = unesc(p[4]);
         if (b.id.empty()) b.id = std::to_string(g_badges.size() + 1);
         g_badges.push_back(b);
     }
@@ -120,7 +121,8 @@ void Cheats::save() {
     char buf[16];
     for (auto& b : g_badges) {
         snprintf(buf, sizeof(buf), "%06X", b.color & 0xFFFFFF);
-        bbody += esc(b.id) + '|' + esc(b.label) + '|' + buf + '|' + std::to_string(b.shape) + '\n';
+        bbody += esc(b.id) + '|' + esc(b.label) + '|' + buf + '|' + std::to_string(b.shape) +
+                 '|' + esc(b.glyph.empty() ? std::string("\xE2\x98\x85") : b.glyph) + '\n';
     }
     io::write_all(bd_file(), bbody);
 }

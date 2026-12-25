@@ -12,6 +12,7 @@
 #include <set>
 #include <string>
 #include <cmath>
+#include <cstdio>
 
 namespace draw {
 
@@ -132,7 +133,7 @@ inline void bg_gradient(Graphics& g, R r, Color top, Color bottom) {
 }
 
 // Мягкое свечение вокруг прямоугольника (несколько расширяющихся контуров).
-inline void glow(Graphics& g, R r, float rad, Color c, float strength = 1.f, int layers = 5) {
+inline void glow(Graphics& g, R r, float rad, Color c, float strength = 1.f, int layers = 3) {
     if (strength <= 0.01f) return;
     for (int i = layers; i >= 1; --i) {
         float spread = (float)i * 1.8f + 1.f;
@@ -145,21 +146,103 @@ inline void glow(Graphics& g, R r, float rad, Color c, float strength = 1.f, int
 
 // Мягкая тень «под» элементом.
 inline void shadow(Graphics& g, R r, float rad, float offsetY = 4.f, float spread = 8.f, int alpha = 60) {
-    for (int i = 3; i >= 1; --i) {
+    for (int i = 2; i >= 1; --i) {
         float s = spread * (float)i / 3.f;
         R rr = r.grow(s).offset(0.f, offsetY);
-        int a = alpha / (i * 3);
+        int a = alpha / (i * 2);
         fill_round(g, rr, rad + s, Color((BYTE)a, 0, 0, 0));
     }
 }
 
 // ---------- текст ----------
+//
+// GDI+ DrawString — самая дорогая операция кадра: на экран приходится
+// 100+ строк, и каждая заново растеризует глифы (это и было причиной лагов).
+// Поэтому строка один раз рисуется в маленький битмап в физическом
+// разрешении (supersample = текущий масштаб окна) и дальше просто блитится.
+// Ключ кэша включает текст, размер, начертание, цвет, размер бокса и
+// выравнивание — то есть результат всегда совпадает с прямой отрисовкой.
+
+inline float& supersample() { static float v = 1.f; return v; }
+inline void set_supersample(float s) { supersample() = (s > 0.25f && s < 8.f) ? s : 1.f; }
+
+struct TextEntry { Bitmap* bmp = nullptr; int w = 0, h = 0; };
+
+inline std::map<std::wstring, TextEntry>& text_cache() {
+    static std::map<std::wstring, TextEntry> c;
+    return c;
+}
+inline size_t& text_cache_px() { static size_t v = 0; return v; }
+
+inline void text_cache_clear() {
+    for (auto& kv : text_cache()) delete kv.second.bmp;
+    text_cache().clear();
+    text_cache_px() = 0;
+}
+
+inline void text_direct(Graphics& g, const wchar_t* s, Font* f, R box, Color c,
+                        AX ax, AY ay, bool ellipsis) {
+    SolidBrush b(c);
+    g.DrawString(s, -1, f, box.to_rectf(), fmt(ax, ay, ellipsis), &b);
+}
 
 inline void text(Graphics& g, const wchar_t* s, Font* f, R box, Color c,
                  AX ax = AX::Near, AY ay = AY::Center, bool ellipsis = true) {
     if (!s || !*s || !f || !box.valid()) return;
-    SolidBrush b(c);
-    g.DrawString(s, -1, f, box.to_rectf(), fmt(ax, ay, ellipsis), &b);
+    if (c.GetA() == 0) return;
+
+    const float ss = supersample();
+    const int pad = (int)std::lround(6.f * ss);          // запас, чтобы не срезать выносные
+    int bw = (int)std::lround(box.w * ss);
+    int bh = (int)std::lround(box.h * ss);
+    if (bw < 2 || bh < 2 || bw + pad * 2 > 2000 || bh + pad * 2 > 320) {
+        text_direct(g, s, f, box, c, ax, ay, ellipsis);
+        return;
+    }
+
+    const int px = (int)std::lround(f->GetSize());
+    const INT style = f->GetStyle();
+    const int bold = (style & FontStyleBold) ? 1 : 0;
+    const int italic = (style & FontStyleItalic) ? 1 : 0;
+
+    wchar_t kb[96];
+    swprintf(kb, 96, L"\x1%08X|%d|%d|%d|%d|%d|%d|%d|%d|%d",
+             (unsigned)c.GetValue(), px, bold, italic, bw, bh,
+             (int)ax, (int)ay, ellipsis ? 1 : 0, (int)std::lround(ss * 100.f));
+    std::wstring key = s;
+    key += kb;
+
+    auto it = text_cache().find(key);
+    if (it == text_cache().end()) {
+        const int full_w = bw + pad * 2, full_h = bh + pad * 2;
+        if (text_cache_px() + (size_t)full_w * (size_t)full_h > 24000000u || text_cache().size() > 3000)
+            text_cache_clear();
+        Bitmap* bmp = new Bitmap(full_w, full_h, PixelFormat32bppPARGB);
+        if (!bmp || bmp->GetLastStatus() != Ok) { delete bmp; text_direct(g, s, f, box, c, ax, ay, ellipsis); return; }
+        {
+            Graphics bg(bmp);
+            bg.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
+            bg.SetSmoothingMode(SmoothingModeNone);
+            bg.SetPixelOffsetMode(PixelOffsetModeHalf);
+            SolidBrush brush(c);
+            const int bpx = (int)std::lround(px * ss);
+            bg.DrawString(s, -1, font(bpx, bold != 0, italic != 0),
+                          RectF((REAL)pad, (REAL)pad, (REAL)bw, (REAL)bh),
+                          fmt(ax, ay, ellipsis), &brush);
+        }
+        TextEntry e;
+        e.bmp = bmp;
+        e.w = full_w;
+        e.h = full_h;
+        text_cache_px() += (size_t)full_w * (size_t)full_h;
+        it = text_cache().insert(std::make_pair(key, e)).first;
+    }
+
+    const TextEntry& e = it->second;
+    const float inv = 1.f / ss;
+    RectF dst(box.x - (REAL)pad * inv, box.y - (REAL)pad * inv,
+              (REAL)e.w * inv, (REAL)e.h * inv);
+    g.DrawImage(e.bmp, dst, 0.f, 0.f, (REAL)e.w, (REAL)e.h, UnitPixel);
 }
 
 inline void text(Graphics& g, const std::wstring& s, Font* f, R box, Color c,
@@ -270,6 +353,7 @@ inline void badge_stub(Graphics& g, R r, unsigned int color, int shape, const wc
 
 // Освобождает все кэшированные GDI+-объекты (вызывать до GdiplusShutdown).
 inline void shutdown() {
+    text_cache_clear();
     for (auto& kv : font_cache()) delete kv.second;
     font_cache().clear();
     for (auto& kv : fmt_cache()) delete kv.second;

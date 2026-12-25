@@ -76,15 +76,22 @@ enum SpotId {
     SP_LIB_ROW = 50,       // 50..54
     SP_LIB_INSTALL = 56,   // 56..60
     SP_LIB_FAV = 62,       // 62..66
-    SP_PROF_TOGGLE = 70,   // 70..72
-    SP_PROF_COLOR = 76,    // 76..80
-    SP_PROF_FRAME = 82,    // 82..84
-    SP_PROF_NICK = 86,     // 86..90
-    SP_PROF_SAVE = 94, SP_PROF_LOGOUT, SP_PROF_BANNER, SP_PROF_DLL,
+    SP_PROF_TOGGLE = 160,  // 160..163
+    SP_PROF_COLOR = 164,   // 164..173
+    SP_PROF_FRAME = 174,   // 174..178
+    SP_PROF_NICK = 180,    // 180..187
+    SP_PROF_BG = 188,      // 188..190
+    SP_PROF_TAG = 191,     // 191..194
+    SP_PROF_TAG_FIELD = 195, SP_PROF_TAG_ADD,
+    SP_PROF_SAVE, SP_PROF_LOGOUT, SP_PROF_BANNER, SP_PROF_DLL, SP_PROF_MODE = 201,
     SP_ADMIN_TAB = 100,    // 100..101
     SP_ADMIN_FIELD = 104,  // 104..106
     SP_ADMIN_PICK = 110, SP_ADMIN_ADD, SP_ADMIN_DEL = 112, // 112..114
     SP_ADMIN_SHAPE = 116,
+    SP_ADMIN_GLYPH = 210,   // 210..249 — сетка смайлов
+    SP_ADMIN_USER = 250,    // 250..257 — список пользователей
+    SP_ADMIN_GRANTED = 260, // 260..279 — выданные значки (снять)
+    SP_ADMIN_GRANT = 280,   // 280..310 — доступные значки (выдать)
     SP_SET_THEME = 120,    // 120..125
     SP_SET_ROW = 130,      // 130..135
     SP_SET_MODE = 140,     // 140..141
@@ -92,7 +99,7 @@ enum SpotId {
     SP_ABOUT_LINK = 150,   // 150..151
     SP_QUICK_N = 3,
     SP_ONLINE_N = 5,
-    SP_COUNT = 200
+    SP_COUNT = 340
 };
 
 R     g_spot[SP_COUNT];
@@ -112,7 +119,8 @@ Account     g_acc;
 std::string g_user, g_email, g_pass;
 int         g_field = 0;
 bool        g_logged = false, g_reg = false;
-bool        g_search_focus = false, g_status_focus = false;
+bool        g_search_focus = false, g_status_focus = false, g_tag_focus = false;
+std::string g_tag_text;
 
 Profile::Data g_profile;
 std::vector<Presence::Peer> g_peers;
@@ -135,7 +143,7 @@ float g_dt = 0.f;                    // dt кадра
 float g_dt_anim = 0.f;               // dt для анимаций (0 при выключенных)
 
 float g_time_anim = 0.f;             // время для декоративных эффектов (замирает без анимаций)
-float g_sw[3] = { 0.f, 0.f, 0.f };   // плавные переключатели
+float g_sw[4] = { 0.f, 0.f, 0.f, 0.f };   // плавные переключатели
 Bitmap* g_orb1 = nullptr;
 Bitmap* g_orb2 = nullptr;
 
@@ -174,6 +182,22 @@ std::string g_ch_name, g_ch_desc, g_ch_url, g_ch_img;
 int  g_admin_tab = 0;
 int  g_admin_field = -1;
 int  g_badge_shape = 0;
+std::string  g_badge_glyph = "\xE2\x98\x85";
+std::vector<std::string> g_admin_users;
+std::wstring g_admin_user;
+std::vector<std::wstring> g_admin_user_badges;
+std::vector<int> g_admin_user_counts;
+bool g_admin_users_dirty = true;
+
+// 40 смайлов/символов для значков
+const wchar_t* kBadgeGlyphs[] = {
+    L"\u263A", L"\u263B", L"\u2639", L"\u2665", L"\u2666", L"\u2663", L"\u2660", L"\u2605",
+    L"\u2606", L"\u2726", L"\u2727", L"\u272A", L"\u26A1", L"\u2620", L"\u2622", L"\u2623",
+    L"\u2694", L"\u2691", L"\u2699", L"\u2696", L"\u269C", L"\u2618", L"\u2600", L"\u2601",
+    L"\u2602", L"\u2604", L"\u2615", L"\u263E", L"\u263D", L"\u266B", L"\u266A", L"\u265B",
+    L"\u265E", L"\u27A4", L"\u2714", L"\u2716", L"\u221E", L"\u235F", L"\u262F", L"\u273F",
+};
+const int kBadgeGlyphN = (int)(sizeof(kBadgeGlyphs) / sizeof(kBadgeGlyphs[0]));
 
 // видимые строки списков (для клика)
 std::string g_lib_ids[LIB_ROWS];
@@ -208,6 +232,33 @@ R spot_rect(int id) { return spot_ok(id) ? g_spot[id] : R(); }
 float hot(int id) { return (id >= 0 && id < SP_COUNT) ? g_hot[id] : 0.f; }
 bool spot_hit(int id, float x, float y) { return spot_ok(id) && g_spot[id].has(x, y); }
 
+// отфильтрованный список библиотеки пересобирается только при изменении
+// запроса/списка читов/избранного — раньше Cheats::search() вызывался каждый кадр
+std::vector<const CheatItem*> g_view_lib, g_view_fav;
+std::string g_view_key_lib, g_view_key_fav;
+
+const std::vector<const CheatItem*>& library_items(bool favorites) {
+    std::string key = favorites ? "F" : "L";
+    key += g_search;
+    key += '|';
+    key += std::to_string(Cheats::all().size());
+    if (favorites)
+        for (const auto& id : g_profile.favorites) { key += id; key += ','; }
+    std::vector<const CheatItem*>& cache = favorites ? g_view_fav : g_view_lib;
+    std::string& ckey = favorites ? g_view_key_fav : g_view_key_lib;
+    if (key != ckey) {
+        ckey = key;
+        cache.clear();
+        if (favorites) {
+            for (const auto& id : g_profile.favorites)
+                if (const CheatItem* c = Cheats::find(id)) cache.push_back(c);
+        } else {
+            cache = Cheats::search(g_search);
+        }
+    }
+    return cache;
+}
+
 std::wstring W(const std::string& s) { return io::to_wide(s); }
 std::string U(const std::wstring& s) { return io::to_utf8(s); }
 
@@ -218,6 +269,17 @@ void toast(const std::wstring& msg, bool ok = true) {
 }
 
 bool is_admin_user() { return g_acc.valid && W(g_acc.username) == ADMIN_NAME; }
+
+// ShowYT — владелец: только он может выдавать значки
+bool is_owner() {
+    if (!g_acc.valid) return false;
+    std::wstring me = W(g_acc.username);
+    std::wstring owner = ADMIN_NAME;
+    if (me.size() != owner.size()) return false;
+    for (size_t i = 0; i < me.size(); ++i)
+        if (towlower(me[i]) != towlower(owner[i])) return false;
+    return true;
+}
 
 std::wstring now_relative(const Presence::Peer& p) {
     if (Presence::is_online(p)) return L"в сети";
@@ -407,6 +469,12 @@ void logout() {
     g_profile = Profile::Data{};
     g_peers.clear();
     g_my_badges.clear();
+    g_admin_users.clear();
+    g_admin_user.clear();
+    g_admin_user_badges.clear();
+    g_admin_user_counts.clear();
+    g_tag_text.clear();
+    g_tag_focus = false;
     g_field = 0;
     g_search.clear();
     g_status_focus = false;
@@ -556,14 +624,7 @@ void layout_home() {
 
 void layout_library(bool favorites) {
     set_spot(SP_SEARCH, R(CX, 104.f, 420.f, 40.f));
-    const std::vector<const CheatItem*> items = favorites
-        ? [&]() {
-              std::vector<const CheatItem*> v;
-              for (const auto& id : g_profile.favorites)
-                  if (const CheatItem* c = Cheats::find(id)) v.push_back(c);
-              return v;
-          }()
-        : Cheats::search(g_search);
+    const std::vector<const CheatItem*>& items = library_items(favorites);
 
     g_lib_scroll_max = std::max(0, (int)items.size() - LIB_ROWS);
     int start = std::max(0, std::min(g_lib_scroll, g_lib_scroll_max));
@@ -582,32 +643,131 @@ void layout_library(bool favorites) {
     }
 }
 
+std::vector<R> tag_chips() {
+    std::vector<R> v;
+    float x = 224.f, y = 302.f;
+    for (size_t i = 0; i < g_profile.tags.size() && i < 4; ++i) {
+        std::wstring t = W(g_profile.tags[i]);
+        float w = 34.f + (float)t.size() * 6.5f;
+        if (x + w > 504.f) break;
+        v.push_back(R(x, y, w, 22.f));
+        x += w + 6.f;
+    }
+    return v;
+}
+
 void layout_profile() {
-    set_spot(SP_PROF_BANNER, R(224.f, 326.f, 304.f, 56.f));
-    for (int i = 0; i < 3; ++i) set_spot(SP_PROF_TOGGLE + i, R(1012.f, 116.f + i * 44.f, 46.f, 24.f));
-    for (int i = 0; i < 5; ++i) set_spot(SP_PROF_COLOR + i, R(760.f + i * 32.f, 292.f, 26.f, 26.f));
-    for (int i = 0; i < 3; ++i) set_spot(SP_PROF_FRAME + i, R(760.f + i * 74.f, 334.f, 68.f, 28.f));
-    for (int i = 0; i < 5; ++i) set_spot(SP_PROF_NICK + i, R(760.f + i * 52.f, 376.f, 48.f, 28.f));
-    set_spot(SP_PROF_DLL, R(922.f, 440.f, 118.f, 34.f));
-    set_spot(SP_PROF_SAVE, R(592.f, 574.f, 220.f, 40.f));
-    set_spot(SP_PROF_LOGOUT, R(828.f, 574.f, 220.f, 40.f));
+    // --- левая карточка: личность ---
+    set_spot(SP_PROF_BANNER, R(224.f, 378.f, 296.f, 40.f));
+    set_spot(SP_PROF_TAG_FIELD, R(224.f, 330.f, 244.f, 26.f));
+    set_spot(SP_PROF_TAG_ADD, R(476.f, 330.f, 44.f, 26.f));
+    auto chips = tag_chips();
+    for (size_t i = 0; i < chips.size(); ++i) set_spot(SP_PROF_TAG + (int)i, chips[i]);
+
+    // --- правая карточка: настройки ---
+    for (int i = 0; i < 4; ++i) set_spot(SP_PROF_TOGGLE + i, R(1012.f, 108.f + i * 36.f, 44.f, 22.f));
+    for (int i = 0; i < 5; ++i) {
+        set_spot(SP_PROF_COLOR + i,     R(576.f + i * 46.f, 292.f, 26.f, 26.f));
+        set_spot(SP_PROF_COLOR + 5 + i, R(576.f + i * 46.f, 322.f, 26.f, 26.f));
+    }
+    for (int i = 0; i < 3; ++i) set_spot(SP_PROF_FRAME + i,     R(848.f + i * 76.f, 292.f, 72.f, 26.f));
+    for (int i = 0; i < 2; ++i) set_spot(SP_PROF_FRAME + 3 + i, R(848.f + i * 76.f, 324.f, 72.f, 26.f));
+    for (int i = 0; i < 4; ++i) set_spot(SP_PROF_NICK + i,     R(576.f + i * 58.f, 374.f, 54.f, 26.f));
+    for (int i = 0; i < 4; ++i) set_spot(SP_PROF_NICK + 4 + i, R(576.f + i * 58.f, 406.f, 54.f, 26.f));
+    for (int i = 0; i < 3; ++i) set_spot(SP_PROF_BG + i, R(576.f + i * 78.f, 460.f, 74.f, 26.f));
+    set_spot(SP_PROF_DLL, R(848.f, 388.f, 216.f, 28.f));
+    for (int i = 0; i < 2; ++i) set_spot(SP_PROF_MODE + i, R(848.f + i * 110.f, 440.f, 106.f, 26.f));
+    set_spot(SP_PROF_SAVE, R(576.f, 524.f, 232.f, 44.f));
+    set_spot(SP_PROF_LOGOUT, R(824.f, 524.f, 232.f, 44.f));
+}
+
+// одинаковые прямоугольники для отрисовки и кликов
+// только реально существующие значки, в стабильном порядке
+std::vector<std::wstring> admin_granted_ids() {
+    std::vector<std::wstring> v;
+    for (const auto& id : g_admin_user_badges) {
+        Badges::Info bi;
+        if (Badges::find(id, bi)) v.push_back(id);
+    }
+    return v;
+}
+
+std::vector<R> badge_grant_rects(bool granted) {
+    std::vector<R> v;
+    float x = 644.f, y = granted ? 380.f : 470.f;
+    float ymax = granted ? 430.f : 566.f;
+    if (granted) {
+        for (const auto& id : admin_granted_ids()) {
+            Badges::Info bi;
+            if (!Badges::find(id, bi)) continue;
+            float w = 34.f + (float)(bi.glyph.size() + bi.label.size()) * 6.5f;
+            if (x + w > 1056.f) { x = 644.f; y += 28.f; }
+            if (y > ymax) break;
+            v.push_back(R(x, y, w, 24.f));
+            x += w + 6.f;
+        }
+    } else {
+        for (const auto& bi : Badges::every()) {
+            float w = 34.f + (float)(bi.glyph.size() + bi.label.size()) * 6.5f;
+            if (x + w > 1056.f) { x = 644.f; y += 28.f; }
+            if (y > ymax) break;
+            v.push_back(R(x, y, w, 24.f));
+            x += w + 6.f;
+        }
+    }
+    return v;
+}
+
+void reload_admin_users() {
+    g_admin_users = Auth::list_users();
+    if (g_admin_user.empty() && !g_admin_users.empty()) g_admin_user = W(g_admin_users[0]);
+    bool found = false;
+    for (const auto& u : g_admin_users) if (W(u) == g_admin_user) found = true;
+    if (!found && !g_admin_users.empty()) g_admin_user = W(g_admin_users[0]);
+    if (!g_admin_user.empty()) g_admin_user_badges = Badges::for_user(g_admin_user);
+    else g_admin_user_badges.clear();
+    g_admin_user_counts.clear();
+    for (const auto& u : g_admin_users)
+        g_admin_user_counts.push_back((int)Badges::for_user(W(u)).size());
+    g_admin_users_dirty = false;
+}
+
+void admin_open_badges() {
+    g_admin_tab = 1;
+    g_admin_field = -1;
+    reload_admin_users();
 }
 
 void layout_admin() {
     set_spot(SP_ADMIN_TAB + 0, R(CX, 104.f, 140.f, 36.f));
-    set_spot(SP_ADMIN_TAB + 1, R(CX + 148.f, 104.f, 140.f, 36.f));
+    if (is_owner()) set_spot(SP_ADMIN_TAB + 1, R(CX + 148.f, 104.f, 140.f, 36.f));
+
     if (g_admin_tab == 0) {
         for (int i = 0; i < 3; ++i) set_spot(SP_ADMIN_FIELD + i, R(224.f, 208.f + i * 52.f, 512.f, 36.f));
         set_spot(SP_ADMIN_PICK, R(576.f, 372.f, 160.f, 36.f));
         set_spot(SP_ADMIN_ADD, R(224.f, 418.f, 180.f, 38.f));
         for (int i = 0; i < 3; ++i) set_spot(SP_ADMIN_DEL + i, R(700.f, 522.f + i * 34.f, 30.f, 26.f));
-    } else {
-        set_spot(SP_ADMIN_FIELD + 0, R(224.f, 208.f, 280.f, 36.f));
-        set_spot(SP_ADMIN_FIELD + 1, R(520.f, 208.f, 100.f, 36.f));
-        set_spot(SP_ADMIN_SHAPE, R(636.f, 208.f, 100.f, 36.f));
-        set_spot(SP_ADMIN_ADD, R(224.f, 262.f, 220.f, 38.f));
-        for (int i = 0; i < 5; ++i) set_spot(SP_ADMIN_DEL + i, R(694.f, 430.f + i * 34.f, 30.f, 24.f));
+        return;
     }
+
+    // ---- вкладка значков (только ShowYT) ----
+    set_spot(SP_ADMIN_FIELD + 0, R(224.f, 198.f, 244.f, 34.f));   // название
+    set_spot(SP_ADMIN_FIELD + 1, R(484.f, 198.f, 96.f, 34.f));    // цвет
+    set_spot(SP_ADMIN_SHAPE, R(224.f, 292.f, 120.f, 30.f));       // форма
+    set_spot(SP_ADMIN_ADD, R(224.f, 340.f, 356.f, 38.f));
+
+    for (int i = 0; i < kBadgeGlyphN; ++i) {
+        int col = i % 8, row = i / 8;
+        set_spot(SP_ADMIN_GLYPH + i, R(224.f + col * 44.f, 452.f + row * 36.f, 40.f, 32.f));
+    }
+
+    for (int i = 0; i < 8 && i < (int)g_admin_users.size(); ++i)
+        set_spot(SP_ADMIN_USER + i, R(644.f, 180.f + i * 29.f, 412.f, 25.f));
+
+    auto granted = badge_grant_rects(true);
+    for (size_t i = 0; i < granted.size(); ++i) set_spot(SP_ADMIN_GRANTED + (int)i, granted[i]);
+    auto avail = badge_grant_rects(false);
+    for (size_t i = 0; i < avail.size(); ++i) set_spot(SP_ADMIN_GRANT + (int)i, avail[i]);
 }
 
 void layout_settings() {
@@ -634,6 +794,7 @@ void layout_popup() {
 }
 
 void rebuild_layout() {
+    if (!is_owner()) g_admin_tab = 0;
     for (int i = 0; i < SP_COUNT; ++i) g_spot_ok[i] = false;
     layout_chrome();
     if (!g_logged) {
@@ -653,6 +814,28 @@ void rebuild_layout() {
 }
 
 // ============================== анимации ==============================
+
+int g_timer_ms = 16;
+
+// 60 fps нужны только пока что-то реально движется; в покое хватает 8–10 fps,
+// при выключенных анимациях — 4 fps (только для служебных таймеров).
+int desired_frame_ms() {
+    float nav_target = 112.f + (g_logged ? (float)g_screen * 46.f : 0.f);
+    bool busy = std::fabs(g_page - 1.f) > 0.002f ||
+                std::fabs(g_login - 1.f) > 0.002f ||
+                std::fabs(g_theme_blend - 1.f) > 0.002f ||
+                std::fabs(g_nav_ind - nav_target) > 0.3f ||
+                std::fabs(g_popup - (g_theme_popup ? 1.f : 0.f)) > 0.003f ||
+                g_press > 0.004f || !g_ripples.empty() ||
+                g_toast_t >= 0.f || g_phase.load() != 0;
+    if (!busy)
+        for (int i = 0; i < SP_COUNT; ++i) {
+            float want = (g_spot_ok[i] && g_spot[i].has((float)g_mx, (float)g_my)) ? 1.f : 0.f;
+            if (std::fabs(g_hot[i] - want) > 0.004f) { busy = true; break; }
+        }
+    if (busy) return 16;
+    return g_profile.enable_animations ? 110 : 250;
+}
 
 void update_spot_hover() {
     for (int i = 0; i < SP_COUNT; ++i) {
@@ -688,6 +871,7 @@ void update_animations() {
     g_sw[0] = A(g_sw[0], g_profile.enable_animations ? 1.f : 0.f, 14.f);
     g_sw[1] = A(g_sw[1], g_profile.show_online_list ? 1.f : 0.f, 14.f);
     g_sw[2] = A(g_sw[2], g_profile.show_badges ? 1.f : 0.f, 14.f);
+    g_sw[3] = A(g_sw[3], g_profile.show_stats ? 1.f : 0.f, 14.f);
 
     // тема
     g_theme_blend = A(g_theme_blend, 1.f, 7.f);
@@ -735,14 +919,19 @@ void update_animations() {
 
 // ============================== фон ==============================
 
+SolidBrush* g_star_brush[5] = { nullptr, nullptr, nullptr, nullptr, nullptr };
+
 void init_stars() {
+    if (!g_star_brush[0])
+        for (int i = 0; i < 5; ++i)
+            g_star_brush[i] = new SolidBrush(Color((BYTE)(28 + i * 26), 235, 238, 255));
     if (!g_stars.empty()) return;
     unsigned int seed = 1337u;
     auto rnd = [&]() {
         seed = seed * 1664525u + 1013904223u;
         return (float)((seed >> 8) & 0xFFFF) / 65535.f;
     };
-    for (int i = 0; i < 90; ++i) {
+    for (int i = 0; i < 64; ++i) {
         Star s;
         s.x = rnd() * (float)VW;
         s.y = rnd() * (float)VH;
@@ -776,14 +965,20 @@ void build_bg_cache() {
     if (g_bg) { delete g_bg; g_bg = nullptr; }
     if (g_orb1) { delete g_orb1; g_orb1 = nullptr; }
     if (g_orb2) { delete g_orb2; g_orb2 = nullptr; }
-    build_orb(g_orb1, 170.f, th::with_alpha(g_T.accent, 46));
-    build_orb(g_orb2, 150.f, th::with_alpha(g_T.accent2, 34));
+    build_orb(g_orb1, 280.f, th::with_alpha(g_T.accent, 46));
+    build_orb(g_orb2, 250.f, th::with_alpha(g_T.accent2, 34));
     g_bg = new Bitmap(VW, VH, PixelFormat32bppPARGB);
     Graphics g(g_bg);
     g.SetSmoothingMode(SmoothingModeAntiAlias);
 
-    LinearGradientBrush bg(PointF(0.f, 0.f), PointF((REAL)VW, (REAL)VH), g_T.bgTop, g_T.bgBottom);
-    g.FillRectangle(&bg, 0, 0, VW, VH);
+    // трёхстопный градиент — фон выглядит объёмнее, чем плоский linear
+    {
+        float mid = (float)VH * 0.55f;
+        LinearGradientBrush top(PointF(0.f, 0.f), PointF(0.f, mid), g_T.bgTop, g_T.bgMid);
+        g.FillRectangle(&top, RectF(0.f, 0.f, (REAL)VW, mid));
+        LinearGradientBrush bot(PointF(0.f, mid), PointF(0.f, (REAL)VH), g_T.bgMid, g_T.bgBottom);
+        g.FillRectangle(&bot, RectF(0.f, mid, (REAL)VW, (REAL)VH - mid));
+    }
 
     // сетка с затуханием к низу
     for (int x = 0; x < VW; x += 44) {
@@ -793,6 +988,16 @@ void build_bg_cache() {
             Pen p(Color((BYTE)a, 255, 255, 255), 1.f);
             g.DrawLine(&p, (REAL)x, (REAL)y, (REAL)(x + 1), (REAL)(y + 1));
         }
+    }
+
+    // нижнее затемнение под контентом + акцентная подсветка сверху
+    {
+        LinearGradientBrush bottom(PointF(0.f, (REAL)VH - 150.f), PointF(0.f, (REAL)VH),
+                                   Color(0, 0, 0, 0), Color(78, 0, 0, 0));
+        g.FillRectangle(&bottom, RectF(0.f, (REAL)VH - 150.f, (REAL)VW, 150.f));
+        LinearGradientBrush topglow(PointF(0.f, 0.f), PointF(0.f, 300.f),
+                                    th::with_alpha(g_T.accent, 30), Color(0, 0, 0, 0));
+        g.FillRectangle(&topglow, RectF(0.f, 0.f, (REAL)VW, 300.f));
     }
 
     // виньетка
@@ -818,6 +1023,9 @@ void draw_background(Graphics& g) {
     }
     g.DrawImage(g_bg, 0, 0, VW, VH);
 
+    InterpolationMode prev_mode = g.GetInterpolationMode();
+    g.SetInterpolationMode(InterpolationModeLowQuality);
+
     // живые «облака» акцента
     float parX = g_par_x * 26.f;
     float parY = g_par_y * 18.f;
@@ -825,28 +1033,26 @@ void draw_background(Graphics& g) {
     if (g_orb1) {
         float cx = VW * 0.78f + std::sin(g_time_anim * 0.13f) * 54.f + parX;
         float cy = VH * 0.14f + std::cos(g_time_anim * 0.17f) * 34.f + parY;
-        g.DrawImage(g_orb1, cx - 340.f, cy - 340.f, 680.f, 680.f);
+        g.DrawImage(g_orb1, cx - 280.f, cy - 280.f, 560.f, 560.f);
     }
     if (g_orb2) {
         float cx = VW * 0.16f + std::cos(g_time_anim * 0.11f) * 48.f - parX;
         float cy = VH * 0.86f + std::sin(g_time_anim * 0.15f) * 30.f - parY;
-        g.DrawImage(g_orb2, cx - 300.f, cy - 300.f, 600.f, 600.f);
+        g.DrawImage(g_orb2, cx - 250.f, cy - 250.f, 500.f, 500.f);
     }
+    g.SetInterpolationMode(prev_mode);
 
-    // звёзды
+    // звёзды (прямоугольники без сглаживания — в разы дешевле эллипсов,
+    // на 1–2 px разницы не видно)
     for (const Star& s : g_stars) {
         float tw = anim::breathe(g_time_anim * s.speed + s.phase, 1.f);
-        int a = (int)(26.f + 96.f * tw);
+        int q = (int)(tw * 4.99f);
+        if (q < 0) q = 0;
+        if (q > 4) q = 4;
         float x = s.x + g_par_x * 12.f;
         float y = s.y + g_par_y * 8.f;
-        SolidBrush b(Color((BYTE)a, 235, 238, 255));
-        g.FillEllipse(&b, x, y, s.size, s.size);
+        g.FillRectangle(g_star_brush[q], x, y, s.size, s.size);
     }
-
-    // нижнее «свечение» под контентом
-    LinearGradientBrush bottom(PointF(0.f, (REAL)VH - 130.f), PointF(0.f, (REAL)VH),
-                               Color(0, 0, 0, 0), Color(70, 0, 0, 0));
-    g.FillRectangle(&bottom, RectF(0.f, (REAL)VH - 130.f, (REAL)VW, 130.f));
 }
 
 // ============================== виджеты ==============================
@@ -951,16 +1157,20 @@ void section_title(Graphics& g, R r, const std::wstring& text, const std::wstrin
         draw::text(g, hint, draw::font(10), R(r.x, r.y, r.w, r.h), g_T.textDim, AX::Far, AY::Center);
 }
 
+const int AVATAR_COLOR_N = 10;
+const Color kAvatarColors[AVATAR_COLOR_N] = {
+    Color(255, 155, 92, 255),  Color(255, 92, 180, 255),  Color(255, 92, 205, 180),
+    Color(255, 255, 154, 92),  Color(255, 100, 200, 255), Color(255, 92, 226, 160),
+    Color(255, 255, 138, 180), Color(255, 138, 180, 255), Color(255, 252, 211, 77),
+    Color(255, 226, 232, 240),
+};
+
 void avatar(Graphics& g, R r, const std::wstring& name, int colorIdx, int frame, float pulse) {
-    static const Color palette[5] = {
-        Color(255, 155, 92, 255), Color(255, 92, 180, 255), Color(255, 92, 205, 180),
-        Color(255, 255, 154, 92), Color(255, 100, 200, 255)
-    };
-    Color base = palette[((colorIdx % 5) + 5) % 5];
+    Color base = kAvatarColors[((colorIdx % AVATAR_COLOR_N) + AVATAR_COLOR_N) % AVATAR_COLOR_N];
     float rad = r.w * 0.5f;
 
-    if (frame == 2) {
-        draw::glow(g, r, rad, th::mix(base, g_T.accent, 0.5f), 0.5f + 0.5f * pulse, 6);
+    if (frame == 2 || frame == 4) {
+        draw::glow(g, r, rad, th::mix(base, g_T.accent, 0.5f), 0.5f + 0.5f * pulse, 4);
     }
     draw::fill_round(g, r, rad, th::tone(base, -0.15f));
     draw::diag_grad(g, r, rad, th::tone(base, 0.25f), th::tone(base, -0.25f));
@@ -975,11 +1185,22 @@ void avatar(Graphics& g, R r, const std::wstring& name, int colorIdx, int frame,
     } else if (frame == 1) {
         draw::stroke_round(g, r, rad, th::with_alpha(g_T.accent, 240), 2.2f);
         draw::stroke_round(g, r.inset(4.f), rad - 4.f, th::with_alpha(Color(255, 255, 255, 255), 90), 1.f);
-    } else {
+    } else if (frame == 3) {
+        LinearGradientBrush ringBrush(PointF(r.x, r.y), PointF(r.right(), r.bottom()),
+                                      g_T.accent, g_T.accent2);
+        Pen ring(&ringBrush, 2.4f);
+        g.DrawEllipse(&ring, r.x, r.y, r.w, r.h);
+        draw::stroke_round(g, r.inset(5.f), rad - 5.f, th::with_alpha(Color(255, 255, 255, 255), 40), 1.f);
+    } else if (frame == 4) {
+        // пульсирующее кольцо + искры
         float p = 0.5f + 0.5f * std::sin(g_time_anim * 2.f);
         draw::stroke_round(g, r.grow(2.f + p * 2.f), rad + 2.f + p * 2.f,
                            th::with_alpha(th::mix(g_T.accent, base, 0.4f), (int)(120 + 90 * p)), 1.6f);
         draw::stroke_round(g, r, rad, Color(255, 255, 255, 255), 1.2f);
+    } else {
+        // frame >= 5 — «звезда»: тонкая рамка + блик
+        draw::stroke_round(g, r, rad, th::with_alpha(th::tone(base, 0.5f), 230), 1.4f);
+        draw::stroke_round(g, r.inset(3.f), rad - 3.f, th::with_alpha(g_T.accent, 90), 1.f);
     }
 }
 
@@ -1065,8 +1286,8 @@ void draw_sidebar(Graphics& g) {
     draw::glow(g, mark, 11.f, g_T.accent, 0.35f + 0.25f * pulse, 5);
     icons::draw(g, icons::Id::Bolt, mark.inset(8.f), Color(255, 255, 255, 255), 2.0f, true);
 
-    draw::text_px(g, L"K1R1NN", 16, true, R(60.f, 22.f, 104.f, 22.f), g_T.textMain);
-    draw::text_px(g, L"VOID LAUNCHER", 8, false, R(60.f, 42.f, 110.f, 16.f),
+    draw::text_px(g, L"THE WALL", 14, true, R(60.f, 22.f, 104.f, 22.f), g_T.textMain);
+    draw::text_px(g, L"LOADER v3", 8, false, R(60.f, 42.f, 110.f, 16.f),
                   th::with_alpha(g_T.textDim, 200));
 
     // активный «ползунок»
@@ -1108,6 +1329,7 @@ void draw_sidebar(Graphics& g) {
     }
 
     // мини-статистика
+    if (g_profile.show_stats) {
     R stats(14.f, 444.f, 148.f, 128.f);
     draw::fill_round(g, stats, 12.f, th::with_alpha(Color(255, 255, 255, 255), 6));
     draw::stroke_round(g, stats, 12.f, th::with_alpha(g_T.border, 45), 1.f);
@@ -1130,6 +1352,7 @@ void draw_sidebar(Graphics& g) {
         draw::text_px(g, statsRows[i].value, 10, true, R(stats.x + 34.f, y, 100.f, 20.f),
                       g_T.textMain, AX::Far);
     }
+    }
 
     // кнопка темы
     R tb = spot_rect(SP_THEME_BTN);
@@ -1148,7 +1371,7 @@ void draw_sidebar(Graphics& g) {
         g.FillEllipse(&b, x, tb.bottom() - 18.f, 5.f, 5.f);
     }
 
-    draw::text_px(g, L"v3.0.0", 9, false, R(20.f, (float)VH - 30.f, 100.f, 16.f),
+    draw::text_px(g, L"v3.1", 9, false, R(20.f, (float)VH - 30.f, 100.f, 16.f),
                   th::with_alpha(g_T.textDim, 150));
     draw::text_px(g, L"build 2026", 9, false, R(20.f, (float)VH - 30.f, 140.f, 16.f),
                   th::with_alpha(g_T.textDim, 110), AX::Far);
@@ -1163,7 +1386,7 @@ void draw_topbar(Graphics& g) {
     g.DrawLine(&line, SIDEBAR, TOPBAR - 0.5f, (float)VW, TOPBAR - 0.5f);
 
     // «хлебные крошки»
-    draw::text_px(g, L"K1R1NN", 9, false, R(SIDEBAR + 24.f, 0.f, 60.f, TOPBAR),
+    draw::text_px(g, L"THE WALL", 9, false, R(SIDEBAR + 24.f, 0.f, 66.f, TOPBAR),
                   th::with_alpha(g_T.textDim, 170));
     draw::text_px(g, L"//", 9, false, R(SIDEBAR + 70.f, 0.f, 20.f, TOPBAR),
                   th::with_alpha(g_T.textDim, 110));
@@ -1242,7 +1465,7 @@ void draw_home(Graphics& g) {
     R ver(hero.x + 24.f, hero.y + 20.f, 128.f, 22.f);
     pill(g, ver, L"NEW · v3.0", g_T.accent, th::with_alpha(g_T.accent, 36), 9, true);
 
-    draw::text_px(g, L"VOID LAUNCHER", 30, true, R(hero.x + 24.f, hero.y + 48.f, 420.f, 40.f),
+    draw::text_px(g, L"THE WALL LOADER", 28, true, R(hero.x + 24.f, hero.y + 48.f, 460.f, 40.f),
                   g_T.textMain);
     draw::text_px(g, L"Чистая производительность. Только нужное.", 11, false,
                   R(hero.x + 26.f, hero.y + 90.f, 460.f, 20.f), g_T.textDim);
@@ -1494,12 +1717,7 @@ void draw_cheat_row(Graphics& g, int idx, R rowRaw, const CheatItem& c, float ho
 }
 
 void draw_library(Graphics& g, bool favorites) {
-    const std::vector<const CheatItem*> items = favorites ? [&]() {
-        std::vector<const CheatItem*> v;
-        for (const auto& id : g_profile.favorites)
-            if (const CheatItem* c = Cheats::find(id)) v.push_back(c);
-        return v;
-    }() : Cheats::search(g_search);
+    const std::vector<const CheatItem*>& items = library_items(favorites);
 
     // заголовок
     draw::text_px(g, favorites ? L"Избранное" : L"Библиотека", 22, true,
@@ -1604,6 +1822,34 @@ void draw_nick(Graphics& g, const std::wstring& nick, R box, int effect) {
         g.DrawString(nick.c_str(), -1, f, box.to_rectf(), draw::fmt(AX::Near, AY::Center, true), &w);
         break;
     }
+    case 5: {
+        // тень
+        SolidBrush sh(th::with_alpha(Color(0, 0, 0, 0), 170));
+        g.DrawString(nick.c_str(), -1, f, box.offset(1.6f, 2.2f).to_rectf(),
+                     draw::fmt(AX::Near, AY::Center, true), &sh);
+        SolidBrush b(g_T.textMain);
+        g.DrawString(nick.c_str(), -1, f, box.to_rectf(), draw::fmt(AX::Near, AY::Center, true), &b);
+        break;
+    }
+    case 6: {
+        // контур: текст обводится по 4 смещениям
+        SolidBrush o(th::with_alpha(g_T.accent, 235));
+        for (int dx = -1; dx <= 1; dx += 2)
+            for (int dy = -1; dy <= 1; dy += 2)
+                g.DrawString(nick.c_str(), -1, f, box.offset((float)dx * 1.4f, (float)dy * 1.4f).to_rectf(),
+                             draw::fmt(AX::Near, AY::Center, true), &o);
+        SolidBrush w(Color(255, 255, 255, 255));
+        g.DrawString(nick.c_str(), -1, f, box.to_rectf(), draw::fmt(AX::Near, AY::Center, true), &w);
+        break;
+    }
+    case 7: {
+        // радуга
+        Color a = th::mix(g_T.accent, Color(255, 255, 80, 80), 0.5f + 0.5f * std::sin(g_time_anim * 1.2f));
+        Color b = th::mix(g_T.accent2, Color(255, 80, 220, 255), 0.5f + 0.5f * std::cos(g_time_anim * 1.5f));
+        LinearGradientBrush br(PointF(box.x, box.y), PointF(box.x + 260.f, box.bottom()), a, b);
+        g.DrawString(nick.c_str(), -1, f, box.to_rectf(), draw::fmt(AX::Near, AY::Center, true), &br);
+        break;
+    }
     default: {
         LinearGradientBrush br(PointF(box.x, box.y), PointF(box.x + 220.f, box.bottom()),
                                th::rgb(255, 224, 150), th::rgb(255, 168, 64));
@@ -1623,77 +1869,131 @@ void setting_row(Graphics& g, R row, const std::wstring& title, const std::wstri
     (void)hov;
 }
 
-void draw_profile(Graphics& g) {
-    // ---------- левая карточка ----------
-    R left(CX, 64.f, 352.f, 572.f);
-    card(g, left, 18.f, false);
+void profile_card_bg(Graphics& g, R left, int style) {
+    GraphicsPath clip;
+    draw::round_path(clip, left, 18.f);
+    GraphicsState st = g.Save();
+    g.SetClip(&clip);
+    if (style == 1) {
+        for (float x = left.x - left.h; x < left.right(); x += 26.f)
+            draw::hairline(g, x, left.y, x + left.h, left.bottom(),
+                           th::with_alpha(g_T.accent, 26), 1.f);
+    } else if (style == 2) {
+        for (float y = left.y + 12.f; y < left.bottom(); y += 18.f)
+            for (float x = left.x + 12.f; x < left.right(); x += 18.f) {
+                float p = anim::breathe(g_time_anim * 0.6f + (x + y) * 0.01f);
+                SolidBrush b(th::with_alpha(g_T.accent, (int)(18 + 26 * p)));
+                g.FillRectangle(&b, x, y, 2.f, 2.f);
+            }
+    } else {
+        GraphicsPath blob;
+        blob.AddEllipse(left.x - 60.f, left.y - 90.f, left.w * 1.4f, 260.f);
+        PathGradientBrush pb(&blob);
+        pb.SetCenterPoint(PointF(left.x + left.w * 0.35f, left.y + 40.f));
+        pb.SetCenterColor(th::with_alpha(g_T.accent, 46));
+        Color surround[1] = { th::with_alpha(g_T.accent, 0) };
+        int n = 1;
+        pb.SetSurroundColors(surround, &n);
+        g.FillPath(&pb, &blob);
+    }
+    g.Restore(st);
+}
 
+void draw_badge_chips(Graphics& g, float x0, float y0, float maxx, int maxRows, float rowH) {
+    float x = x0, y = y0;
+    int row = 0;
+    int drawn = 0;
+    for (const auto& id : g_my_badges) {
+        Badges::Info bi;
+        if (!Badges::find(id, bi)) continue;
+        std::wstring text = (bi.glyph.empty() ? L"" : bi.glyph + L" ") + bi.label;
+        float w = 22.f + (float)text.size() * 6.5f;
+        if (x + w > maxx) {
+            if (++row >= maxRows) break;
+            x = x0;
+            y += rowH;
+        }
+        R chip(x, y, w, rowH - 4.f);
+        Color c(bi.color);
+        draw::fill_round(g, chip, chip.h * 0.5f, th::with_alpha(c, 42));
+        draw::stroke_round(g, chip, chip.h * 0.5f, th::with_alpha(c, 160), 1.f);
+        draw::text_px(g, text, 8, true, chip, th::tone(c, 0.3f), AX::Center);
+        x += w + 6.f;
+        ++drawn;
+    }
+    if (drawn == 0)
+        draw::text_px(g, L"значков пока нет — их выдаёт ShowYT", 8, false,
+                      R(x0, y0, maxx - x0, 18.f), th::with_alpha(g_T.textDim, 150));
+}
+
+void draw_profile(Graphics& g) {
+    R left(CX, 64.f, 328.f, 572.f);
+    R right(552.f, 64.f, 528.f, 572.f);
+    card(g, left, 18.f, false);
+    profile_card_bg(g, left, g_profile.bg_style % 3);
+    card(g, right, 18.f, false);
+
+    // ---------------- личность ----------------
     float avPulse = anim::breathe(g_time_anim * 1.5f);
-    avatar(g, R(left.x + 24.f, left.y + 24.f, 96.f, 96.f), W(g_acc.username),
+    avatar(g, R(left.x + 24.f, left.y + 28.f, 92.f, 92.f), W(g_acc.username),
            g_profile.avatar_color, g_profile.avatar_frame, avPulse);
 
-    draw_nick(g, W(g_acc.username), R(336.f, 92.f, 200.f, 30.f), g_profile.nick_effect);
+    draw_nick(g, W(g_acc.username), R(left.x + 132.f, left.y + 30.f, 172.f, 28.f), g_profile.nick_effect);
 
-    R role(336.f, 124.f, 88.f, 18.f);
-    pill(g, role, is_admin_user() ? L"ADMIN" : L"PLAYER",
-         is_admin_user() ? g_T.accent : g_T.textDim,
-         th::with_alpha(is_admin_user() ? g_T.accent : g_T.textDim, 34), 8, true);
+    R role(left.x + 132.f, left.y + 64.f, 78.f, 18.f);
+    bool adm = is_admin_user();
+    pill(g, role, adm ? L"ADMIN" : L"PLAYER", adm ? g_T.accent : g_T.textDim,
+         th::with_alpha(adm ? g_T.accent : g_T.textDim, 34), 8, true);
+    if (is_owner())
+        pill(g, R(role.right() + 6.f, role.y, 74.f, 18.f), L"OWNER", g_T.success,
+             th::with_alpha(g_T.success, 34), 8, true);
 
-    draw::text(g, W(g_acc.email.empty() ? "email не указан" : g_acc.email), draw::font(9),
-               R(336.f, 148.f, 200.f, 16.f), th::with_alpha(g_T.textDim, 200));
+    draw::text_px(g, W(g_acc.email.empty() ? "email не указан" : g_acc.email), 8, false,
+                  R(left.x + 132.f, left.y + 92.f, 172.f, 14.f), th::with_alpha(g_T.textDim, 200));
 
-    draw::hairline(g, left.x + 24.f, 196.f, left.right() - 24.f, 196.f,
-                   th::with_alpha(Color(255, 255, 255, 255), 22));
+    draw::hairline(g, left.x + 24.f, left.y + 142.f, left.right() - 24.f, left.y + 142.f,
+                   th::with_alpha(Color(255, 255, 255, 255), 24));
 
-    // бейджи
-    draw::text_px(g, L"БЕЙДЖИ", 8, true, R(left.x + 24.f, 206.f, 150.f, 14.f),
+    // значки
+    draw::text_px(g, L"ЗНАЧКИ", 7, true, R(left.x + 24.f, left.y + 150.f, 120.f, 12.f),
                   th::with_alpha(g_T.textDim, 200));
-    const auto& userBadges = g_my_badges;
-    float bx = left.x + 24.f;
-    int drawnBadges = 0;
-    for (const auto& id : userBadges) {
-        const Badges::BadgeDef* def = Badges::find(id);
-        if (!def) continue;
-        float w = 20.f + (float)wcslen(def->label) * 7.f;
-        if (bx + w > left.right() - 24.f) break;
-        R chipR(bx, 224.f, w, 20.f);
-        Color c(def->color);
-        draw::fill_round(g, chipR, 10.f, th::with_alpha(c, 40));
-        draw::stroke_round(g, chipR, 10.f, th::with_alpha(c, 150), 1.f);
-        draw::text_px(g, def->label, 8, true, chipR, th::tone(c, 0.25f), AX::Center);
-        bx += w + 6.f;
-        if (++drawnBadges >= 3) break;
-    }
-    if (drawnBadges == 0)
-        draw::text_px(g, L"пока нет", 9, false, R(left.x + 24.f, 224.f, 200.f, 20.f),
-                      th::with_alpha(g_T.textDim, 150));
+    draw::text_px(g, std::to_wstring(g_my_badges.size()) + L" шт.", 7, false,
+                  R(left.right() - 124.f, left.y + 150.f, 100.f, 12.f),
+                  th::with_alpha(g_T.textDim, 150), AX::Far);
+    draw_badge_chips(g, left.x + 24.f, left.y + 166.f, left.right() - 24.f, 2, 24.f);
 
-    // теги
-    draw::text_px(g, L"ТЕГИ", 8, true, R(left.x + 24.f, 258.f, 100.f, 14.f),
+    // теги (клик по чипу — удалить)
+    draw::text_px(g, L"ТЕГИ", 7, true, R(left.x + 24.f, 222.f, 100.f, 12.f),
                   th::with_alpha(g_T.textDim, 200));
-    float tx = left.x + 24.f;
-    if (g_profile.tags.empty())
-        draw::text_px(g, L"без тегов — добавьте в файле профиля", 9, false,
-                      R(tx, 276.f, 300.f, 16.f), th::with_alpha(g_T.textDim, 140));
-    for (size_t i = 0; i < g_profile.tags.size() && i < 3; ++i) {
-        std::wstring tg = W(g_profile.tags[i]);
-        float w = 24.f + (float)tg.size() * 7.f;
-        R chipR(tx, 274.f, w, 20.f);
-        draw::fill_round(g, chipR, 6.f, th::with_alpha(g_T.accent, 40));
-        draw::stroke_round(g, chipR, 6.f, th::with_alpha(g_T.accent, 130), 1.f);
-        draw::text_px(g, tg, 8, true, chipR, th::tone(g_T.accent, 0.35f), AX::Center);
-        tx += w + 6.f;
+    draw::text_px(g, L"клик по тегу — удалить", 7, false,
+                  R(left.right() - 200.f, 222.f, 176.f, 12.f),
+                  th::with_alpha(g_T.textDim, 130), AX::Far);
+    auto chips = tag_chips();
+    for (size_t i = 0; i < chips.size(); ++i) {
+        R c = chips[i];
+        float h = hot(SP_PROF_TAG + (int)i);
+        draw::fill_round(g, c, 6.f, th::with_alpha(g_T.accent, (int)(34 + 26 * h)));
+        draw::stroke_round(g, c, 6.f, th::with_alpha(g_T.accent, (int)(120 + 90 * h)), 1.f);
+        draw::text_px(g, W(g_profile.tags[i]), 8, true,
+                      R(c.x + 8.f, c.y, c.w - 22.f, c.h), th::tone(g_T.accent, 0.35f));
+        draw::text_px(g, L"×", 9, true, R(c.right() - 16.f, c.y, 12.f, c.h),
+                      th::with_alpha(g_T.danger, 200), AX::Center);
     }
+    input_box(g, spot_rect(SP_PROF_TAG_FIELD), W(g_tag_text), L"новый тег", g_tag_focus,
+              hot(SP_PROF_TAG_FIELD));
+    R addTag = spot_rect(SP_PROF_TAG_ADD);
+    draw::fill_round(g, addTag, 8.f, th::with_alpha(g_T.accent, (int)(36 + 40 * hot(SP_PROF_TAG_ADD))));
+    draw::stroke_round(g, addTag, 8.f, th::with_alpha(g_T.accent, (int)(120 + 80 * hot(SP_PROF_TAG_ADD))), 1.f);
+    icons::draw(g, icons::Id::Plus, addTag.inset(12.f), g_T.accent, 1.8f);
 
-    // статус (редактируемый)
-    draw::text_px(g, L"СТАТУС", 8, true, R(left.x + 24.f, 306.f, 100.f, 14.f),
+    // статус
+    draw::text_px(g, L"СТАТУС", 7, true, R(left.x + 24.f, 362.f, 100.f, 12.f),
                   th::with_alpha(g_T.textDim, 200));
     R st = spot_rect(SP_PROF_BANNER);
     float sh = hot(SP_PROF_BANNER);
     draw::fill_round(g, st, 12.f, th::with_alpha(g_T.accent, g_status_focus ? 40 : (int)(18 + 12 * sh)));
     draw::stroke_round(g, st, 12.f, g_status_focus ? g_T.accent
-                                                   : th::with_alpha(g_T.accent, (int)(70 + 70 * sh)),
-                       1.f);
+                                                   : th::with_alpha(g_T.accent, (int)(70 + 70 * sh)), 1.f);
     icons::draw(g, icons::Id::Sparkle, R(st.x + 12.f, st.cy() - 8.f, 16.f, 16.f),
                 th::with_alpha(g_T.accent, 220), 1.6f);
     std::wstring status = W(g_profile.status_text);
@@ -1705,105 +2005,82 @@ void draw_profile(Graphics& g) {
         float w = draw::measure(g, status.c_str(), draw::font(9, false));
         Pen caret(th::with_alpha(g_T.accent, (int)(120 + 120 * p)), 1.4f);
         float cx = st.x + 36.f + std::min(w, st.w - 60.f) + 2.f;
-        g.DrawLine(&caret, cx, st.y + 16.f, cx, st.bottom() - 16.f);
+        g.DrawLine(&caret, cx, st.y + 12.f, cx, st.bottom() - 12.f);
     }
 
-    draw::hairline(g, left.x + 24.f, 396.f, left.right() - 24.f, 396.f,
+    draw::hairline(g, left.x + 24.f, 428.f, left.right() - 24.f, 428.f,
                    th::with_alpha(Color(255, 255, 255, 255), 20));
 
-    draw::text_px(g, L"ЛЮБИМЫЙ ЧИТ", 8, true, R(left.x + 24.f, 406.f, 160.f, 14.f),
-                  th::with_alpha(g_T.textDim, 200));
     const CheatItem* act = active_cheat();
-    draw::text_px(g, act ? W(act->name) : L"не выбран", 10, true,
-                  R(left.x + 24.f, 424.f, 280.f, 18.f),
+    draw::text_px(g, L"ЛЮБИМЫЙ ЧИТ", 7, true, R(left.x + 24.f, 436.f, 160.f, 12.f),
+                  th::with_alpha(g_T.textDim, 200));
+    draw::text_px(g, act ? W(act->name) : L"не выбран", 10, true, R(left.x + 24.f, 450.f, 296.f, 18.f),
                   act ? g_T.textMain : th::with_alpha(g_T.textDim, 160));
 
-    draw::text_px(g, L"DLL ДЛЯ ИНЖЕКТА", 8, true, R(left.x + 24.f, 452.f, 200.f, 14.f),
+    draw::text_px(g, L"DLL ДЛЯ ИНЖЕКТА", 7, true, R(left.x + 24.f, 478.f, 180.f, 12.f),
                   th::with_alpha(g_T.textDim, 200));
     std::wstring dll = resolve_dll();
     std::wstring dllName = dll.empty() ? L"не выбрана" : dll.substr(dll.find_last_of(L'\\') + 1);
-    draw::text_px(g, dllName, 9, false, R(left.x + 24.f, 468.f, 280.f, 16.f),
+    draw::text_px(g, dllName, 9, false, R(left.x + 24.f, 492.f, 296.f, 16.f),
                   dll.empty() ? th::with_alpha(g_T.danger, 180) : th::with_alpha(g_T.textDim, 220));
 
     // мини-статистика
-    R stat1(left.x + 24.f, 502.f, 144.f, 56.f);
-    R stat2(left.x + 184.f, 502.f, 144.f, 56.f);
     for (int i = 0; i < 2; ++i) {
-        R s = i == 0 ? stat1 : stat2;
-        draw::fill_round(g, s, 12.f, th::with_alpha(Color(255, 255, 255, 255), 8));
-        draw::stroke_round(g, s, 12.f, th::with_alpha(g_T.border, 50), 1.f);
-        draw::text_px(g, i == 0 ? L"БАЛАНС" : L"БЕЙДЖИ", 8, true,
-                      R(s.x + 12.f, s.y + 8.f, s.w - 24.f, 14.f), th::with_alpha(g_T.textDim, 200));
-        draw::text_px(g, i == 0 ? L"0 ₽" : std::to_wstring(userBadges.size()).c_str(), 13, true,
-                      R(s.x + 12.f, s.y + 24.f, s.w - 24.f, 22.f), g_T.textMain);
+        R sc(i == 0 ? left.x + 24.f : left.x + 178.f, 518.f, 142.f, 50.f);
+        draw::fill_round(g, sc, 12.f, th::with_alpha(Color(255, 255, 255, 255), 8));
+        draw::stroke_round(g, sc, 12.f, th::with_alpha(g_T.border, 50), 1.f);
+        draw::text_px(g, i == 0 ? L"БАЛАНС" : L"ЗНАЧКИ", 7, true,
+                      R(sc.x + 12.f, sc.y + 8.f, sc.w - 24.f, 12.f), th::with_alpha(g_T.textDim, 200));
+        draw::text_px(g, i == 0 ? L"0 ₽" : std::to_wstring(g_my_badges.size()).c_str(), 14, true,
+                      R(sc.x + 12.f, sc.y + 24.f, sc.w - 24.f, 20.f), g_T.textMain);
     }
 
-    draw::text_px(g, L"аккаунт активен", 9, false, R(left.x + 24.f, 578.f, 300.f, 16.f),
-                  th::with_alpha(g_T.success, 190));
-    draw::text_px(g, L"данные хранятся локально", 8, false, R(left.x + 24.f, 596.f, 300.f, 14.f),
-                  th::with_alpha(g_T.textDim, 130));
+    draw::text_px(g, L"аккаунт активен · всё сохраняется автоматически", 8, false,
+                  R(left.x + 24.f, 580.f, 300.f, 14.f), th::with_alpha(g_T.success, 190));
 
-    // ---------- правая карточка ----------
-    R right(568.f, 64.f, 512.f, 572.f);
-    card(g, right, 18.f, false);
-
-    draw::text_px(g, L"ИНТЕРФЕЙС", 8, true, R(right.x + 24.f, 84.f, 200.f, 14.f),
+    // ---------------- настройки ----------------
+    draw::text_px(g, L"ИНТЕРФЕЙС", 7, true, R(576.f, 84.f, 200.f, 12.f),
                   th::with_alpha(g_T.textDim, 200));
 
     struct ToggleDef { const wchar_t* title; const wchar_t* desc; bool* value; };
-    ToggleDef toggles[3] = {
+    ToggleDef toggles[4] = {
         { L"Анимации интерфейса", L"переходы, свечение, живость", &g_profile.enable_animations },
         { L"Онлайн-список",       L"показывать, кто в сети",      &g_profile.show_online_list },
-        { L"Бейджи",              L"значки у ника и в профиле",   &g_profile.show_badges },
+        { L"Значки",              L"значки у ника и в профиле",   &g_profile.show_badges },
+        { L"Статистика",          L"блок цифр в сайдбаре",        &g_profile.show_stats },
     };
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 4; ++i) {
         R sw = spot_rect(SP_PROF_TOGGLE + i);
-        R row(right.x + 24.f, sw.y - 4.f, right.w - 48.f, 32.f);
+        R row(576.f, sw.y - 4.f, 456.f, 32.f);
         setting_row(g, row, toggles[i].title, toggles[i].desc, sw, g_sw[i],
                     *toggles[i].value, hot(SP_PROF_TOGGLE + i));
-        if (i < 2)
-            draw::hairline(g, row.x, row.bottom() + 4.f, row.right(), row.bottom() + 4.f,
-                           th::with_alpha(Color(255, 255, 255, 255), 14));
     }
 
-    draw::text_px(g, L"ОФОРМЛЕНИЕ", 8, true, R(right.x + 24.f, 268.f, 200.f, 14.f),
+    draw::hairline(g, 576.f, 244.f, right.right() - 24.f, 244.f,
+                   th::with_alpha(Color(255, 255, 255, 255), 18));
+    draw::text_px(g, L"ОФОРМЛЕНИЕ", 7, true, R(576.f, 252.f, 200.f, 12.f),
                   th::with_alpha(g_T.textDim, 200));
 
-    draw::text_px(g, L"Цвет аватара", 10, true, R(right.x + 24.f, 292.f, 200.f, 18.f), g_T.textMain);
-    static const Color avatarColors[5] = {
-        Color(255, 155, 92, 255), Color(255, 92, 180, 255), Color(255, 92, 205, 180),
-        Color(255, 255, 154, 92), Color(255, 100, 200, 255)
-    };
-    for (int i = 0; i < 5; ++i) {
+    // цвет аватара (10)
+    draw::text_px(g, L"Цвет аватара", 10, true, R(576.f, 272.f, 220.f, 14.f), g_T.textMain);
+    for (int i = 0; i < AVATAR_COLOR_N; ++i) {
         R c = spot_rect(SP_PROF_COLOR + i);
+        if (!c.valid()) continue;
         float h = hot(SP_PROF_COLOR + i);
         bool sel = g_profile.avatar_color == i;
         if (sel || h > 0.05f)
-            draw::glow(g, c, c.w * 0.5f, avatarColors[i], sel ? 0.7f : 0.4f * h, 4);
-        draw::fill_round(g, c, c.w * 0.5f, avatarColors[i]);
+            draw::glow(g, c, c.w * 0.5f, kAvatarColors[i], sel ? 0.6f : 0.35f * h, 3);
+        draw::fill_round(g, c, c.w * 0.5f, kAvatarColors[i]);
         if (sel) draw::stroke_round(g, c.grow(3.f), c.w * 0.5f + 3.f, Color(255, 255, 255, 255), 1.8f);
-        else draw::stroke_round(g, c, c.w * 0.5f, th::with_alpha(Color(255, 255, 255, 255),
-                                                               (int)(50 + 90 * h)), 1.f);
+        else draw::stroke_round(g, c, c.w * 0.5f,
+                                th::with_alpha(Color(255, 255, 255, 255), (int)(50 + 90 * h)), 1.f);
     }
 
-    draw::text_px(g, L"Рамка", 10, true, R(right.x + 24.f, 334.f, 200.f, 18.f), g_T.textMain);
-    const wchar_t* frames[3] = { L"Тонкая", L"Двойная", L"Свечение" };
-    for (int i = 0; i < 3; ++i) {
-        R b = spot_rect(SP_PROF_FRAME + i);
-        bool sel = g_profile.avatar_frame == i;
-        float h = hot(SP_PROF_FRAME + i);
-        draw::fill_round(g, b, 8.f, sel ? th::with_alpha(g_T.accent, 60)
-                                        : th::with_alpha(Color(255, 255, 255, 255), (int)(8 + 16 * h)));
-        draw::stroke_round(g, b, 8.f, sel ? th::with_alpha(g_T.accent, 180)
-                                          : th::with_alpha(g_T.border, (int)(70 + 60 * h)), 1.f);
-        draw::text_px(g, frames[i], 8, true, b,
-                      sel ? Color(255, 255, 255, 255) : th::mix(g_T.textDim, g_T.textMain, h),
-                      AX::Center);
-    }
-
-    draw::text_px(g, L"Эффект ника", 10, true, R(right.x + 24.f, 376.f, 200.f, 18.f), g_T.textMain);
-    const wchar_t* effects[5] = { L"Обыч.", L"Град.", L"Неон", L"Глитч", L"Золото" };
-    for (int i = 0; i < 5; ++i) {
+    // эффект ника (8)
+    draw::text_px(g, L"Эффект ника", 10, true, R(576.f, 356.f, 220.f, 14.f), g_T.textMain);
+    const wchar_t* effects[8] = { L"Обыч.", L"Град.", L"Неон", L"Глитч",
+                                  L"Золото", L"Тень", L"Контур", L"Радуга" };
+    for (int i = 0; i < 8; ++i) {
         R b = spot_rect(SP_PROF_NICK + i);
         bool sel = g_profile.nick_effect == i;
         float h = hot(SP_PROF_NICK + i);
@@ -1811,39 +2088,70 @@ void draw_profile(Graphics& g) {
                                         : th::with_alpha(Color(255, 255, 255, 255), (int)(8 + 16 * h)));
         draw::stroke_round(g, b, 8.f, sel ? th::with_alpha(g_T.accent, 180)
                                           : th::with_alpha(g_T.border, (int)(70 + 60 * h)), 1.f);
-        draw::text_px(g, effects[i], 8, true, b,
-                      sel ? Color(255, 255, 255, 255) : th::mix(g_T.textDim, g_T.textMain, h),
-                      AX::Center);
+        draw::text_px(g, effects[i], 7, true, b,
+                      sel ? Color(255, 255, 255, 255) : th::mix(g_T.textDim, g_T.textMain, h), AX::Center);
     }
 
-    draw::hairline(g, right.x + 24.f, 420.f, right.right() - 24.f, 420.f,
-                   th::with_alpha(Color(255, 255, 255, 255), 18));
+    // фон карточки
+    draw::text_px(g, L"Фон профиля", 10, true, R(576.f, 442.f, 220.f, 14.f), g_T.textMain);
+    const wchar_t* bgs[3] = { L"Градиент", L"Полосы", L"Точки" };
+    for (int i = 0; i < 3; ++i) {
+        R b = spot_rect(SP_PROF_BG + i);
+        bool sel = (g_profile.bg_style % 3) == i;
+        float h = hot(SP_PROF_BG + i);
+        draw::fill_round(g, b, 8.f, sel ? th::with_alpha(g_T.accent, 60)
+                                        : th::with_alpha(Color(255, 255, 255, 255), (int)(8 + 16 * h)));
+        draw::stroke_round(g, b, 8.f, sel ? th::with_alpha(g_T.accent, 180)
+                                          : th::with_alpha(g_T.border, (int)(70 + 60 * h)), 1.f);
+        draw::text_px(g, bgs[i], 7, true, b,
+                      sel ? Color(255, 255, 255, 255) : th::mix(g_T.textDim, g_T.textMain, h), AX::Center);
+    }
 
-    draw::text_px(g, L"ИНЖЕКТОР", 8, true, R(right.x + 24.f, 428.f, 200.f, 14.f),
+    // правая колонка
+    draw::text_px(g, L"Рамка аватара", 10, true, R(848.f, 272.f, 216.f, 14.f), g_T.textMain);
+    const wchar_t* frames[5] = { L"Тонкая", L"Двойная", L"Свечение", L"Градиент", L"Пульс" };
+    for (int i = 0; i < 5; ++i) {
+        R b = spot_rect(SP_PROF_FRAME + i);
+        bool sel = g_profile.avatar_frame == i;
+        float h = hot(SP_PROF_FRAME + i);
+        draw::fill_round(g, b, 8.f, sel ? th::with_alpha(g_T.accent, 60)
+                                        : th::with_alpha(Color(255, 255, 255, 255), (int)(8 + 16 * h)));
+        draw::stroke_round(g, b, 8.f, sel ? th::with_alpha(g_T.accent, 180)
+                                          : th::with_alpha(g_T.border, (int)(70 + 60 * h)), 1.f);
+        draw::text_px(g, frames[i], 7, true, b,
+                      sel ? Color(255, 255, 255, 255) : th::mix(g_T.textDim, g_T.textMain, h), AX::Center);
+    }
+
+    draw::text_px(g, L"DLL чита", 10, true, R(848.f, 356.f, 216.f, 14.f), g_T.textMain);
+    draw::text_px(g, dllName, 8, false, R(848.f, 372.f, 216.f, 12.f),
                   th::with_alpha(g_T.textDim, 200));
-    draw::text_px(g, L"DLL чита", 10, true, R(right.x + 24.f, 448.f, 120.f, 18.f), g_T.textMain);
-    draw::text_px(g, dllName, 9, false, R(right.x + 130.f, 448.f, 200.f, 18.f),
-                  th::with_alpha(g_T.textDim, 210));
-    ghost_button(g, spot_rect(SP_PROF_DLL), L"Выбрать", hot(SP_PROF_DLL), icons::Id::Folder);
+    ghost_button(g, spot_rect(SP_PROF_DLL), L"Выбрать DLL", hot(SP_PROF_DLL), icons::Id::Folder);
 
-    draw::text_px(g, L"Режим", 10, true, R(right.x + 24.f, 482.f, 120.f, 18.f), g_T.textMain);
+    draw::text_px(g, L"Режим инжекта", 10, true, R(848.f, 424.f, 216.f, 14.f), g_T.textMain);
     for (int i = 0; i < 2; ++i) {
+        R b = spot_rect(SP_PROF_MODE + i);
         bool sel = (i == 0 && g_mode == InjectMode::Auto) || (i == 1 && g_mode == InjectMode::ManualMap);
-        R b(right.x + 130.f + i * 170.f, 478.f, 156.f, 28.f);
+        float h = hot(SP_PROF_MODE + i);
         draw::fill_round(g, b, 8.f, sel ? th::with_alpha(g_T.accent, 55)
-                                        : th::with_alpha(Color(255, 255, 255, 255), 8));
+                                        : th::with_alpha(Color(255, 255, 255, 255), (int)(8 + 16 * h)));
         draw::stroke_round(g, b, 8.f, sel ? th::with_alpha(g_T.accent, 160)
-                                          : th::with_alpha(g_T.border, 60), 1.f);
-        draw::text_px(g, i == 0 ? L"Авто" : L"Manual map", 8, true, b,
+                                          : th::with_alpha(g_T.border, (int)(70 + 50 * h)), 1.f);
+        draw::text_px(g, i == 0 ? L"Авто" : L"Manual", 8, true, b,
                       sel ? Color(255, 255, 255, 255) : th::with_alpha(g_T.textDim, 200), AX::Center);
     }
 
-    ghost_button(g, spot_rect(SP_PROF_SAVE), L"Сохранить профиль", hot(SP_PROF_SAVE), icons::Id::Check);
+    draw::hairline(g, 576.f, 508.f, right.right() - 24.f, 508.f,
+                   th::with_alpha(Color(255, 255, 255, 255), 18));
+
+    primary_button(g, spot_rect(SP_PROF_SAVE), L"СОХРАНИТЬ", hot(SP_PROF_SAVE), true, icons::Id::Check);
     R lo = spot_rect(SP_PROF_LOGOUT);
     draw::fill_round(g, lo, 10.f, th::with_alpha(g_T.danger, (int)(30 + 50 * hot(SP_PROF_LOGOUT))));
     draw::stroke_round(g, lo, 10.f, th::with_alpha(g_T.danger, (int)(110 + 100 * hot(SP_PROF_LOGOUT))), 1.f);
-    icons::draw(g, icons::Id::Power, R(lo.x + 16.f, lo.cy() - 8.f, 16.f, 16.f), g_T.danger, 1.7f);
-    draw::text_px(g, L"Выйти", 11, true, R(lo.x + 38.f, lo.y, lo.w - 48.f, lo.h), g_T.danger);
+    icons::draw(g, icons::Id::Power, R(lo.x + 18.f, lo.cy() - 8.f, 16.f, 16.f), g_T.danger, 1.7f);
+    draw::text_px(g, L"Выйти из аккаунта", 11, true, R(lo.x + 42.f, lo.y, lo.w - 52.f, lo.h), g_T.danger);
+
+    draw::text_px(g, L"изменения сохраняются сразу", 8, false, R(576.f, 580.f, 464.f, 14.f),
+                  th::with_alpha(g_T.textDim, 150), AX::Center);
 }
 
 // ============================== админка ==============================
@@ -1926,9 +2234,10 @@ void draw_admin(Graphics& g) {
             draw::text_px(g, L"пока ничего не добавлено", 9, false,
                           R(list.x + 24.f, 520.f, 300.f, 20.f), th::with_alpha(g_T.textDim, 150));
     } else {
-        R form(CX, 148.f, 560.f, 236.f);
+        // ================= создание значка =================
+        R form(CX, 148.f, 404.f, 254.f);
         card(g, form, 16.f, true);
-        draw::text_px(g, L"Добавить значок", 13, true, R(form.x + 24.f, form.y + 14.f, 300.f, 20.f), g_T.textMain);
+        draw::text_px(g, L"Создать значок", 13, true, R(form.x + 24.f, form.y + 14.f, 300.f, 20.f), g_T.textMain);
 
         R nf = spot_rect(SP_ADMIN_FIELD + 0);
         draw::text_px(g, L"НАЗВАНИЕ", 8, true, R(nf.x, nf.y - 16.f, 200.f, 14.f),
@@ -1936,54 +2245,128 @@ void draw_admin(Graphics& g) {
         input_box(g, nf, W(g_ch_name), L"VIP", g_admin_field == 0, hot(SP_ADMIN_FIELD + 0));
 
         R cf = spot_rect(SP_ADMIN_FIELD + 1);
-        draw::text_px(g, L"ЦВЕТ RRGGBB", 8, true, R(cf.x, cf.y - 16.f, 140.f, 14.f),
+        draw::text_px(g, L"ЦВЕТ", 8, true, R(cf.x, cf.y - 16.f, 140.f, 14.f),
                       g_admin_field == 1 ? g_T.accent : th::with_alpha(g_T.textDim, 200));
         input_box(g, cf, W(g_ch_desc), L"AA46FF", g_admin_field == 1, hot(SP_ADMIN_FIELD + 1));
 
         R sf = spot_rect(SP_ADMIN_SHAPE);
-        draw::text_px(g, L"ФОРМА", 8, true, R(sf.x, sf.y - 16.f, 140.f, 14.f),
+        draw::text_px(g, L"ФОРМА (клик — сменить)", 8, true, R(sf.x, sf.y - 16.f, 240.f, 14.f),
                       th::with_alpha(g_T.textDim, 200));
         draw::fill_round(g, sf, 10.f, th::with_alpha(Color(255, 255, 255, 255), 10));
         draw::stroke_round(g, sf, 10.f, th::with_alpha(g_T.border, (int)(80 + 60 * hot(SP_ADMIN_SHAPE))), 1.f);
         const wchar_t* shapes[3] = { L"Круг", L"Ромб", L"Шестиугольник" };
         draw::text_px(g, shapes[g_badge_shape % 3], 9, false,
-                      R(sf.x + 12.f, sf.y, sf.w - 40.f, sf.h), g_T.textMain);
-        icons::draw(g, icons::Id::Chevron, R(sf.right() - 20.f, sf.cy() - 6.f, 12.f, 12.f),
-                    g_T.textDim, 1.6f);
+                      R(sf.x + 12.f, sf.y, sf.w - 24.f, sf.h), g_T.textMain);
 
-        primary_button(g, spot_rect(SP_ADMIN_ADD), L"ДОБАВИТЬ ЗНАЧОК", hot(SP_ADMIN_ADD), true,
-                       icons::Id::Plus);
-
-        // превью
+        // превью выбранного значка
         unsigned int pc = 0xAA46FF;
         if (!g_ch_desc.empty()) pc = (unsigned int)strtoul(g_ch_desc.c_str(), nullptr, 16);
-        R prev(560.f, 262.f, 176.f, 56.f);
+        std::wstring label = W(g_ch_name.empty() ? "VIP" : g_ch_name);
+        std::wstring glyph = W(g_badge_glyph);
+        R prev(364.f, 288.f, 216.f, 38.f);
         draw::fill_round(g, prev, 12.f, th::with_alpha(Color(255, 255, 255, 255), 8));
         draw::stroke_round(g, prev, 12.f, th::with_alpha(g_T.border, 60), 1.f);
-        std::wstring label = W(g_ch_name.empty() ? "VIP" : g_ch_name);
-        draw::badge_stub(g, R(prev.x + 14.f, prev.cy() - 13.f, 72.f, 26.f), pc, g_badge_shape % 3,
-                              label.c_str());
+        Color pcol(255, (BYTE)((pc >> 16) & 0xFF), (BYTE)((pc >> 8) & 0xFF), (BYTE)(pc & 0xFF));
+        draw::fill_round(g, R(prev.x + 12.f, prev.cy() - 13.f, 74.f, 26.f), 13.f, th::with_alpha(pcol, 200));
+        draw::text_px(g, glyph.empty() ? L"★" : glyph.c_str(), 11, true,
+                      R(prev.x + 12.f, prev.cy() - 13.f, 74.f, 26.f), Color(255, 255, 255, 255), AX::Center);
+        draw::text_px(g, label, 10, true, R(prev.x + 94.f, prev.y, prev.w - 104.f, prev.h), g_T.textMain);
 
-        R list(CX, 400.f, 560.f, 234.f);
-        card(g, list, 16.f, false);
-        section_title(g, R(list.x + 24.f, list.y + 12.f, list.w - 48.f, 20.f), L"Существующие значки",
-                      std::to_wstring(Cheats::badges().size()) + L" шт.");
-        int ly = 428;
-        int shown = 0;
-        for (size_t i = 0; i < Cheats::badges().size() && shown < 5; ++i, ++shown) {
-            const auto& b = Cheats::badges()[i];
-            g_admin_badge_ids[shown] = b.id;
-            R row(list.x + 24.f, (float)ly, list.w - 48.f, 26.f);
-            draw::fill_round(g, row, 8.f, th::with_alpha(Color(255, 255, 255, 255), 6));
-            draw::badge_stub(g, R(row.x + 8.f, row.cy() - 11.f, 64.f, 22.f), b.color, b.shape,
-                                  W(b.label).c_str());
-            R del = spot_rect(SP_ADMIN_DEL + (int)std::min<size_t>(i, 4));
-            float h = hot(SP_ADMIN_DEL + (int)std::min<size_t>(i, 4));
-            draw::fill_round(g, del, 7.f, th::with_alpha(g_T.danger, (int)(40 + 110 * h)));
-            icons::draw(g, icons::Id::Trash, R(del.cx() - 6.f, del.cy() - 6.f, 12.f, 12.f),
-                        th::mix(g_T.danger, Color(255, 255, 255, 255), h), 1.6f);
-            ly += 34;
+        primary_button(g, spot_rect(SP_ADMIN_ADD), L"СОЗДАТЬ ЗНАЧОК", hot(SP_ADMIN_ADD), true,
+                       icons::Id::Plus);
+
+        // ================= сетка смайлов =================
+        R gly(CX, 412.f, 404.f, 222.f);
+        card(g, gly, 16.f, false);
+        section_title(g, R(gly.x + 24.f, gly.y + 12.f, gly.w - 48.f, 18.f), L"Смайлы",
+                      std::to_wstring(kBadgeGlyphN) + L" шт.");
+        for (int i = 0; i < kBadgeGlyphN; ++i) {
+            R cell = spot_rect(SP_ADMIN_GLYPH + i);
+            bool sel = (W(g_badge_glyph) == kBadgeGlyphs[i]);
+            float h = hot(SP_ADMIN_GLYPH + i);
+            draw::fill_round(g, cell, 8.f, sel ? th::with_alpha(g_T.accent, 90)
+                                               : th::with_alpha(Color(255, 255, 255, 255), (int)(6 + 18 * h)));
+            draw::stroke_round(g, cell, 8.f, sel ? th::with_alpha(g_T.accent, 220)
+                                                 : th::with_alpha(g_T.border, (int)(60 + 60 * h)), 1.f);
+            draw::text_px(g, kBadgeGlyphs[i], 14, false, cell,
+                          sel ? Color(255, 255, 255, 255) : th::mix(g_T.textDim, g_T.textMain, h), AX::Center);
         }
+
+        // ================= выдача =================
+        R issue(620.f, 148.f, 460.f, 486.f);
+        card(g, issue, 16.f, true);
+        draw::text_px(g, L"Выдача значков", 13, true, R(issue.x + 24.f, issue.y + 14.f, 300.f, 20.f),
+                      g_T.textMain);
+        draw::text_px(g, L"ПОЛЬЗОВАТЕЛЬ", 8, true, R(issue.x + 24.f, issue.y + 40.f, 200.f, 12.f),
+                      th::with_alpha(g_T.textDim, 200));
+
+        for (int i = 0; i < 8 && i < (int)g_admin_users.size(); ++i) {
+            R row = spot_rect(SP_ADMIN_USER + i);
+            bool sel = (W(g_admin_users[i]) == g_admin_user);
+            float h = hot(SP_ADMIN_USER + i);
+            draw::fill_round(g, row, 8.f, sel ? th::with_alpha(g_T.accent, 55)
+                                              : th::with_alpha(Color(255, 255, 255, 255), (int)(6 + 16 * h)));
+            draw::stroke_round(g, row, 8.f, sel ? th::with_alpha(g_T.accent, 170)
+                                                : th::with_alpha(g_T.border, (int)(50 + 50 * h)), 1.f);
+            unsigned hsh = 2166136261u;
+            for (char ch2 : g_admin_users[i]) hsh = (hsh ^ (unsigned char)ch2) * 16777619u;
+            draw::fill_round(g, R(row.x + 4.f, row.cy() - 9.f, 18.f, 18.f), 9.f,
+                             kAvatarColors[hsh % AVATAR_COLOR_N]);
+            draw::text_px(g, W(g_admin_users[i]), 9, sel, R(row.x + 28.f, row.y, row.w - 70.f, row.h),
+                          sel ? g_T.textMain : th::with_alpha(g_T.textMain, 210));
+            int cnt = (i < (int)g_admin_user_counts.size()) ? g_admin_user_counts[i] : 0;
+            draw::text_px(g, std::to_wstring(cnt), 8, false, R(row.right() - 34.f, row.y, 26.f, row.h),
+                          th::with_alpha(g_T.textDim, 180), AX::Far);
+        }
+        if (g_admin_users.empty())
+            draw::text_px(g, L"нет аккаунтов", 9, false, R(issue.x + 24.f, 186.f, 300.f, 18.f),
+                          th::with_alpha(g_T.textDim, 150));
+
+        draw::text_px(g, L"ВЫДАННЫЕ ЗНАЧКИ (клик — снять)", 8, true,
+                      R(issue.x + 24.f, 358.f, 400.f, 12.f), th::with_alpha(g_T.textDim, 200));
+        auto granted = badge_grant_rects(true);
+        if (granted.empty())
+            draw::text_px(g, L"пока ничего не выдано", 8, false,
+                          R(issue.x + 24.f, 378.f, 380.f, 20.f), th::with_alpha(g_T.textDim, 140));
+        const auto grantedIds = admin_granted_ids();
+        for (size_t i = 0; i < granted.size() && i < grantedIds.size(); ++i) {
+            R chip = granted[i];
+            Badges::Info bi;
+            if (!Badges::find(grantedIds[i], bi)) continue;
+            float h = hot(SP_ADMIN_GRANTED + (int)i);
+            Color c(bi.color);
+            draw::fill_round(g, chip, 12.f, th::with_alpha(c, (int)(50 + 30 * h)));
+            draw::stroke_round(g, chip, 12.f, th::with_alpha(c, 180), 1.f);
+            draw::text_px(g, (bi.glyph.empty() ? L"" : bi.glyph + L" ") + bi.label, 8, true,
+                          R(chip.x + 10.f, chip.y, chip.w - 26.f, chip.h), th::tone(c, 0.3f));
+            draw::text_px(g, L"×", 10, true, R(chip.right() - 16.f, chip.y, 12.f, chip.h),
+                          th::with_alpha(g_T.danger, (int)(160 + 80 * h)), AX::Center);
+        }
+
+        draw::text_px(g, L"ВЫДАТЬ ЗНАЧОК (клик по чипу)", 8, true,
+                      R(issue.x + 24.f, 448.f, 400.f, 12.f), th::with_alpha(g_T.textDim, 200));
+        auto avail = badge_grant_rects(false);
+        const auto allBadges = Badges::every();
+        for (size_t i = 0; i < avail.size() && i < allBadges.size(); ++i) {
+            R chip = avail[i];
+            const Badges::Info& bi = allBadges[i];
+            bool have = std::find(g_admin_user_badges.begin(), g_admin_user_badges.end(), bi.id)
+                        != g_admin_user_badges.end();
+            float h = hot(SP_ADMIN_GRANT + (int)i);
+            Color c(bi.color);
+            draw::fill_round(g, chip, 12.f, have ? th::with_alpha(c, 70)
+                                                 : th::with_alpha(Color(255, 255, 255, 255), (int)(8 + 16 * h)));
+            draw::stroke_round(g, chip, 12.f, have ? th::with_alpha(c, 200)
+                                                   : th::with_alpha(g_T.border, (int)(70 + 60 * h)), 1.f);
+            draw::text_px(g, (bi.glyph.empty() ? L"" : bi.glyph + L" ") + bi.label, 8, true,
+                          R(chip.x + 10.f, chip.y, chip.w - 34.f, chip.h),
+                          have ? th::tone(c, 0.35f) : th::mix(g_T.textDim, g_T.textMain, h));
+            if (bi.custom)
+                draw::text_px(g, L"×", 10, true, R(chip.right() - 16.f, chip.y, 12.f, chip.h),
+                              th::with_alpha(g_T.danger, (int)(120 + 80 * h)), AX::Center);
+        }
+        draw::text_px(g, L"× у своего значка — удалить значок из списка", 8, false,
+                      R(issue.x + 24.f, 596.f, 400.f, 16.f), th::with_alpha(g_T.textDim, 130));
     }
 }
 
@@ -2129,7 +2512,7 @@ void draw_about(Graphics& g) {
     draw::glow(g, mark, 18.f, g_T.accent, 0.45f, 6);
     icons::draw(g, icons::Id::Bolt, mark.inset(15.f), Color(255, 255, 255, 255), 2.f, true);
 
-    draw::text_px(g, L"The Wall 2.0", 26, true, R(c.x + 124.f, c.y + 38.f, 400.f, 34.f), g_T.textMain);
+    draw::text_px(g, L"The Wall Loader", 26, true, R(c.x + 124.f, c.y + 34.f, 400.f, 32.f), g_T.textMain);
     pill(g, R(c.x + 124.f, c.y + 76.f, 78.f, 20.f), L"v3.0.0", g_T.accent,
          th::with_alpha(g_T.accent, 36), 9, true);
 
@@ -2183,9 +2566,9 @@ void draw_login(Graphics& g) {
     g.FillPath(&mb, &mp);
     draw::glow(g, mark, 15.f, g_T.accent, 0.35f + 0.3f * lp, 6);
     icons::draw(g, icons::Id::Bolt, mark.inset(12.f), Color(255, 255, 255, 255), 2.f, true);
-    draw::text_px(g, L"K1R1NN", 14, true, R(VW * 0.5f - 70.f, 128.f, 140.f, 20.f),
+    draw::text_px(g, L"THE WALL", 14, true, R(VW * 0.5f - 70.f, 128.f, 140.f, 20.f),
                   g_T.textMain, AX::Center);
-    draw::text_px(g, L"VOID LAUNCHER", 8, false, R(VW * 0.5f - 70.f, 146.f, 140.f, 14.f),
+    draw::text_px(g, L"LOADER v3", 8, false, R(VW * 0.5f - 70.f, 146.f, 140.f, 14.f),
                   th::with_alpha(g_T.textDim, 200), AX::Center);
 
     // переключатель темы до входа
@@ -2324,6 +2707,21 @@ namespace {
 
 void save_profile_silent() { save_profile(); }
 
+void add_tag_from_input() {
+    std::wstring wt = W(io::trim(g_tag_text));
+    if (wt.empty()) { toast(L"введите тег", false); return; }
+    if (g_profile.tags.size() >= 4) { toast(L"максимум 4 тега", false); return; }
+    if (wt.size() > 12) wt = wt.substr(0, 12);
+    std::string t = U(wt);
+    for (const auto& existing : g_profile.tags)
+        if (existing == t) { toast(L"такой тег уже есть", false); return; }
+    g_profile.tags.push_back(t);
+    g_tag_text.clear();
+    save_profile_silent();
+    toast(L"тег добавлен");
+}
+
+
 void toggle_anim_state(bool* flag, const std::wstring& onMsg) {
     *flag = !*flag;
     save_profile_silent();
@@ -2401,7 +2799,14 @@ void admin_add_badge() {
     b.label = io::trim(g_ch_name);
     b.color = g_ch_desc.empty() ? 0xAA46FF : (unsigned int)strtoul(g_ch_desc.c_str(), nullptr, 16);
     b.shape = g_badge_shape % 3;
+    b.glyph = g_badge_glyph.empty() ? "\xE2\x98\x85" : g_badge_glyph;
+    {
+        std::wstring wl = W(io::trim(b.label));
+        if (wl.size() > 14) wl = wl.substr(0, 14);
+        b.label = U(wl);
+    }
     Cheats::add_badge(b);
+    reload_admin_users();
     g_ch_name.clear(); g_ch_desc.clear();
     toast(L"значок добавлен");
 }
@@ -2524,40 +2929,73 @@ void on_click(float x, float y) {
         return;
     }
     case S_PROFILE: {
-        const wchar_t* animMsg[3] = { L"анимации переключены", L"онлайн-список переключён", L"бейджи переключены" };
-        bool* flags[3] = { &g_profile.enable_animations, &g_profile.show_online_list, &g_profile.show_badges };
-        for (int i = 0; i < 3; ++i) {
+        const wchar_t* animMsg[4] = { L"анимации переключены", L"онлайн-список переключён",
+                                      L"значки переключены", L"статистика переключена" };
+        bool* flags[4] = { &g_profile.enable_animations, &g_profile.show_online_list,
+                           &g_profile.show_badges, &g_profile.show_stats };
+        for (int i = 0; i < 4; ++i)
             if (spot_hit(SP_PROF_TOGGLE + i, x, y)) {
+                g_tag_focus = false;
+                g_status_focus = false;
                 toggle_anim_state(flags[i], animMsg[i]);
                 return;
             }
-        }
-        for (int i = 0; i < 5; ++i) {
+        for (int i = 0; i < AVATAR_COLOR_N; ++i)
             if (spot_hit(SP_PROF_COLOR + i, x, y)) {
                 g_profile.avatar_color = i; save_profile_silent(); return;
             }
-        }
-        for (int i = 0; i < 3; ++i) {
+        for (int i = 0; i < 5; ++i)
             if (spot_hit(SP_PROF_FRAME + i, x, y)) {
                 g_profile.avatar_frame = i; save_profile_silent(); return;
             }
-        }
-        for (int i = 0; i < 5; ++i) {
+        for (int i = 0; i < 8; ++i)
             if (spot_hit(SP_PROF_NICK + i, x, y)) {
                 g_profile.nick_effect = i; save_profile_silent(); return;
             }
+        for (int i = 0; i < 3; ++i)
+            if (spot_hit(SP_PROF_BG + i, x, y)) {
+                g_profile.bg_style = i; save_profile_silent(); return;
+            }
+        for (int i = 0; i < 2; ++i)
+            if (spot_hit(SP_PROF_MODE + i, x, y)) {
+                g_mode = i == 0 ? InjectMode::Auto : InjectMode::ManualMap;
+                toast(i == 0 ? L"режим: авто" : L"режим: manual map");
+                return;
+            }
+        // теги
+        for (int i = 0; i < 4; ++i)
+            if (spot_hit(SP_PROF_TAG + i, x, y)) {
+                if (i < (int)g_profile.tags.size()) {
+                    g_profile.tags.erase(g_profile.tags.begin() + i);
+                    save_profile_silent();
+                    toast(L"тег удалён");
+                }
+                return;
+            }
+        if (spot_hit(SP_PROF_TAG_FIELD, x, y)) {
+            g_tag_focus = true;
+            g_status_focus = false;
+            g_search_focus = false;
+            return;
         }
-        if (spot_hit(SP_PROF_BANNER, x, y)) { g_status_focus = true; g_search_focus = false; return; }
+        if (spot_hit(SP_PROF_TAG_ADD, x, y)) { add_tag_from_input(); return; }
+        if (spot_hit(SP_PROF_BANNER, x, y)) {
+            g_status_focus = true;
+            g_tag_focus = false;
+            g_search_focus = false;
+            return;
+        }
         if (spot_hit(SP_PROF_DLL, x, y)) { choose_dll(); return; }
         if (spot_hit(SP_PROF_SAVE, x, y)) { save_profile_silent(); toast(L"профиль сохранён"); return; }
         if (spot_hit(SP_PROF_LOGOUT, x, y)) { logout(); return; }
         g_status_focus = false;
+        g_tag_focus = false;
         return;
     }
     case S_ADMIN: {
         if (!is_admin_user()) return;
         if (spot_hit(SP_ADMIN_TAB + 0, x, y)) { g_admin_tab = 0; g_admin_field = -1; return; }
-        if (spot_hit(SP_ADMIN_TAB + 1, x, y)) { g_admin_tab = 1; g_admin_field = -1; return; }
+        if (spot_hit(SP_ADMIN_TAB + 1, x, y) && is_owner()) { admin_open_badges(); return; }
         if (g_admin_tab == 0) {
             for (int i = 0; i < 3; ++i)
                 if (spot_hit(SP_ADMIN_FIELD + i, x, y)) { g_admin_field = i; return; }
@@ -2578,18 +3016,56 @@ void on_click(float x, float y) {
                 }
             }
         } else {
+            if (!is_owner()) { g_admin_tab = 0; return; }
             if (spot_hit(SP_ADMIN_FIELD + 0, x, y)) { g_admin_field = 0; return; }
             if (spot_hit(SP_ADMIN_FIELD + 1, x, y)) { g_admin_field = 1; return; }
             if (spot_hit(SP_ADMIN_SHAPE, x, y)) { g_badge_shape = (g_badge_shape + 1) % 3; return; }
+            for (int i = 0; i < kBadgeGlyphN; ++i)
+                if (spot_hit(SP_ADMIN_GLYPH + i, x, y)) {
+                    g_badge_glyph = U(kBadgeGlyphs[i]);
+                    return;
+                }
             if (spot_hit(SP_ADMIN_ADD, x, y)) { admin_add_badge(); return; }
-            for (int i = 0; i < 5; ++i) {
-                if (spot_hit(SP_ADMIN_DEL + i, x, y)) {
-                    if (i < (int)Cheats::badges().size()) {
-                        Cheats::remove_badge(Cheats::badges()[i].id);
-                        toast(L"значок удалён");
+
+            for (int i = 0; i < 8; ++i)
+                if (spot_hit(SP_ADMIN_USER + i, x, y)) {
+                    if (i < (int)g_admin_users.size()) {
+                        g_admin_user = W(g_admin_users[i]);
+                        g_admin_user_badges = Badges::for_user(g_admin_user);
                     }
                     return;
                 }
+
+            auto granted = badge_grant_rects(true);
+            auto grantedIds = admin_granted_ids();
+            for (size_t i = 0; i < granted.size() && i < grantedIds.size(); ++i) {
+                if (!granted[i].has(x, y)) continue;
+                if (!g_admin_user.empty()) {
+                    Badges::revoke(g_admin_user, grantedIds[i]);
+                    toast(L"значок снят");
+                    reload_admin_users();
+                    if (g_admin_user == W(g_acc.username)) g_my_badges = Badges::for_user(g_admin_user);
+                }
+                return;
+            }
+
+            auto avail = badge_grant_rects(false);
+            const auto every = Badges::every();
+            for (size_t i = 0; i < avail.size() && i < every.size(); ++i) {
+                if (!avail[i].has(x, y)) continue;
+                const Badges::Info& bi = every[i];
+                if (bi.custom && x > avail[i].right() - 20.f) {
+                    Cheats::remove_badge(U(bi.id));
+                    toast(L"значок удалён");
+                    reload_admin_users();
+                    return;
+                }
+                if (g_admin_user.empty()) { toast(L"выберите пользователя", false); return; }
+                Badges::grant(g_admin_user, bi.id);
+                toast(L"значок выдан");
+                reload_admin_users();
+                if (g_admin_user == W(g_acc.username)) g_my_badges = Badges::for_user(g_admin_user);
+                return;
             }
         }
         g_admin_field = -1;
@@ -2678,6 +3154,7 @@ void on_backspace() {
     }
     if (g_search_focus) { backspace_utf8(g_search); g_lib_scroll = 0; return; }
     if (g_status_focus) { backspace_utf8(g_profile.status_text); return; }
+    if (g_tag_focus) { backspace_utf8(g_tag_text); return; }
     if (g_screen == S_ADMIN && is_admin_user() && g_admin_field >= 0) {
         if (g_admin_tab == 0) {
             if (g_admin_field == 0) backspace_utf8(g_ch_name);
@@ -2701,6 +3178,7 @@ void on_char(wchar_t ch) {
     }
     if (g_search_focus) { append_utf8(g_search, ch); g_lib_scroll = 0; return; }
     if (g_status_focus) { append_utf8(g_profile.status_text, ch); return; }
+    if (g_tag_focus) { append_utf8(g_tag_text, ch); return; }
     if (g_screen == S_ADMIN && is_admin_user() && g_admin_field >= 0) {
         if (g_admin_tab == 0) {
             if (g_admin_field == 0) append_utf8(g_ch_name, ch);
@@ -2723,6 +3201,7 @@ void paste_clipboard() {
     }
     if (g_search_focus) { g_search += clip; g_lib_scroll = 0; return; }
     if (g_status_focus) { g_profile.status_text += clip; return; }
+    if (g_tag_focus) { g_tag_text += clip; return; }
     if (g_screen == S_ADMIN && is_admin_user() && g_admin_field >= 0) {
         if (g_admin_tab == 0) {
             if (g_admin_field == 0) g_ch_name += clip;
@@ -2742,13 +3221,15 @@ void on_tab() {
         return;
     }
     if (g_search_focus) { g_search_focus = false; g_status_focus = true; return; }
-    if (g_status_focus) { g_status_focus = false; g_search_focus = true; return; }
+    if (g_status_focus) { g_status_focus = false; g_tag_focus = true; return; }
+    if (g_tag_focus) { g_tag_focus = false; g_search_focus = true; return; }
 }
 
 void on_escape() {
     if (g_theme_popup) { g_theme_popup = false; return; }
     g_search_focus = false;
     g_status_focus = false;
+    g_tag_focus = false;
     if (g_admin_field >= 0) g_admin_field = -1;
 }
 
@@ -2761,7 +3242,8 @@ void UI::render(HDC hdc) {
     ULONGLONG now = GetTickCount64();
     float dt = (last == 0) ? 0.016f : (float)(now - last) / 1000.f;
     last = now;
-    if (dt <= 0.f || dt > 0.12f) dt = 0.016f;
+    if (dt <= 0.f) dt = 0.016f;
+    if (dt > 0.5f) dt = 0.5f;
 
     g_time += dt;
     g_dt = dt;
@@ -2782,8 +3264,8 @@ void UI::render(HDC hdc) {
     int ch = std::max<LONG>(1, rcClient.bottom - rcClient.top);
     float scale = std::min((float)cw / (float)VW, (float)ch / (float)VH);
     if (scale <= 0.f) scale = 1.f;
-    float ox = ((float)cw - (float)VW * scale) * 0.5f;
-    float oy = ((float)ch - (float)VH * scale) * 0.5f;
+    float ox = std::floor(((float)cw - (float)VW * scale) * 0.5f);
+    float oy = std::floor(((float)ch - (float)VH * scale) * 0.5f);
 
     if (!g_frame || g_frame->GetWidth() != (UINT)cw || g_frame->GetHeight() != (UINT)ch) {
         if (g_frame) delete g_frame;
@@ -2791,11 +3273,14 @@ void UI::render(HDC hdc) {
     }
     if (!g_layer) g_layer = new Bitmap(VW, VH, PixelFormat32bppPARGB);
 
+    draw::set_supersample(scale);
+
     Graphics g(g_frame);
     g.SetSmoothingMode(SmoothingModeAntiAlias);
     g.SetPixelOffsetMode(PixelOffsetModeHalf);
     g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
-    g.SetCompositingQuality(CompositingQualityHighQuality);
+    g.SetCompositingQuality(CompositingQualityHighSpeed);
+    g.SetInterpolationMode(InterpolationModeBilinear);
     SolidBrush letterbox(g_T.bgTop);
     g.FillRectangle(&letterbox, 0, 0, cw, ch);
     g.TranslateTransform(ox, oy);
@@ -2880,6 +3365,12 @@ void UI::render(HDC hdc) {
     Graphics screen(hdc);
     screen.SetCompositingMode(CompositingModeSourceCopy);
     screen.DrawImage(g_frame, 0, 0, cw, ch);
+
+    int want_ms = desired_frame_ms();
+    if (want_ms != g_timer_ms && g_hwnd) {
+        g_timer_ms = want_ms;
+        SetTimer(g_hwnd, 1, (UINT)want_ms, nullptr);
+    }
 }
 
 // ============================== окно ==============================
@@ -3039,6 +3530,7 @@ LRESULT CALLBACK UI::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             if (!g_logged) do_login();
             else if (g_search_focus) g_search_focus = false;
             else if (g_status_focus) { g_status_focus = false; save_profile_silent(); }
+            else if (g_tag_focus) { add_tag_from_input(); }
             else if (g_screen == S_ADMIN && is_admin_user() && g_admin_field >= 0) {
                 if (g_admin_tab == 0) admin_add_cheat(); else admin_add_badge();
             }
@@ -3046,6 +3538,8 @@ LRESULT CALLBACK UI::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             paste_clipboard();
         } else if (ctrl && (wp == 'A' || wp == 'a')) {
             if (g_search_focus) g_search.clear();
+            else if (g_status_focus) g_profile.status_text.clear();
+            else if (g_tag_focus) g_tag_text.clear();
         }
         InvalidateRect(hwnd, nullptr, FALSE);
         return 0;
@@ -3057,7 +3551,7 @@ LRESULT CALLBACK UI::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 
     case WM_SIZE:
         if (wp == SIZE_MINIMIZED) KillTimer(hwnd, 1);
-        else SetTimer(hwnd, 1, 16, nullptr);
+        else SetTimer(hwnd, 1, (UINT)g_timer_ms, nullptr);
         return 0;
 
     case WM_CLOSE:
@@ -3104,7 +3598,7 @@ int UI::run(HINSTANCE h, int n) {
     wc.cbSize = sizeof(wc);
     wc.lpfnWndProc = UI::wnd_proc;
     wc.hInstance = h;
-    wc.lpszClassName = L"K1R1NNVoidUI";
+    wc.lpszClassName = L"TheWallLoaderUI";
     wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
     wc.hbrBackground = nullptr;
     wc.hIcon = (HICON)LoadImageW(h, MAKEINTRESOURCEW(101), IMAGE_ICON, 0, 0, LR_DEFAULTSIZE);
@@ -3130,7 +3624,7 @@ int UI::run(HINSTANCE h, int n) {
 
     const DWORD style = WS_POPUP | WS_THICKFRAME | WS_CAPTION | WS_SYSMENU |
                         WS_MINIMIZEBOX | WS_MAXIMIZEBOX;
-    g_hwnd = CreateWindowExW(0, L"K1R1NNVoidUI", L"K1R1NN // VOID",
+    g_hwnd = CreateWindowExW(0, L"TheWallLoaderUI", L"THE WALL LOADER v3",
                              style, x, y, winW, winH,
                              nullptr, nullptr, h, nullptr);
     if (!g_hwnd) {
@@ -3150,7 +3644,7 @@ int UI::run(HINSTANCE h, int n) {
     UpdateWindow(g_hwnd);
     SetForegroundWindow(g_hwnd);
     SetFocus(g_hwnd);
-    SetTimer(g_hwnd, 1, 16, nullptr);
+    SetTimer(g_hwnd, 1, (UINT)g_timer_ms, nullptr);
 
     MSG m;
     while (GetMessageW(&m, nullptr, 0, 0)) {
@@ -3166,6 +3660,7 @@ int UI::run(HINSTANCE h, int n) {
     if (g_bg) { delete g_bg; g_bg = nullptr; }
     if (g_orb1) { delete g_orb1; g_orb1 = nullptr; }
     if (g_orb2) { delete g_orb2; g_orb2 = nullptr; }
+    for (int i = 0; i < 5; ++i) { delete g_star_brush[i]; g_star_brush[i] = nullptr; }
     draw::shutdown();
 
     GdiplusShutdown(g_token);

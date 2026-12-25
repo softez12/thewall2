@@ -17,6 +17,7 @@ struct CheatItem {
 struct BadgeItem {
     std::string id;
     std::string label;
+    std::string glyph = "\xE2\x98\x85";   // ★ по умолчанию (UTF-8)
     unsigned int color = 0xAA46FF;
     int shape = 0;
 };
