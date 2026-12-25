@@ -1,4 +1,5 @@
 #pragma once
 #include <string>
-#include <windows.h>
-std::string sha256(const std::string&);
+namespace Crypto {
+    std::string sha256(const std::string& data);
+}
