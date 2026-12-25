@@ -12,18 +12,18 @@ namespace Profile {
         bool show_badges = true;
         bool enable_animations = true;
 
-        // Кастомизация
-        int avatar_color = 0;        // индекс палитры
-        int avatar_frame = 0;        // 0 тонкая, 1 двойная, 2 свечение
-        int nick_effect = 0;         // 0 обычный, 1 градиент, 2 неон, 3 глитч, 4 золото
-        int profile_theme = 0;       // 0 тёмный, 1 неон, 2 лёд, 3 закат
-        int bg_style = 0;            // 0 сетка, 1 градиент, 2 точки
-        std::string status_text;     // строка-статус под ником
-        std::vector<std::string> tags; // до 3 тегов
+        int avatar_color = 0;
+        int avatar_frame = 0;
+        int nick_effect = 0;
+        int profile_theme = 0;
+        int bg_style = 0;
+        std::string status_text;
+        std::string theme_pref;
+        std::vector<std::string> tags;
     };
 
     Data load(const std::wstring& user);
     void save(const std::wstring& user, const Data& d);
 }
 
-#endif
+#endif // THEWALL2_PROFILE_HPP
