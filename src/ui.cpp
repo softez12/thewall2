@@ -1090,8 +1090,8 @@ void draw_background(Graphics& g) {
                    (int)g_backdrop->GetHeight() != bh ||
                    std::fabs(g_bd_blend - g_theme_blend) > 0.04f ||
                    std::fabs(g_bd_time - g_time_anim) > 0.09f ||
-                   std::fabs(g_bd_parx - g_par_x) > 0.02f ||
-                   std::fabs(g_bd_pary - g_par_y) > 0.02f;
+                   std::fabs(g_bd_parx - g_par_x) > 0.06f ||
+                   std::fabs(g_bd_pary - g_par_y) > 0.06f;
     if (rebuild) {
         if (!g_backdrop || (int)g_backdrop->GetWidth() != bw || (int)g_backdrop->GetHeight() != bh) {
             delete g_backdrop;
@@ -3131,14 +3131,14 @@ void on_click(float x, float y) {
                 return;
             }
             if (spot_hit(SP_ADMIN_PULL, x, y)) {
-                Api::set_base_url(W(io::trim(g_server_text)));
+                if (!io::trim(g_server_text).empty()) Api::set_base_url(W(io::trim(g_server_text)));
                 if (!Api::has_server()) { toast(L"укажите адрес сервера", false); return; }
                 Api::request_pull();
                 toast(L"запрашиваем список с сервера…");
                 return;
             }
             if (spot_hit(SP_ADMIN_PUSH, x, y)) {
-                Api::set_base_url(W(io::trim(g_server_text)));
+                if (!io::trim(g_server_text).empty()) Api::set_base_url(W(io::trim(g_server_text)));
                 if (!Api::has_server()) { toast(L"укажите адрес сервера", false); return; }
                 Api::request_push();
                 toast(L"отправляем список на сервер…");
