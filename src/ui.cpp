@@ -151,6 +151,8 @@ int  g_ui_rad = 1;           // 0 острые / 1 обычные / 2 кругл
 int  g_ui_glass = 1;         // 0 плотные панели / 2 прозрачные
 int  g_ui_glow = 1;          // 0 тихое свечение / 2 яркое
 bool g_safe_mode = false;    // после повторных падений: минимум эффектов
+float g_intro_t = 0.f;       // заставка при запуске: 0..5.2 с
+bool  g_intro_off = false;   // заставку пропустили/закончили
 
 // просмотр чужого профиля
 std::wstring g_view_user;
@@ -954,7 +956,8 @@ float g_frame_ema = 16.f;   // средняя длительность кадр�
 // при выключенных анимациях — 4 fps (только для служебных таймеров).
 int desired_frame_ms() {
     float nav_target = 112.f + (g_logged ? (float)g_screen * 46.f : 0.f);
-    bool busy = std::fabs(g_page - 1.f) > 0.002f ||
+    bool busy = !g_intro_off ||
+                std::fabs(g_page - 1.f) > 0.002f ||
                 std::fabs(g_login - 1.f) > 0.002f ||
                 std::fabs(g_theme_blend - 1.f) > 0.002f ||
                 std::fabs(g_nav_ind - nav_target) > 0.3f ||
@@ -994,6 +997,18 @@ void update_animations() {
     g_login = A(g_login, 1.f, 6.f);
     g_popup = A(g_popup, g_theme_popup ? 1.f : 0.f, 16.f);
     g_press = A(g_press, 0.f, 10.f);
+
+    // заставка при запуске: ~5 секунд
+    static bool intro_finished = false;
+    if (!g_intro_off) {
+        g_intro_t += g_dt;
+        if (g_intro_t >= 5.2f) { g_intro_t = 5.2f; g_intro_off = true; }
+    }
+    if (g_intro_off && !intro_finished) {
+        intro_finished = true;
+        g_page = 0.f;      // экран входа появляется своим переходом уже после заставки
+        g_login = 0.f;
+    }
 
     // параллакс
     float px = clampf(((float)g_mx - VW * 0.5f) / (VW * 0.5f), -1.f, 1.f);
@@ -1044,7 +1059,7 @@ void update_animations() {
     // ripple
     for (auto& r : g_ripples) r.t += g_dt;
     g_ripples.erase(std::remove_if(g_ripples.begin(), g_ripples.end(),
-                                   [](const Ripple& r) { return r.t > 0.55f; }), g_ripples.end());
+                                   [](const Ripple& r) { return r.t > 0.78f; }), g_ripples.end());
 
     // CS2 / presence
     if (g_logged) {
@@ -1314,6 +1329,29 @@ void bg_pattern(Graphics& g) {
             shadow(96.f, 220.f, -1.f, 46.f);
             shadow((float)VW - 92.f, 260.f, 1.f, 54.f);
             shadow((float)VW - 196.f, 150.f, 1.f, 34.f);
+        }
+        // отражения пальм в мокром песке (вертикальные смазанные силуэты)
+        {
+            auto refl = [&](float bx, float h, float wid, float alpha) {
+                for (int i = 0; i < 10; ++i) {
+                    float t = (float)i / 9.f;
+                    float y = VH * 0.905f + t * (h * 0.28f);
+                    float w = wid * (0.55f + t * 0.75f);
+                    SolidBrush b(th::with_alpha(th::rgb(46, 30, 22), (int)(alpha * (1.f - t * 0.85f))));
+                    g.FillEllipse(&b, bx - w * 0.5f + std::sin(t * 6.f) * 3.f, y, w, 4.f + t * 5.f);
+                }
+            };
+            refl(96.f, 268.f, 26.f, 110.f);
+            refl((float)VW - 92.f, 320.f, 32.f, 120.f);
+            refl((float)VW - 196.f, 196.f, 20.f, 90.f);
+        }
+        // светлые полосы от облаков на воде
+        for (int i = 0; i < 7; ++i) {
+            float y = horizon + 22.f + i * 26.f;
+            float w = 260.f + (float)((i * 137) % 420);
+            float x = (float)((i * 211) % (VW - 200));
+            SolidBrush b(th::with_alpha(th::rgb(255, 246, 226), 20));
+            g.FillEllipse(&b, x, y, w, 5.f + (i % 3) * 2.f);
         }
         // дымка над водой (атмосферная перспектива)
         for (int i = 0; i < 4; ++i) {
@@ -1827,6 +1865,38 @@ void bg_pattern(Graphics& g) {
             g.FillPath(&rb, &ray);
         }
 
+        // --- морозные узоры по углам кадра (как наледь на стекле)
+        {
+            struct Corner { float x, y, sx, sy; };
+            const Corner corners[4] = { { 0.f, 0.f, 1.f, 1.f },
+                                        { (float)VW, 0.f, -1.f, 1.f },
+                                        { 0.f, (float)VH, 1.f, -1.f },
+                                        { (float)VW, (float)VH, -1.f, -1.f } };
+            for (const auto& c : corners) {
+                for (int i = 0; i < 26; ++i) {
+                    float len = 40.f + (float)((i * 53) % 170);
+                    float ang = (0.12f + (float)((i * 17) % 100) / 100.f * 1.25f);
+                    float dx = std::cos(ang) * len * c.sx;
+                    float dy = std::sin(ang) * len * c.sy;
+                    Pen stem(th::with_alpha(th::rgb(226, 244, 255), 34), 1.2f);
+                    stem.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
+                    g.DrawLine(&stem, c.x, c.y, c.x + dx, c.y + dy);
+                    // боковые «веточки» кристалла
+                    for (int k = 1; k <= 3; ++k) {
+                        float t = (float)k / 4.f;
+                        float px = c.x + dx * t, py = c.y + dy * t;
+                        float bl = len * 0.16f;
+                        Pen br(th::with_alpha(th::rgb(226, 244, 255), 24), 1.f);
+                        br.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
+                        g.DrawLine(&br, px, py, px + std::cos(ang + 0.9f) * bl * c.sx,
+                                   py + std::sin(ang + 0.9f) * bl * c.sy);
+                        g.DrawLine(&br, px, py, px + std::cos(ang - 0.9f) * bl * c.sx,
+                                   py + std::sin(ang - 0.9f) * bl * c.sy);
+                    }
+                }
+            }
+        }
+
         // --- падающий снег: три плана, ближний — в расфокусе
         {
             unsigned int sd = 19283746u;
@@ -2139,6 +2209,47 @@ void bg_pattern(Graphics& g) {
         birch(VW * 0.10f, ground + 34.f, 340.f, 26.f);
         birch(VW * 0.28f, ground + 24.f, 270.f, -18.f);
         birch(VW * 0.52f, ground + 44.f, 300.f, 14.f);
+
+        // клён с багряной кроной
+        {
+            float bx = VW * 0.68f, by = ground + 46.f, h = 300.f;
+            Pen trunk(th::with_alpha(th::rgb(72, 50, 34), 240), 16.f);
+            trunk.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
+            g.DrawLine(&trunk, bx, by, bx - 12.f, by - h * 0.55f);
+            Pen br1(th::with_alpha(th::rgb(72, 50, 34), 230), 8.f);
+            g.DrawLine(&br1, bx - 8.f, by - h * 0.42f, bx + 52.f, by - h * 0.62f);
+            g.DrawLine(&br1, bx - 10.f, by - h * 0.50f, bx - 66.f, by - h * 0.68f);
+            unsigned int sd = 5150u;
+            auto rnd = [&]() {
+                sd = sd * 1664525u + 1013904223u;
+                return (float)((sd >> 9) & 0xFFFF) / 65535.f;
+            };
+            for (int i = 0; i < 68; ++i) {
+                float a2 = rnd() * 6.283f;
+                float rad = std::sqrt(rnd()) * h * 0.30f;
+                float x = bx - 12.f + std::cos(a2) * rad * 1.55f;
+                float y = by - h * 0.72f + std::sin(a2) * rad * 0.82f;
+                float r = 10.f + rnd() * 17.f;
+                Color c = (i % 5 == 0) ? th::rgb(146, 40, 34)
+                                       : ((i % 3 == 0) ? th::rgb(198, 62, 44) : th::rgb(226, 104, 46));
+                SolidBrush b(th::with_alpha(c, 160 + (int)(rnd() * 80)));
+                g.FillEllipse(&b, x - r, y - r * 0.72f, r * 2.f, r * 1.44f);
+                if (i % 6 == 0) {
+                    SolidBrush sh(th::with_alpha(th::rgb(84, 30, 22), 60));
+                    g.FillEllipse(&sh, x - r * 0.5f, y + r * 0.05f, r, r * 0.55f);
+                }
+            }
+        }
+        // стая птиц в небе
+        for (int i = 0; i < 7; ++i) {
+            float x = VW * 0.30f + i * 26.f + (float)((i * 37) % 18);
+            float y = 92.f + i * 9.f - (float)((i * 23) % 14);
+            float w = 5.f + (i % 2) * 1.6f;
+            Pen bp(th::with_alpha(th::rgb(38, 30, 28), 170), 1.3f);
+            bp.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
+            g.DrawLine(&bp, x - w, y, x, y - w * 0.5f);
+            g.DrawLine(&bp, x, y - w * 0.5f, x + w, y);
+        }
 
         // вороны на дубе
         for (int i = 0; i < 3; ++i) {
@@ -2806,6 +2917,7 @@ void draw_about(Graphics& g);
 void draw_login(Graphics& g);
 void draw_toast(Graphics& g);
 void draw_theme_popup(Graphics& g);
+void draw_intro(Graphics& g);
 
 } // namespace
 
@@ -2949,7 +3061,7 @@ void draw_sidebar(Graphics& g) {
         g.FillEllipse(&b, x, tb.bottom() - 18.f, 5.f, 5.f);
     }
 
-    draw::text_px(g, L"v4.1", 9, false, R(20.f, (float)VH - 30.f, 100.f, 16.f),
+    draw::text_px(g, L"v4.2", 9, false, R(20.f, (float)VH - 30.f, 100.f, 16.f),
                   th::with_alpha(g_T.textDim, 150));
     draw::text_px(g, L"build 2026", 9, false, R(20.f, (float)VH - 30.f, 140.f, 16.f),
                   th::with_alpha(g_T.textDim, 110), AX::Far);
@@ -4689,6 +4801,176 @@ void draw_toast(Graphics& g) {
                th::with_alpha(g_T.textMain, (int)(255 * a)), AX::Near, AY::Center);
 }
 
+// ============================== заставка при запуске ==============================
+// ~5 секунд: свет, логотип, «сборка» названия по буквам, кольцо прогресса,
+// бегущий блик по полосе и смена статусов. Любой клик/клавиша — пропуск.
+void draw_intro(Graphics& g) {
+    const float T = g_intro_t;
+    // плавное появление и уход
+    float in = std::min(1.f, T / 0.5f);
+    float out = (T > 4.2f) ? std::min(1.f, (T - 4.2f) / 1.0f) : 0.f;
+    float a = anim::ease_out_cubic(in) * (1.f - anim::ease_in_out_cubic(out));
+    if (a <= 0.004f) return;
+
+    const float cx = VW * 0.5f, cy = VH * 0.44f;
+
+    // затемнение сцены
+    SolidBrush dim(Color((BYTE)(236 * a), 4, 8, 14));
+    g.FillRectangle(&dim, 0.f, 0.f, (REAL)VW, (REAL)VH);
+
+    // вращающиеся лучи из центра + мягкое пятно
+    {
+        GraphicsState st = g.Save();
+        g.TranslateTransform(cx, cy);
+        g.RotateTransform(g_time * 16.f);
+        for (int i = 0; i < 26; ++i) {
+            float ang = (float)i * (6.2831853f / 26.f);
+            GraphicsPath ray;
+            ray.AddPolygon(new PointF[3]{ PointF(0.f, 0.f),
+                                          PointF(std::cos(ang) * 900.f, std::sin(ang) * 900.f),
+                                          PointF(std::cos(ang + 0.055f) * 900.f, std::sin(ang + 0.055f) * 900.f) }, 3);
+            SolidBrush rb(th::with_alpha(g_T.accent, (int)(9 * a)));
+            g.FillPath(&rb, &ray);
+        }
+        g.Restore(st);
+    }
+    {
+        GraphicsPath hp;
+        hp.AddEllipse(cx - 340.f, cy - 300.f, 680.f, 640.f);
+        PathGradientBrush hb(&hp);
+        hb.SetCenterPoint(PointF(cx, cy - 20.f));
+        hb.SetCenterColor(th::with_alpha(g_T.accent, (int)(54 * a)));
+        Color ring[1] = { th::with_alpha(g_T.accent, 0) };
+        int n = 1;
+        hb.SetSurroundColors(ring, &n);
+        g.FillPath(&hb, &hp);
+    }
+
+    // восходящие искры
+    for (int i = 0; i < 34; ++i) {
+        float ph = (float)i * 0.71f;
+        float t = std::fmod(T * 0.22f + ph, 1.f);
+        float x = cx + std::sin(ph * 5.3f + g_time * 0.4f) * (150.f + (float)(i % 5) * 60.f);
+        float y = VH * 0.9f - t * VH * 0.85f;
+        float s = 1.2f + (float)(i % 3);
+        SolidBrush b(th::with_alpha(th::mix(g_T.accent, g_T.accent2, (float)(i % 4) / 3.f),
+                                    (int)(150 * a * (1.f - t))));
+        g.FillEllipse(&b, x, y, s, s);
+    }
+
+    // логотип: пружинное появление + свечение + кольца
+    {
+        float pop = anim::ease_out_cubic(std::min(1.f, T / 0.75f));
+        float scl = 0.72f + 0.28f * pop + 0.05f * out;
+        float side = 108.f * scl;
+        R box(cx - side * 0.5f, cy - side * 0.5f - 26.f, side, side);
+        draw::glow(g, box, 26.f, g_T.accent, (0.5f + 0.35f * anim::breathe(g_time * 1.6f)) * a, 3);
+        draw::diag_grad(g, box, 26.f, th::with_alpha(th::tone(g_T.accent, 0.10f), (int)(255 * a)),
+                        th::with_alpha(th::tone(g_T.accent2, -0.10f), (int)(255 * a)));
+        draw::stroke_round(g, box, 26.f, th::with_alpha(Color(255, 255, 255, 255), (int)(70 * a)), 1.4f);
+        icons::draw(g, icons::Id::Bolt, box.inset(side * 0.26f),
+                    th::with_alpha(Color(255, 255, 255, 255), (int)(250 * a)), 2.4f, true);
+
+        // два кольца прогресса: одно по часовой, другое против
+        float r1 = side * 0.86f;
+        R ringR(cx - r1, box.cy() - r1, r1 * 2.f, r1 * 2.f);
+        float prog = std::min(1.f, T / 4.4f);
+        {
+            Pen track(th::with_alpha(g_T.accent, (int)(40 * a)), 2.f);
+            g.DrawEllipse(&track, ringR.x, ringR.y, ringR.w, ringR.h);
+            Pen arc(th::with_alpha(th::mix(g_T.accent, g_T.accent2, 0.5f), (int)(220 * a)), 2.6f);
+            g.DrawArc(&arc, ringR.x, ringR.y, ringR.w, ringR.h, -90.f, 360.f * prog);
+        }
+        {
+            float r2 = side * 1.06f;
+            R ringR2(cx - r2, box.cy() - r2, r2 * 2.f, r2 * 2.f);
+            Pen arc2(th::with_alpha(g_T.accent2, (int)(120 * a)), 1.4f);
+            g.DrawArc(&arc2, ringR2.x, ringR2.y, ringR2.w, ringR2.h,
+                      90.f + g_time * 46.f, 120.f);
+        }
+    }
+
+    // название: буквы прилетают по очереди
+    {
+        const wchar_t* title = L"THE WALL";
+        float baseY = cy + 96.f;
+        float charW = 30.f;
+        float totalW = (float)wcslen(title) * charW;
+        float x0 = cx - totalW * 0.5f;
+        for (size_t i = 0; i < wcslen(title); ++i) {
+            if (title[i] == L' ') continue;
+            float st = 0.55f + (float)i * 0.085f;
+            float k = anim::ease_out_cubic(std::min(1.f, std::max(0.f, (T - st) / 0.55f)));
+            if (k <= 0.f) continue;
+            wchar_t one[2] = { title[i], 0 };
+            float y = baseY + (1.f - k) * 26.f;
+            draw::text_px(g, one, 30, true, R(x0 + (float)i * charW, y - 18.f, charW, 40.f),
+                          th::with_alpha(g_T.textMain, (int)(255 * a * k)), AX::Center);
+            if (k > 0.98f) {
+                // вспышка за буквой в момент прилёта
+                float fl = std::max(0.f, 1.f - (T - st - 0.55f) / 0.5f);
+                if (fl > 0.f) {
+                    SolidBrush fb(th::with_alpha(g_T.accent, (int)(70 * fl * a)));
+                    g.FillEllipse(&fb, x0 + (float)i * charW + charW * 0.5f - 15.f, y - 16.f, 30.f, 30.f);
+                }
+            }
+        }
+        // подзаголовок
+        float subK = anim::ease_out_cubic(std::min(1.f, std::max(0.f, (T - 1.5f) / 0.6f)));
+        if (subK > 0.f) {
+            draw::text_px(g, L"LOADER v4.1", 10, true, R(cx - 120.f, baseY + 24.f, 240.f, 18.f),
+                          th::with_alpha(th::with_alpha(g_T.textDim, 255), (int)(210 * a * subK)),
+                          AX::Center);
+        }
+    }
+
+    // полоса прогресса с бегущим бликом
+    {
+        float k = anim::ease_in_out_cubic(std::min(1.f, T / 4.6f));
+        R bar(cx - 160.f, cy + 172.f, 320.f, 6.f);
+        draw::fill_round(g, bar, 3.f, th::with_alpha(Color(255, 255, 255, 255), (int)(26 * a)));
+        if (k > 0.002f) {
+            R fill(bar.x, bar.y, bar.w * k, bar.h);
+            GraphicsState st = g.Save();
+            GraphicsPath clip;
+            draw::round_path(clip, fill, 3.f);
+            g.SetClip(&clip);
+            LinearGradientBrush fb(PointF(fill.x, fill.y), PointF(fill.x + fill.w, fill.bottom()),
+                                   th::with_alpha(g_T.accent, (int)(255 * a)),
+                                   th::with_alpha(g_T.accent2, (int)(255 * a)));
+            g.FillRectangle(&fb, fill.x, fill.y, fill.w, fill.h);
+            float sweep = fill.x + std::fmod(g_time * 220.f, fill.w + 120.f) - 60.f;
+            LinearGradientBrush sh(PointF(sweep, fill.y), PointF(sweep + 60.f, fill.bottom()),
+                                   Color(0, 255, 255, 255), Color((BYTE)(110 * a), 255, 255, 255));
+            g.FillRectangle(&sh, sweep, fill.y, 60.f, fill.h);
+            g.Restore(st);
+        }
+        // процент
+        int pct = (int)(k * 100.f + 0.5f);
+        draw::text_px(g, std::to_wstring(pct) + L"%", 8, true, R(bar.right() + 12.f, bar.y - 7.f, 60.f, 20.f),
+                      th::with_alpha(g_T.textMain, (int)(190 * a)));
+        // статусы
+        const wchar_t* steps[5] = { L"проверяем окружение", L"загружаем темы", L"собираем сцены",
+                                    L"проверяем библиотеку", L"готовим интерфейс" };
+        int idx = (int)(k * 4.999f);
+        if (idx < 0) idx = 0;
+        if (idx > 4) idx = 4;
+        float local = k * 4.999f - (float)idx;
+        float fadeIn = std::min(1.f, local * 6.f);
+        draw::text_px(g, steps[idx], 9, false, R(cx - 160.f, bar.y + 14.f, 320.f, 18.f),
+                      th::with_alpha(g_T.textDim, (int)(200 * a * fadeIn)), AX::Near);
+    }
+
+    // подсказка про пропуск
+    float hintK = anim::ease_out_cubic(std::min(1.f, std::max(0.f, (T - 1.0f) / 0.8f)));
+    if (hintK > 0.f) {
+        float pulse = 0.5f + 0.5f * std::sin(g_time * 2.2f);
+        draw::text_px(g, L"клик или любая клавиша — пропустить", 8, false,
+                      R(cx - 200.f, VH - 54.f, 400.f, 16.f),
+                      th::with_alpha(g_T.textDim, (int)((120 + 70 * pulse) * a * hintK)), AX::Center);
+    }
+}
+
 void draw_theme_popup(Graphics& g) {
     if (g_popup < 0.01f) return;
     float a = anim::ease_out_cubic(g_popup);
@@ -4886,6 +5168,7 @@ void admin_add_badge() {
 }
 
 void on_click(float x, float y) {
+    if (!g_intro_off && g_intro_t > 0.45f) { g_intro_t = 5.2f; g_intro_off = true; return; }
     g_ripples.push_back(Ripple{ x, y, 0.f });
     g_press = 1.f;
 
@@ -5559,15 +5842,23 @@ void UI::render(HDC hdc) {
 
     // ripple поверх контента
     for (const Ripple& r : g_ripples) {
-        float t = r.t / 0.55f;
+        float t = r.t / 0.78f;
         if (t >= 1.f) continue;
-        float rad = 10.f + 46.f * anim::ease_out_cubic(t);
-        Pen p(th::with_alpha(g_T.accent, (int)(90 * (1.f - t))), 1.6f);
+        float e = anim::ease_out_cubic(t);
+        float rad = 8.f + 54.f * e;
+        // две волны: тонкая внешняя и мягкая внутренняя
+        Pen p(th::with_alpha(g_T.accent, (int)(76 * (1.f - t))), 1.5f);
         g.DrawEllipse(&p, r.x - rad, r.y - rad, rad * 2.f, rad * 2.f);
+        float rad2 = rad * 0.62f;
+        Pen p2(th::with_alpha(th::tone(g_T.accent, 0.3f), (int)(44 * (1.f - t))), 2.4f);
+        g.DrawEllipse(&p2, r.x - rad2, r.y - rad2, rad2 * 2.f, rad2 * 2.f);
+        SolidBrush fb(th::with_alpha(g_T.accent, (int)(34 * (1.f - t) * (1.f - e))));
+        g.FillEllipse(&fb, r.x - 12.f, r.y - 12.f, 24.f, 24.f);
     }
 
     draw_theme_popup(g);
     draw_toast(g);
+    if (!g_intro_off || g_intro_t < 5.2f) draw_intro(g);
 
     // Кадр уже в физическом разрешении: копируем 1:1, без фильтрации
     {
@@ -5755,6 +6046,7 @@ static LRESULT wnd_proc_impl(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
 
     case WM_KEYDOWN: {
+        if (!g_intro_off && g_intro_t > 0.45f) { g_intro_t = 5.2f; g_intro_off = true; return 0; }
         bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
         if (wp == VK_ESCAPE) on_escape();
         else if (wp == VK_BACK) on_backspace();
