@@ -353,6 +353,7 @@ bool server_register(const std::string& user, const std::string& pass,
     if (json_ok(resp)) return true;
     std::string msg;
     if (json_str(resp, "error", msg)) err = msg;
+    else if (code == 404) err = "сервер устарел: нет /api/register (передеплой server/app.py)";
     else err = "сервер отклонил регистрацию (код " + std::to_string(code) + ")";
     return false;
 }
@@ -371,6 +372,7 @@ bool server_login(const std::string& user, const std::string& pass,
     }
     std::string msg;
     if (json_str(resp, "error", msg)) err = msg;
+    else if (code == 404) err = "сервер устарел: нет /api/login (передеплой server/app.py)";
     else err = "сервер отклонил вход (код " + std::to_string(code) + ")";
     return false;
 }

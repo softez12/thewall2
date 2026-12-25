@@ -547,7 +547,10 @@ void logout() {
 }
 
 // Аккаунты живут на сервере проекта; локальный файл — зеркало для офлайна.
-bool net_fail(const std::string& e) { return e.rfind("нет связи", 0) == 0; }
+// сервер недоступен или ещё не знает про аккаунты -> работаем на локальном зеркале
+bool net_fail(const std::string& e) {
+    return e.rfind("нет связи", 0) == 0 || e.rfind("сервер устарел", 0) == 0;
+}
 
 void finish_login() {
     g_acc = Auth::current();
