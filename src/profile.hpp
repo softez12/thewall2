@@ -25,6 +25,9 @@ struct Data {
     std::string link_other;     // вторая ссылка (Telegram/Discord/что угодно)
     std::string link_other_name;
     int banner = 0;             // стиль баннера профиля
+    std::string avatar_image;   // своя аватарка (путь к файлу)
+    std::string banner_image;   // свой баннер (путь к файлу)
+    int avatar_shape = 0;       // 0 круг, 1 скруглённый квадрат, 2 «суперэллипс»
     int accent_pref = 0;        // 0 — цвет темы, 1..6 — свой акцент
     int bg_intensity = 1;       // 0 мягкий, 1 обычный, 2 насыщенный фон
     std::string theme_pref;

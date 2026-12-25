@@ -17,7 +17,7 @@ inline void begin() {
     SYSTEMTIME st{};
     GetLocalTime(&st);
     char buf[128];
-    snprintf(buf, sizeof(buf), "=== The Wall Loader v3.5  %04d-%02d-%02d %02d:%02d:%02d ===\n",
+    snprintf(buf, sizeof(buf), "=== The Wall Loader v3.6  %04d-%02d-%02d %02d:%02d:%02d ===\n",
              st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
     io::write_all(log_file(), buf);
 }

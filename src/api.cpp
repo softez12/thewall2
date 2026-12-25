@@ -255,6 +255,37 @@ bool has_server() {
     return !g_base.empty();
 }
 
+void upload_cheats(const std::vector<CheatItem>& items) {
+    if (items.empty() || !has_server()) return;
+    std::vector<CheatItem> copy = items;
+    std::thread([copy]() {
+        for (const CheatItem& c : copy) {
+            DWORD code = 0;
+            std::wstring err;
+            std::string body = "{\"cheat\":{\"id\":\"" + jesc(c.id) + "\",\"name\":\"" + jesc(c.name) +
+                               "\",\"desc\":\"" + jesc(c.desc) + "\",\"url\":\"" + jesc(c.url) +
+                               "\",\"image\":\"" + jesc(c.image) + "\",\"author\":\"" + jesc(c.author) +
+                               "\"}}";
+            http_call(L"POST", L"/api/cheats/add", body, code, err);
+        }
+    }).detach();
+}
+
+void upload_cheat(const CheatItem& c) {
+    std::vector<CheatItem> v{ c };
+    upload_cheats(v);
+}
+
+void remove_cheat(const std::string& id) {
+    if (!has_server()) return;
+    std::string body = "{\"id\":\"" + jesc(id) + "\"}";
+    std::thread([body]() {
+        DWORD code = 0;
+        std::wstring err;
+        http_call(L"POST", L"/api/cheats/remove", body, code, err);
+    }).detach();
+}
+
 void request_pull() {
     if (!has_server()) return;
     if (g_state.load() == 1) return;
@@ -434,10 +465,28 @@ int tick() {
     if (pulled) {
         std::vector<CheatItem> items;
         if (parse_cheats(body, items)) {
-            Cheats::replace_all(items);
+            // слияние: локальные читы, которых нет на сервере, остаются у нас
+            std::vector<CheatItem> local = Cheats::all();
+            std::vector<CheatItem> merged = local;
+            std::vector<CheatItem> missing;
+            for (const CheatItem& s : items) {
+                bool found = false;
+                for (const CheatItem& l : local)
+                    if (l.id == s.id) { found = true; break; }
+                if (!found) merged.push_back(s);
+            }
+            for (const CheatItem& l : local) {
+                bool found = false;
+                for (const CheatItem& s : items)
+                    if (s.id == l.id) { found = true; break; }
+                if (!found) missing.push_back(l);
+            }
+            Cheats::replace_all(merged);
+            upload_cheats(missing);   // свои — на сервер, чужое не трогаем
             {
                 std::lock_guard<std::mutex> lk(g_mx);
-                g_event_text = L"загружено читов с сервера: " + std::to_wstring(items.size());
+                g_event_text = L"библиотека: " + std::to_wstring(merged.size()) +
+                               L" читов (с сервера " + std::to_wstring(items.size()) + L")";
             }
             return 1;
         }

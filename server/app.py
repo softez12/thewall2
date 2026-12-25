@@ -10,6 +10,8 @@
 API:
   GET  /api/cheats   -> {"cheats":[{id,name,desc,url,image,author}, ...]}
   POST /api/cheats   <- {"cheats":[...]}  (полная замена списка)
+  POST /api/cheats/add    <- {"cheat":{...}}  добавить один чит (не затирая чужие)
+  POST /api/cheats/remove <- {"id":"..."}     удалить один чит
   GET  /api/health   -> {"ok":true}
 
 Аккаунты и присутствие (использует лаунчер):
@@ -258,6 +260,50 @@ class Handler(BaseHTTPRequestHandler):
                          data.get("epoch") or time.time(), bool(data.get("online", True)))
             self._json(200, {"ok": True})
             return
+
+        if path in ("/api/cheats/add", "/api/cheats/remove"):
+            if not self._auth_ok():
+                self._json(401, {"error": "unauthorized"})
+                return
+            data = self._body()
+            if data is None:
+                self._json(400, {"error": "bad json"})
+                return
+            with LOCK:
+                items = load()
+                if path == "/api/cheats/add":
+                    it = data.get("cheat") if isinstance(data.get("cheat"), dict) else data
+                    name = str(it.get("name", "")).strip()
+                    if not name:
+                        self._json(400, {"error": "нужно название чита"})
+                        return
+                    new_id = str(it.get("id") or f"c{len(items) + 1}")
+                    rec = {
+                        "id": new_id,
+                        "name": name[:64],
+                        "desc": str(it.get("desc", ""))[:300],
+                        "url": str(it.get("url", ""))[:500],
+                        "image": str(it.get("image", ""))[:500],
+                        "author": str(it.get("author", ""))[:64],
+                        "created": int(time.time()),
+                    }
+                    dup = next((i for i, x in enumerate(items)
+                                if str(x.get("id")) == new_id or
+                                (x.get("name") == rec["name"] and x.get("author") == rec["author"])),
+                               None)
+                    if dup is None:
+                        items.append(rec)
+                    else:
+                        items[dup] = rec
+                    save(items)
+                    self._json(200, {"ok": True, "count": len(items), "id": new_id})
+                    return
+                # remove
+                rid = str(data.get("id", ""))
+                items = [x for x in items if str(x.get("id")) != rid]
+                save(items)
+                self._json(200, {"ok": True, "count": len(items)})
+                return
 
         if path != "/api/cheats":
             self._json(404, {"error": "not found"})

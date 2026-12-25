@@ -29,8 +29,13 @@ bool server_register(const std::string& user, const std::string& pass,
 bool server_login(const std::string& user, const std::string& pass,
                   std::string& email, std::string& err);
 
-void request_pull();     // скачать список с сервера
-void request_push();     // отправить локальный список на сервер
+void request_pull();     // скачать список с сервера (сливается с локальным)
+void request_push();     // отправить локальный список на сервер (полная замена)
+
+// Поштучная работа с сервером: чужие читы не затираются.
+void upload_cheat(const CheatItem& c);          // POST /api/cheats/add
+void remove_cheat(const std::string& id);       // POST /api/cheats/remove
+void upload_cheats(const std::vector<CheatItem>& items);
 
 // --- присутствие (кто онлайн) на сервере ---
 void presence_push(const std::string& user, const std::string& fav, long long epoch);
