@@ -199,6 +199,25 @@ static std::string ws_to_utf8(const std::wstring& w) {
 }
 static bool is_admin_user() { return g_acc.valid && to_ws(g_acc.username) == ADMIN_NAME; }
 
+static std::string get_clipboard_text() {
+    std::string out;
+    if (!OpenClipboard(g_hwnd)) return out;
+    HANDLE h = GetClipboardData(CF_UNICODETEXT);
+    if (h) {
+        const wchar_t* w = (const wchar_t*)GlobalLock(h);
+        if (w) {
+            int len = WideCharToMultiByte(CP_UTF8, 0, w, -1, nullptr, 0, nullptr, nullptr);
+            if (len > 1) {
+                out.resize(len - 1);
+                WideCharToMultiByte(CP_UTF8, 0, w, -1, out.data(), len, nullptr, nullptr);
+            }
+            GlobalUnlock(h);
+        }
+    }
+    CloseClipboard();
+    return out;
+}
+
 static std::wstring direct_download_url(const std::wstring& url) {
     size_t pos = url.find(L"/file/d/");
     if (pos != std::wstring::npos) {
@@ -939,12 +958,27 @@ LRESULT CALLBACK UI::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_KEYDOWN: {
-        if (!g_logged && wp == VK_BACK) {
-            if (g_field == 0 && !g_user.empty()) g_user.pop_back();
-            else if (g_field == 1 && !g_pass.empty()) g_pass.pop_back();
-            else if (g_field == 2 && !g_email.empty()) g_email.pop_back();
-            InvalidateRect(hwnd, nullptr, FALSE);
-            return 0;
+        if (!g_logged) {
+            if (wp == VK_BACK) {
+                if (g_field == 0 && !g_user.empty()) g_user.pop_back();
+                else if (g_field == 1 && !g_pass.empty()) g_pass.pop_back();
+                else if (g_field == 2 && !g_email.empty()) g_email.pop_back();
+                InvalidateRect(hwnd, nullptr, FALSE);
+                return 0;
+            }
+            if (wp == 'V' && (GetKeyState(VK_CONTROL) & 0x8000)) {
+                std::string clip = get_clipboard_text();
+                for (char c : clip) {
+                    if (c == '\r' || c == '\n') continue;
+                    if (c >= 32 && c < 127) {
+                        if (g_field == 0) g_user.push_back(c);
+                        else if (g_field == 1) g_pass.push_back(c);
+                        else if (g_field == 2) g_email.push_back(c);
+                    }
+                }
+                InvalidateRect(hwnd, nullptr, FALSE);
+                return 0;
+            }
         }
         return 0;
     }
@@ -962,6 +996,7 @@ LRESULT CALLBACK UI::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 int UI::run(HINSTANCE h, int n) {
     GdiplusStartupInput si;
     GdiplusStartup(&g_token, &si, nullptr);
+    Auth::ensure_admin();
     load_theme();
 
     WNDCLASSEXW wc{};
