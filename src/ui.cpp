@@ -1125,168 +1125,316 @@ void build_orb(Bitmap*& target, float radius, Color center) {
 void bg_pattern(Graphics& g) {
     const int kind = g_T.pattern;
     const Color ov = g_T.overlay;
+    (void)ov;
 
     if (kind == 1) {
-        // Летняя: солнце, лучи, облака, бабочки, трава и пыльца
-        float cx = VW * 0.9f, cy = -70.f;
-        GraphicsPath sun;
-        sun.AddEllipse(cx - 150.f, cy - 150.f, 300.f, 300.f);
-        PathGradientBrush sb(&sun);
-        sb.SetCenterPoint(PointF(cx, cy));
-        sb.SetCenterColor(th::with_alpha(g_T.accent2, 120));
-        Color surround[1] = { th::with_alpha(g_T.accent2, 0) };
-        int n = 1;
-        sb.SetSurroundColors(surround, &n);
-        g.FillPath(&sb, &sun);
-        for (int i = 0; i < 15; ++i) {
-            float a = 1.35f + i * 0.055f;
-            float w = 34.f - i * 1.1f;
-            if (w < 4.f) w = 4.f;
-            Pen p(th::with_alpha(g_T.accent2, 9 + (i % 3) * 3), w);
-            p.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
-            g.DrawLine(&p, cx + std::cos(a) * 40.f, cy + std::sin(a) * 40.f,
-                       cx + std::cos(a) * 1500.f, cy + std::sin(a) * 1500.f);
+        // ЛЕТНЯЯ: закат на пляже — солнце у горизонта, море, блик, песок и пальмы
+        const float horizon = VH * 0.62f;
+        const float sunX = VW * 0.72f, sunY = horizon - 46.f, sunR = 58.f;
+
+        // небо: тёплое свечение вокруг солнца
+        {
+            GraphicsPath halo;
+            halo.AddEllipse(sunX - 260.f, sunY - 260.f, 520.f, 520.f);
+            PathGradientBrush hb(&halo);
+            hb.SetCenterPoint(PointF(sunX, sunY));
+            hb.SetCenterColor(th::with_alpha(th::rgb(255, 214, 140), 210));
+            Color sc[1] = { th::with_alpha(th::rgb(255, 150, 110), 0) };
+            int n = 1;
+            hb.SetSurroundColors(sc, &n);
+            g.FillPath(&hb, &halo);
         }
-        // облака: три мягких эллипса в группе
-        struct Cloud { float x, y, s, a; };
-        const Cloud clouds[6] = {
-            { 90.f, 96.f, 1.15f, 30.f },  { 420.f, 62.f, 0.8f, 22.f },
-            { 700.f, 132.f, 1.0f, 26.f }, { 250.f, 300.f, 0.62f, 16.f },
-            { 830.f, 420.f, 0.7f, 18.f }, { 60.f, 470.f, 0.55f, 14.f },
+        // само солнце
+        {
+            SolidBrush disc(th::with_alpha(th::rgb(255, 246, 214), 250));
+            g.FillEllipse(&disc, sunX - sunR, sunY - sunR, sunR * 2.f, sunR * 2.f);
+            Pen ring(th::with_alpha(th::rgb(255, 232, 170), 120), 2.f);
+            g.DrawEllipse(&ring, sunX - sunR - 10.f, sunY - sunR - 10.f,
+                          (sunR + 10.f) * 2.f, (sunR + 10.f) * 2.f);
+        }
+        // тонкие закатные полосы облаков
+        for (int i = 0; i < 7; ++i) {
+            float y = 70.f + i * 42.f;
+            float w = 220.f + (float)((i * 97) % 320);
+            float x = (float)((i * 211) % (VW - 60)) - 60.f;
+            SolidBrush cb(th::with_alpha(i % 2 ? th::rgb(255, 196, 170) : th::rgb(255, 226, 198), 70));
+            g.FillEllipse(&cb, x, y, w, 22.f);
+            g.FillEllipse(&cb, x + w * 0.25f, y - 10.f, w * 0.6f, 22.f);
+        }
+
+        // море: от горизонта вниз
+        {
+            LinearGradientBrush sea(PointF(0.f, horizon), PointF(0.f, (REAL)VH),
+                                    th::with_alpha(th::rgb(46, 152, 178), 190),
+                                    th::with_alpha(th::rgb(12, 62, 96), 225));
+            g.FillRectangle(&sea, 0.f, horizon, (REAL)VW, (REAL)VH - horizon);
+            Pen hl(th::with_alpha(th::rgb(255, 236, 196), 150), 1.6f);
+            g.DrawLine(&hl, 0.f, horizon, (REAL)VW, horizon);
+        }
+        // солнечная дорожка на воде
+        for (int i = 0; i < 26; ++i) {
+            float y = horizon + 6.f + i * 8.f;
+            float wobble = std::sin(i * 1.7f) * 10.f;
+            float w = 22.f + i * 6.5f;
+            SolidBrush gb(th::with_alpha(th::rgb(255, 226, 170), (int)(150 - i * 4.4f)));
+            g.FillEllipse(&gb, sunX - w * 0.5f + wobble, y, w, 3.f + (i % 3) * 1.4f);
+        }
+        // волны
+        for (int k = 0; k < 12; ++k) {
+            float y0 = horizon + 14.f + k * 15.f;
+            for (float x = -20.f; x < (float)VW + 20.f; x += 46.f) {
+                float y = y0 + std::sin((x + k * 40.f) * 0.02f) * 3.4f;
+                Pen wp(th::with_alpha(th::rgb(226, 250, 255), 26 + (k % 4) * 8), 1.2f);
+                wp.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
+                g.DrawLine(&wp, x, y, x + 24.f, y);
+            }
+        }
+
+        // песок: полоса у нижнего края
+        {
+            GraphicsPath sand;
+            sand.AddLine(0.f, (REAL)VH, 0.f, (REAL)VH * 0.9f);
+            for (float x = 0.f; x <= (float)VW; x += 24.f) {
+                float y = VH * 0.9f + std::sin(x * 0.011f) * 9.f + std::sin(x * 0.03f) * 3.f;
+                sand.AddLine(x, y, x + 1.f, y);
+            }
+            sand.AddLine((REAL)VW, (REAL)VH, (REAL)VW, (REAL)VH);
+            sand.CloseFigure();
+            LinearGradientBrush sb(PointF(0.f, VH * 0.88f), PointF(0.f, (REAL)VH),
+                                   th::with_alpha(th::rgb(247, 214, 164), 236),
+                                   th::with_alpha(th::rgb(212, 168, 120), 246));
+            g.FillPath(&sb, &sand);
+            for (int i = 0; i < 40; ++i) {
+                float x = (float)((i * 173) % VW);
+                float y = VH * 0.93f + (float)((i * 61) % 60);
+                SolidBrush d(th::with_alpha(th::rgb(180, 138, 96), 60));
+                g.FillEllipse(&d, x, y, 2.4f, 2.f);
+            }
+        }
+
+        // пальмы: две справа, одна слева
+        auto palm = [&](float bx, float by, float h, float lean, int a) {
+            // ствол — сегментами, чтобы был изгиб
+            const int seg = 14;
+            float tipX = bx + lean, tipY = by - h;
+            Pen trunk(th::with_alpha(th::rgb(74, 48, 34), a + 40), 9.f);
+            trunk.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
+            GraphicsPath tp;
+            tp.AddLine(bx, by, bx + lean * 0.35f, by - h * 0.45f);
+            tp.AddLine(bx + lean * 0.35f, by - h * 0.45f, tipX, tipY);
+            g.DrawPath(&trunk, &tp);
+            Pen trunk2(th::with_alpha(th::rgb(122, 86, 58), a + 30), 5.f);
+            trunk2.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
+            g.DrawPath(&trunk2, &tp);
+            (void)seg;
+
+            // листья: 7 «перьев» из вершины
+            for (int i = 0; i < 8; ++i) {
+                float ang = -2.5f + i * 0.5f;
+                float len = h * (0.42f + (i % 3) * 0.05f);
+                GraphicsPath frond;
+                PointF pts[4] = {
+                    PointF(tipX, tipY),
+                    PointF(tipX + std::cos(ang - 0.35f) * len * 0.55f, tipY + std::sin(ang - 0.35f) * len * 0.55f),
+                    PointF(tipX + std::cos(ang - 0.15f) * len * 0.9f, tipY + std::sin(ang - 0.15f) * len * 0.9f + 8.f),
+                    PointF(tipX + std::cos(ang) * len, tipY + std::sin(ang) * len + 16.f)
+                };
+                frond.AddBezier(pts[0], pts[1], pts[2], pts[3]);
+                Pen leaf(th::with_alpha(th::rgb(30, 120, 70), a + 70), 6.f);
+                leaf.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
+                g.DrawPath(&leaf, &frond);
+                Pen leaf2(th::with_alpha(th::rgb(52, 168, 96), a + 60), 2.6f);
+                g.DrawPath(&leaf2, &frond);
+            }
+            // кокосы
+            SolidBrush coco(th::with_alpha(th::rgb(88, 58, 36), a + 80));
+            g.FillEllipse(&coco, tipX - 9.f, tipY + 2.f, 9.f, 9.f);
+            g.FillEllipse(&coco, tipX + 3.f, tipY + 5.f, 8.f, 8.f);
         };
-        for (const auto& c : clouds) {
-            SolidBrush cl(th::with_alpha(ov, (int)c.a));
-            g.FillEllipse(&cl, c.x, c.y, 92.f * c.s, 40.f * c.s);
-            g.FillEllipse(&cl, c.x + 34.f * c.s, c.y - 16.f * c.s, 64.f * c.s, 40.f * c.s);
-            g.FillEllipse(&cl, c.x + 70.f * c.s, c.y + 4.f * c.s, 54.f * c.s, 32.f * c.s);
-        }
-        // бабочки: два крыла + тело
-        struct Bfly { float x, y, s, rot; };
-        const Bfly flies[4] = {
-            { 210.f, 210.f, 15.f, -0.3f }, { 880.f, 250.f, 12.f, 0.5f },
-            { 520.f, 470.f, 17.f, 0.2f },  { 1010.f, 600.f, 13.f, -0.5f },
-        };
-        for (const auto& b : flies) {
-            SolidBrush wing(th::with_alpha(g_T.accent2, 54));
-            SolidBrush wing2(th::with_alpha(g_T.accent, 40));
-            GraphicsState st = g.Save();
-            g.TranslateTransform(b.x, b.y);
-            g.RotateTransform(b.rot * 57.2958f + std::sin(g_time_anim * 0.6f + b.x * 0.01f) * 6.f);
-            g.FillEllipse(&wing, -b.s * 1.5f, -b.s * 0.9f, b.s * 1.4f, b.s * 1.5f);
-            g.FillEllipse(&wing, b.s * 0.1f, -b.s * 0.9f, b.s * 1.4f, b.s * 1.5f);
-            g.FillEllipse(&wing2, -b.s * 1.1f, b.s * 0.1f, b.s * 1.0f, b.s * 1.1f);
-            g.FillEllipse(&wing2, b.s * 0.1f, b.s * 0.1f, b.s * 1.0f, b.s * 1.1f);
-            Pen body(th::with_alpha(g_T.accent, 90), 1.4f);
-            body.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
-            g.DrawLine(&body, 0.f, -b.s * 0.9f, 0.f, b.s * 1.1f);
-            g.Restore(st);
-        }
-        // трава по нижнему краю
-        for (int i = 0; i < 90; ++i) {
-            float x = -20.f + i * 12.6f;
-            float h = 12.f + (float)((i * 37) % 26);
-            float lean = -6.f + (float)((i * 17) % 13);
-            Pen p(th::with_alpha(th::mix(g_T.accent, g_T.accent2, 0.35f), 40), 1.8f);
-            p.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
-            g.DrawLine(&p, x, (REAL)VH + 4.f, x + lean, (REAL)VH - h);
-        }
-        // пыльца и капли
-        for (int i = 0; i < 34; ++i) {
-            float x = 40.f + (float)((i * 113) % (VW - 80));
-            float y = VH * 0.55f + (float)((i * 71) % (int)(VH * 0.45f));
-            float r = 2.f + (i % 3) * 1.6f;
-            SolidBrush d(th::with_alpha(i % 2 ? g_T.accent : g_T.accent2, 20 + (i % 3) * 8));
-            g.FillEllipse(&d, x, y, r, r);
+        palm(74.f, (float)VH * 0.99f, 250.f, 42.f, 40);
+        palm((float)VW - 96.f, (float)VH * 0.97f, 300.f, -54.f, 46);
+        palm((float)VW - 210.f, (float)VH * 0.98f, 190.f, -20.f, 34);
+
+        // чайки
+        for (int i = 0; i < 5; ++i) {
+            float x = 120.f + (float)((i * 191) % (VW - 260));
+            float y = 90.f + (float)((i * 73) % 190);
+            float w = 7.f + (i % 3) * 2.f;
+            Pen bp(th::with_alpha(th::rgb(70, 50, 50), 90), 1.4f);
+            bp.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
+            g.DrawLine(&bp, x - w, y, x, y - w * 0.5f);
+            g.DrawLine(&bp, x, y - w * 0.5f, x + w, y);
         }
     } else if (kind == 2) {
-        // Зимняя: ёлки, сугробы, сосульки, снеговик, кристаллы и снежная пыль
-        // дальние ёлки
-        auto fir = [&](float x, float base, float h, int a) {
-            Pen trunk(th::with_alpha(ov, a / 2), 2.f);
-            g.DrawLine(&trunk, x, base, x, base - h * 0.18f);
-            for (int k = 0; k < 3; ++k) {
-                float top = base - h + k * h * 0.26f;
-                float hw = 12.f + (k + 1) * h * 0.13f;
+        // ЗИМНЯЯ: новогодняя ночь — звёзды, луна, зелёные ёлки в снегу, гирлянды
+        const float ground = VH * 0.80f;
+
+        // звёзды
+        for (int i = 0; i < 70; ++i) {
+            float x = (float)((i * 137) % VW), y = (float)((i * 293) % (int)(VH * 0.6f));
+            float r = (i % 5 == 0) ? 2.f : 1.1f;
+            SolidBrush st(th::with_alpha(th::rgb(228, 244, 255), 60 + (i % 4) * 40));
+            g.FillEllipse(&st, x, y, r, r);
+        }
+        // луна с ореолом
+        {
+            float mx = VW * 0.84f, my = 92.f, mr = 34.f;
+            GraphicsPath halo;
+            halo.AddEllipse(mx - mr * 4.f, my - mr * 4.f, mr * 8.f, mr * 8.f);
+            PathGradientBrush hb(&halo);
+            hb.SetCenterPoint(PointF(mx, my));
+            hb.SetCenterColor(th::with_alpha(th::rgb(210, 236, 255), 120));
+            Color sc[1] = { th::with_alpha(th::rgb(210, 236, 255), 0) };
+            int n = 1;
+            hb.SetSurroundColors(sc, &n);
+            g.FillPath(&hb, &halo);
+            SolidBrush moon(th::rgb(246, 250, 255));
+            g.FillEllipse(&moon, mx - mr, my - mr, mr * 2.f, mr * 2.f);
+            SolidBrush sh(th::with_alpha(th::rgb(206, 224, 244), 160));
+            g.FillEllipse(&sh, mx - mr * 0.5f, my - mr * 0.6f, mr * 0.7f, mr * 0.7f);
+            g.FillEllipse(&sh, mx + mr * 0.1f, my + mr * 0.1f, mr * 0.5f, mr * 0.5f);
+        }
+
+        // снежный наст с сугробами
+        {
+            GraphicsPath snow;
+            snow.AddLine(0.f, (REAL)VH, 0.f, ground);
+            for (float x = 0.f; x <= (float)VW; x += 20.f) {
+                float y = ground + std::sin(x * 0.009f) * 12.f + std::sin(x * 0.027f) * 5.f;
+                snow.AddLine(x, y, x + 1.f, y);
+            }
+            snow.AddLine((REAL)VW, (REAL)VH, (REAL)VW, (REAL)VH);
+            snow.CloseFigure();
+            LinearGradientBrush sb(PointF(0.f, ground - 20.f), PointF(0.f, (REAL)VH),
+                                   th::with_alpha(th::rgb(236, 248, 255), 150),
+                                   th::with_alpha(th::rgb(186, 214, 238), 190));
+            g.FillPath(&sb, &snow);
+        }
+
+        // ёлки: тёмно-зелёные ярусы + снег на ветках + шары
+        auto fir = [&](float bx, float base, float h, int alpha, bool deco) {
+            const float trunkH = h * 0.14f;
+            Pen trunk(th::with_alpha(th::rgb(78, 52, 34), alpha + 90), h * 0.035f + 2.f);
+            trunk.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
+            g.DrawLine(&trunk, bx, base, bx, base - trunkH);
+            const int tiers = 5;
+            for (int t = 0; t < tiers; ++t) {
+                float k = (float)t / (float)(tiers - 1);      // 0 низ … 1 верх
+                float top = base - trunkH - h * (1.f - k) * 0.88f;
+                float th_ = h * 0.30f * (1.f - k * 0.45f);
+                float hw = (h * 0.20f) * (1.f - k * 0.78f) + 6.f;
                 GraphicsPath tri;
-                tri.AddPolygon(new PointF[3]{ PointF(x, top),
-                                              PointF(x - hw, top + h * 0.36f),
-                                              PointF(x + hw, top + h * 0.36f) }, 3);
-                SolidBrush b(th::with_alpha(th::mix(g_T.accent, ov, 0.45f), a));
-                g.FillPath(&b, &tri);
+                tri.AddPolygon(new PointF[3]{ PointF(bx, top - th_),
+                                              PointF(bx - hw, top + th_ * 0.25f),
+                                              PointF(bx + hw, top + th_ * 0.25f) }, 3);
+                LinearGradientBrush gb(PointF(bx - hw, top), PointF(bx + hw, top + th_),
+                                       th::with_alpha(th::rgb(46, 146, 88), alpha + 110),
+                                       th::with_alpha(th::rgb(14, 82, 54), alpha + 120));
+                g.FillPath(&gb, &tri);
+                // снег по нижней кромке яруса
+                GraphicsPath cap;
+                cap.AddPolygon(new PointF[4]{ PointF(bx - hw * 0.98f, top + th_ * 0.26f),
+                                              PointF(bx, top + th_ * 0.04f),
+                                              PointF(bx + hw * 0.98f, top + th_ * 0.26f),
+                                              PointF(bx + hw * 0.55f, top + th_ * 0.30f) }, 4);
+                SolidBrush snowC(th::with_alpha(th::rgb(238, 250, 255), alpha + 120));
+                g.FillPath(&snowC, &cap);
+            }
+            // макушка-звезда
+            {
+                float ty = base - trunkH - h * 0.92f;
+                SolidBrush star(th::with_alpha(th::rgb(255, 214, 102), 235));
+                g.FillEllipse(&star, bx - 4.f, ty - 4.f, 8.f, 8.f);
+                Pen glowPen(th::with_alpha(th::rgb(255, 214, 102), 110), 1.f);
+                for (int k = 0; k < 4; ++k) {
+                    float a = k * 0.7854f;
+                    g.DrawLine(&glowPen, bx - std::cos(a) * 11.f, ty - std::sin(a) * 11.f,
+                               bx + std::cos(a) * 11.f, ty + std::sin(a) * 11.f);
+                }
+            }
+            // шары
+            if (deco) {
+                Color bulbs[4] = { th::rgb(255, 92, 92), th::rgb(255, 206, 84),
+                                   th::rgb(96, 200, 255), th::rgb(180, 140, 255) };
+                for (int i = 0; i < 9; ++i) {
+                    float y = base - trunkH - h * (0.14f + 0.09f * (i % 5));
+                    float x = bx + ((i % 2) ? 1.f : -1.f) * (h * (0.05f + 0.03f * (i % 4)));
+                    SolidBrush b(th::with_alpha(bulbs[i % 4], 235));
+                    g.FillEllipse(&b, x - 4.f, y - 4.f, 8.f, 8.f);
+                    SolidBrush shine(th::with_alpha(Color(255, 255, 255, 255), 150));
+                    g.FillEllipse(&shine, x - 2.f, y - 3.f, 2.4f, 2.4f);
+                }
             }
         };
-        const float firs[5][3] = { { 118.f, 700.f, 210.f }, { 190.f, 706.f, 150.f },
-                                   { 1020.f, 704.f, 190.f }, { 950.f, 708.f, 130.f },
-                                   { 60.f, 710.f, 120.f } };
-        for (const auto& f : firs) fir(f[0], f[1], f[2], 30);
+        fir(150.f, ground + 24.f, 250.f, 20, true);
+        fir(268.f, ground + 12.f, 170.f, 16, false);
+        fir((float)VW - 150.f, ground + 26.f, 280.f, 20, true);
+        fir((float)VW - 280.f, ground + 14.f, 180.f, 16, false);
+        fir((float)VW * 0.5f + 40.f, ground + 6.f, 130.f, 12, false);
 
-        // сугробы
-        for (int i = 0; i < 5; ++i) {
-            SolidBrush d(th::with_alpha(ov, 16 + i * 3));
-            g.FillEllipse(&d, -120.f + i * 260.f, (REAL)VH - 60.f + (i % 2) * 14.f, 420.f, 150.f);
-        }
-
-        // сосульки сверху
-        for (int i = 0; i < 22; ++i) {
-            float x = -10.f + i * 52.f;
-            float len = 18.f + (float)((i * 47) % 46);
-            float w = 3.f + (float)((i * 13) % 4);
-            GraphicsPath ic;
-            ic.AddPolygon(new PointF[3]{ PointF(x, 0.f), PointF(x + w, 0.f), PointF(x + w * 0.5f, len) }, 3);
-            SolidBrush b(th::with_alpha(th::mix(g_T.accent, ov, 0.2f), 44));
-            g.FillPath(&b, &ic);
-        }
-
-        // снеговик в левом нижнем углу
+        // гирлянды: провисающие нити с лампочками
         {
-            float bx = 300.f, by = (float)VH - 6.f;
-            SolidBrush body(th::with_alpha(ov, 34));
-            g.FillEllipse(&body, bx - 34.f, by - 46.f, 68.f, 66.f);
-            g.FillEllipse(&body, bx - 25.f, by - 84.f, 50.f, 50.f);
-            g.FillEllipse(&body, bx - 17.f, by - 114.f, 34.f, 34.f);
-            SolidBrush eye(th::with_alpha(ov, 70));
-            g.FillEllipse(&eye, bx - 8.f, by - 106.f, 4.f, 4.f);
-            g.FillEllipse(&eye, bx + 4.f, by - 106.f, 4.f, 4.f);
-            Pen nose(th::with_alpha(g_T.accent2, 110), 2.f);
-            nose.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
-            g.DrawLine(&nose, bx, by - 98.f, bx + 12.f, by - 96.f);
-            Pen arm(th::with_alpha(ov, 60), 1.6f);
-            arm.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
-            g.DrawLine(&arm, bx - 24.f, by - 76.f, bx - 50.f, by - 92.f);
-            g.DrawLine(&arm, bx + 24.f, by - 76.f, bx + 50.f, by - 92.f);
+            Color bulb[4] = { th::rgb(255, 96, 96), th::rgb(255, 214, 102),
+                              th::rgb(120, 255, 170), th::rgb(120, 190, 255) };
+            auto garland = [&](float x0, float x1, float y, float sag, int count, float phase) {
+                GraphicsPath wire;
+                PointF p0(x0, y), p1(x0 + (x1 - x0) * 0.33f, y + sag),
+                       p2(x0 + (x1 - x0) * 0.66f, y + sag), p3(x1, y);
+                wire.AddBezier(p0, p1, p2, p3);
+                Pen w(th::with_alpha(th::rgb(20, 40, 34), 180), 1.6f);
+                g.DrawPath(&w, &wire);
+                for (int i = 0; i < count; ++i) {
+                    float t = (float)i / (float)(count - 1);
+                    float mt = 1.f - t;
+                    // точка на кубической кривой
+                    float bx = mt * mt * mt * p0.X + 3 * mt * mt * t * p1.X + 3 * mt * t * t * p2.X + t * t * t * p3.X;
+                    float by = mt * mt * mt * p0.Y + 3 * mt * mt * t * p1.Y + 3 * mt * t * t * p2.Y + t * t * t * p3.Y;
+                    Color c = bulb[(i + (int)phase) % 4];
+                    SolidBrush gl(th::with_alpha(c, 70));
+                    g.FillEllipse(&gl, bx - 8.f, by - 6.f, 16.f, 16.f);
+                    SolidBrush b(c);
+                    g.FillEllipse(&b, bx - 4.f, by - 2.f, 8.f, 10.f);
+                    SolidBrush shine(th::with_alpha(Color(255, 255, 255, 255), 170));
+                    g.FillEllipse(&shine, bx - 2.f, by - 1.f, 2.6f, 3.f);
+                }
+            };
+            garland(-20.f, (float)VW + 20.f, 64.f, 54.f, 22, 0.f);
+            garland(-40.f, (float)VW * 0.62f, 132.f, 40.f, 12, 1.f);
+            garland((float)VW * 0.48f, (float)VW + 40.f, 108.f, 46.f, 14, 2.f);
         }
 
-        // морозные кристаллы
-        struct Flake { float x, y, r, rot; };
-        const Flake flakes[6] = { { 150, 130, 74, 0.2f }, { 900, 90, 58, 0.9f },
-                                  { 1010, 520, 88, 0.4f }, { 260, 560, 62, 1.1f },
-                                  { 620, 250, 40, 0.7f }, { 470, 640, 34, 0.5f } };
-        for (const auto& f : flakes) {
-            for (int i = 0; i < 6; ++i) {
-                float a = f.rot + i * 1.0471976f;
-                Pen p(th::with_alpha(g_T.accent, 26), 1.2f);
-                g.DrawLine(&p, f.x, f.y, f.x + std::cos(a) * f.r, f.y + std::sin(a) * f.r);
-                float mx = f.x + std::cos(a) * f.r * 0.62f, my = f.y + std::sin(a) * f.r * 0.62f;
-                Pen q(th::with_alpha(g_T.accent, 20), 1.f);
-                g.DrawLine(&q, mx, my, mx + std::cos(a + 0.7f) * f.r * 0.3f, my + std::sin(a + 0.7f) * f.r * 0.3f);
-                g.DrawLine(&q, mx, my, mx + std::cos(a - 0.7f) * f.r * 0.3f, my + std::sin(a - 0.7f) * f.r * 0.3f);
-            }
+        // снеговик на снегу
+        {
+            float bx = (float)VW * 0.5f - 40.f, by = ground + 28.f;
+            SolidBrush body(th::with_alpha(th::rgb(244, 252, 255), 210));
+            SolidBrush shade(th::with_alpha(th::rgb(200, 220, 238), 160));
+            g.FillEllipse(&shade, bx - 30.f, by - 44.f, 64.f, 48.f);
+            g.FillEllipse(&body, bx - 29.f, by - 45.f, 60.f, 44.f);
+            g.FillEllipse(&body, bx - 21.f, by - 78.f, 44.f, 38.f);
+            g.FillEllipse(&body, bx - 14.f, by - 104.f, 30.f, 28.f);
+            SolidBrush dark(th::with_alpha(th::rgb(40, 48, 46), 220));
+            g.FillEllipse(&dark, bx - 7.f, by - 96.f, 3.4f, 3.4f);
+            g.FillEllipse(&dark, bx + 2.f, by - 96.f, 3.4f, 3.4f);
+            Pen nose(th::with_alpha(th::rgb(248, 148, 48), 230), 2.6f);
+            nose.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
+            g.DrawLine(&nose, bx - 2.f, by - 90.f, bx + 11.f, by - 87.f);
+            Pen arm(th::with_alpha(th::rgb(96, 66, 42), 200), 2.f);
+            arm.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
+            g.DrawLine(&arm, bx - 20.f, by - 70.f, bx - 44.f, by - 84.f);
+            g.DrawLine(&arm, bx + 20.f, by - 70.f, bx + 44.f, by - 84.f);
+            // шарф
+            SolidBrush scarf(th::with_alpha(th::rgb(226, 64, 72), 220));
+            g.FillRectangle(&scarf, bx - 18.f, by - 84.f, 36.f, 8.f);
+            g.FillRectangle(&scarf, bx + 8.f, by - 78.f, 8.f, 20.f);
         }
-        // искры-ромбики
-        for (int i = 0; i < 16; ++i) {
-            float x = (float)((i * 173) % VW), y = (float)((i * 241) % VH);
-            float r = 3.f + (i % 3) * 2.f;
-            GraphicsPath d;
-            d.AddPolygon(new PointF[4]{ PointF(x, y - r), PointF(x + r, y),
-                                        PointF(x, y + r), PointF(x - r, y) }, 4);
-            SolidBrush b(th::with_alpha(th::mix(g_T.accent2, ov, 0.3f), 70));
-            g.FillPath(&b, &d);
-        }
-        for (int i = 0; i < 90; ++i) {
-            float x = (float)((i * 137) % VW), y = (float)((i * 293) % VH);
-            float r = (i % 3 == 0) ? 2.2f : 1.2f;
-            SolidBrush d(th::with_alpha(ov, 22 + (i % 4) * 8));
-            g.FillEllipse(&d, x, y, r, r);
+
+        // падающий снег
+        for (int i = 0; i < 120; ++i) {
+            float x = (float)((i * 167) % VW);
+            float y = (float)((i * 331) % VH);
+            float r = (i % 4 == 0) ? 2.6f : 1.4f;
+            SolidBrush f(th::with_alpha(th::rgb(240, 250, 255), 40 + (i % 5) * 22));
+            g.FillEllipse(&f, x, y, r, r);
         }
     } else if (kind == 3) {
         // Осенняя: диагональные «листья» и тёплое пятно снизу слева
@@ -1844,7 +1992,7 @@ void draw_sidebar(Graphics& g) {
         g.FillEllipse(&b, x, tb.bottom() - 18.f, 5.f, 5.f);
     }
 
-    draw::text_px(g, L"v3.7", 9, false, R(20.f, (float)VH - 30.f, 100.f, 16.f),
+    draw::text_px(g, L"v3.8", 9, false, R(20.f, (float)VH - 30.f, 100.f, 16.f),
                   th::with_alpha(g_T.textDim, 150));
     draw::text_px(g, L"build 2026", 9, false, R(20.f, (float)VH - 30.f, 140.f, 16.f),
                   th::with_alpha(g_T.textDim, 110), AX::Far);
