@@ -12,12 +12,23 @@
 namespace dbg {
 
 inline std::wstring log_file() { return io::appdata_dir() + L"/startup.log"; }
+inline std::wstring crash_file() { return io::appdata_dir() + L"/crashes.txt"; }
+
+// Сколько раз подряд приложение падало. Нужно, чтобы включить «безопасный режим»
+// и всё равно запуститься, а не падать по кругу.
+inline int crash_count() {
+    std::string s = io::read_text(crash_file());
+    int n = 0;
+    for (char c : s) if (c >= '0' && c <= '9') n = n * 10 + (c - '0');
+    return n;
+}
+inline void crash_reset() { io::write_all(crash_file(), "0\n"); }
 
 inline void begin() {
     SYSTEMTIME st{};
     GetLocalTime(&st);
     char buf[128];
-    snprintf(buf, sizeof(buf), "=== The Wall Loader v3.9  %04d-%02d-%02d %02d:%02d:%02d ===\n",
+    snprintf(buf, sizeof(buf), "=== The Wall Loader v4.0  %04d-%02d-%02d %02d:%02d:%02d ===\n",
              st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
     io::write_all(log_file(), buf);
 }
@@ -54,6 +65,8 @@ inline void mark_crash(DWORD code, void* addr) {
         line += " module=" + io::to_utf8(path);
     }
     io::append_all(log_file(), line + "\n");
+    int n = crash_count() + 1;
+    io::write_all(crash_file(), std::to_string(n) + "\n");
 }
 
 } // namespace dbg

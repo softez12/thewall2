@@ -1,4 +1,5 @@
 #include "api.hpp"
+#include "log.hpp"
 
 #include <ctime>
 #include "cheats.hpp"
@@ -189,7 +190,22 @@ bool parse_cheats(const std::string& body, std::vector<CheatItem>& out) {
 
 void launch(std::function<void()> job) {
     if (g_thr.joinable()) g_thr.join();
-    g_thr = std::thread(std::move(job));
+    // фоновый поток не должен ронять приложение: всё ловим и пишем в журнал
+    g_thr = std::thread([job]() {
+        try {
+            job();
+        } catch (const std::exception& e) {
+            dbg::mark(std::string("API thread exception: ") + e.what());
+            g_state = 3;
+            g_event_text = L"сбой фонового запроса";
+            g_event = 3;
+        } catch (...) {
+            dbg::mark("API thread exception: unknown");
+            g_state = 3;
+            g_event_text = L"сбой фонового запроса";
+            g_event = 3;
+        }
+    });
 }
 
 } // namespace
@@ -261,6 +277,7 @@ void upload_cheats(const std::vector<CheatItem>& items) {
     if (items.empty() || !has_server()) return;
     std::vector<CheatItem> copy = items;
     std::thread([copy]() {
+        try {
         for (const CheatItem& c : copy) {
             DWORD code = 0;
             std::wstring err;
@@ -270,6 +287,7 @@ void upload_cheats(const std::vector<CheatItem>& items) {
                                "\"}}";
             http_call(L"POST", L"/api/cheats/add", body, code, err);
         }
+        } catch (...) { dbg::mark("cheats upload failed"); }
     }).detach();
 }
 
@@ -282,9 +300,11 @@ void remove_cheat(const std::string& id) {
     if (!has_server()) return;
     std::string body = "{\"id\":\"" + jesc(id) + "\"}";
     std::thread([body]() {
-        DWORD code = 0;
-        std::wstring err;
-        http_call(L"POST", L"/api/cheats/remove", body, code, err);
+        try {
+            DWORD code = 0;
+            std::wstring err;
+            http_call(L"POST", L"/api/cheats/remove", body, code, err);
+        } catch (...) { dbg::mark("cheat remove failed"); }
     }).detach();
 }
 
@@ -427,9 +447,11 @@ void presence_push(const std::string& user, const std::string& fav, long long ep
                        json_escape(fav) + "\",\"epoch\":" + std::to_string(epoch) +
                        ",\"online\":true}";
     std::thread([body]() {
-        DWORD code = 0;
-        std::wstring err;
-        http_call(L"POST", L"/api/presence", body, code, err);
+        try {
+            DWORD code = 0;
+            std::wstring err;
+            http_call(L"POST", L"/api/presence", body, code, err);
+        } catch (...) { dbg::mark("presence_push failed"); }
     }).detach();
 }
 
@@ -442,13 +464,15 @@ void request_presence() {
         g_pres_last = now;
     }
     std::thread([]() {
-        DWORD code = 0;
-        std::wstring err;
-        std::string body = http_call(L"GET", L"/api/presence?fmt=lines", "", code, err);
-        if (code == 200) {
-            std::lock_guard<std::mutex> lk(g_pres_mx);
-            g_pres_text = body;
-        }
+        try {
+            DWORD code = 0;
+            std::wstring err;
+            std::string body = http_call(L"GET", L"/api/presence?fmt=lines", "", code, err);
+            if (code == 200) {
+                std::lock_guard<std::mutex> lk(g_pres_mx);
+                g_pres_text = body;
+            }
+        } catch (...) { dbg::mark("presence fetch failed"); }
     }).detach();
 }
 
@@ -466,6 +490,7 @@ void probe_server() {
     }
     set_status(L"проверяем сервер…");
     std::thread([]() {
+        try {
         DWORD code = 0;
         std::wstring err;
         std::string body = http_call(L"GET", L"/api/health", "", code, err);
@@ -486,6 +511,7 @@ void probe_server() {
         g_status = msg;
         g_event_text = msg;
         g_event = (code2 == 200) ? 1 : 3;
+        } catch (...) { dbg::mark("probe failed"); }
     }).detach();
 }
 

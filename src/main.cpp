@@ -44,6 +44,13 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmdLine, int nCmdSh
     dbg::begin();
     dbg::mark("start");
     SetUnhandledExceptionFilter(crash_filter);
+    // std::terminate (непойманное исключение в потоке) — тоже пишем в журнал
+    std::set_terminate([]() {
+        dbg::mark("TERMINATE: unhandled exception");
+        dbg::show_error(L"The Wall Loader",
+                        L"Непойманное исключение.\n\n" + dbg::tail());
+        std::_Exit(3);
+    });
 
     // ".UTF-8" — корректное имя локали для MSVC CRT ("C.UTF-8" она не понимает).
     setlocale(LC_ALL, ".UTF-8");
@@ -71,6 +78,8 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmdLine, int nCmdSh
     // Работа закончилась подозрительно быстро и без ошибки в коде — показываем,
     // на каком шаге всё оборвалось (это же видно в startup.log).
     ULONGLONG took = GetTickCount64() - started;
+    // нормальный длинный запуск — сбрасываем счётчик падений
+    if (took > 15000) dbg::crash_reset();
     if (rc != 0 || took < 1500) {
         dbg::mark("exit fast: rc=" + std::to_string(rc) + " ms=" + std::to_string((long long)took));
         dbg::show_error(L"The Wall Loader",
