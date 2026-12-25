@@ -11,12 +11,8 @@ struct ChatItem {
     std::string url;
 };
 
-struct Account {
-    bool valid = false;
-    std::string username;
-    std::string email;
-};
-
+// Если Account уже определён в auth.hpp — не дублируй.
+// В моём варианте Account живёт в auth.hpp, а тут только объявление для UI.
 namespace UI {
     int run(HINSTANCE h, int n);
     void render(HDC hdc);
