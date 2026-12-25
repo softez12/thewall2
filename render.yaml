@@ -1,16 +1,24 @@
+# Blueprint для render.com: New + -> Blueprint -> выбрать репозиторий -> Apply.
+# Диск (disk) требует платного инстанса: если остаёшься на free — удали блок disk
+# и переменную DATA_DIR (данные будут жить в контейнере, делай бэкап через /api/export).
 services:
   - type: web
-    name: thewall-cheats
+    name: thewall-library
     runtime: python
     plan: free
-    buildCommand: ""
-    startCommand: python server/app.py
+    region: frankfurt
+    branch: main
+    buildCommand: "echo no-deps"
+    startCommand: "python server/app.py"
+    healthCheckPath: /api/health
     envVars:
       - key: PYTHON_VERSION
-        value: 3.12.4
-      - key: DATA_FILE
-        value: /var/data/cheats.json
+        value: 3.11.9
+      - key: DATA_DIR
+        value: /var/data
+      - key: API_TOKEN
+        generateValue: true
     disk:
-      name: cheats-data
+      name: data
       mountPath: /var/data
       sizeGB: 1
