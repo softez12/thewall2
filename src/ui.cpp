@@ -724,34 +724,56 @@ static void draw_status(Graphics& g, int W, int H) {
 
 static void draw_login(Graphics& g, int W, int H) {
     Font fBig(&FontFamily(L"Segoe UI"), 26, FontStyleBold, UnitPixel);
-    txt_center(g, L"С возвращением", fBig, (float)W/2, 90, T().textMain);
+    txt_center(g, g_reg ? L"Регистрация" : L"С возвращением", fBig, (float)W/2, 90, T().textMain);
     Font fSub(&FontFamily(L"Segoe UI"), 12, FontStyleRegular, UnitPixel);
-    txt_center(g, L"Войдите, чтобы продолжить", fSub, (float)W/2, 126, T().textDim);
+    txt_center(g, g_reg ? L"Создайте аккаунт" : L"Войдите, чтобы продолжить",
+               fSub, (float)W/2, 126, T().textDim);
+
     int cx = W/2 - 170, cy = 170;
-    panel_card(g, Rect(cx, cy, 340, 370), 16, true);
+    panel_card(g, Rect(cx, cy, 340, g_reg ? 430 : 370), 16, true);
     Font fLbl(&FontFamily(L"Segoe UI"), 9, FontStyleBold, UnitPixel);
-    txt(g, L"ИМЯ ПОЛЬЗОВАТЕЛЯ", fLbl, (float)(cx+30), (float)(cy+30), T().textDim);
-    Rect f1(cx+30, cy+48, 280, 40);
+
+    int y = cy + 30;
+    txt(g, L"ИМЯ ПОЛЬЗОВАТЕЛЯ", fLbl, (float)(cx+30), (float)y, T().textDim);
+    y += 18;
+    Rect f1(cx+30, y, 280, 40);
     rrect(g, f1, 10, Color(32,255,255,255));
     outline(g, f1, 10, g_field==0 ? T().accent1 : Color(70,255,255,255), 1.0f);
     std::wstring wu = to_ws(g_user);
-    txt(g, wu.empty() ? L"Введите имя" : wu.c_str(), fSub, (float)(cx+44), (float)(cy+60),
+    txt(g, wu.empty() ? L"Введите имя" : wu.c_str(), fSub, (float)(cx+44), (float)(y+12),
         wu.empty() ? T().textDim : T().textMain);
+    y += 52;
 
-    txt(g, L"ПАРОЛЬ", fLbl, (float)(cx+30), (float)(cy+110), T().textDim);
-    Rect f2(cx+30, cy+128, 280, 40);
+    if (g_reg) {
+        txt(g, L"EMAIL", fLbl, (float)(cx+30), (float)y, T().textDim);
+        y += 18;
+        Rect f0(cx+30, y, 280, 40);
+        rrect(g, f0, 10, Color(32,255,255,255));
+        outline(g, f0, 10, g_field==2 ? T().accent1 : Color(70,255,255,255), 1.0f);
+        std::wstring we = to_ws(g_email);
+        txt(g, we.empty() ? L"Введите email" : we.c_str(), fSub, (float)(cx+44), (float)(y+12),
+            we.empty() ? T().textDim : T().textMain);
+        y += 52;
+    }
+
+    txt(g, L"ПАРОЛЬ", fLbl, (float)(cx+30), (float)y, T().textDim);
+    y += 18;
+    Rect f2(cx+30, y, 280, 40);
     rrect(g, f2, 10, Color(32,255,255,255));
     outline(g, f2, 10, g_field==1 ? T().accent1 : Color(70,255,255,255), 1.0f);
     std::wstring wp(g_pass.size(), L'*');
-    txt(g, g_pass.empty() ? L"Введите пароль" : wp.c_str(), fSub, (float)(cx+44), (float)(cy+140),
+    txt(g, g_pass.empty() ? L"Введите пароль" : wp.c_str(), fSub, (float)(cx+44), (float)(y+12),
         g_pass.empty() ? T().textDim : T().textMain);
+    y += 60;
 
-    Rect btn(cx+30, cy+200, 280, 42);
+    Rect btn(cx+30, y, 280, 42);
     glow_button(g, btn, 10, T().accent1, T().accent2, hit(g_mx, g_my, btn)?1.0f:0.0f, T().accentGlow);
     Font fBtn(&FontFamily(L"Segoe UI"), 13, FontStyleBold, UnitPixel);
-    txt_center(g, L"ВОЙТИ", fBtn, (float)W/2, (float)(btn.Y+12), Color(255,255,255,255));
+    txt_center(g, g_reg ? L"ЗАРЕГИСТРИРОВАТЬСЯ" : L"ВОЙТИ", fBtn,
+               (float)W/2, (float)(btn.Y+12), Color(255,255,255,255));
 
-    txt_center(g, L"Нет аккаунта? Зарегистрироваться", fSub, (float)W/2, (float)(cy+270), T().textDim);
+    txt_center(g, g_reg ? L"Уже есть аккаунт? Войти" : L"Нет аккаунта? Зарегистрироваться",
+               fSub, (float)W/2, (float)(y + 70), T().accent1);
 }
 
 void UI::render(HDC hdc) {
@@ -844,23 +866,59 @@ LRESULT CALLBACK UI::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 }
             }
         } else {
+            SetFocus(hwnd);
             int cx = 1100/2 - 170, cy = 170;
-            Rect f1(cx+30, cy+48, 280, 40), f2(cx+30, cy+128, 280, 40);
-            Rect btn(cx+30, cy+200, 280, 42);
-            if (hit(x, y, f1)) { g_field = 0; return 0; }
-            if (hit(x, y, f2)) { g_field = 1; return 0; }
+            int yy = cy + 30;
+            Rect f1(cx+30, yy+18, 280, 40);
+            yy += 52;
+            Rect f0;
+            bool has_email = g_reg;
+            if (g_reg) {
+                f0 = Rect(cx+30, yy+18, 280, 40);
+                yy += 52;
+            }
+            Rect f2(cx+30, yy+18, 280, 40);
+            yy += 60;
+            Rect btn(cx+30, yy, 280, 42);
+            int linkY = yy + 70;
+
+            if (hit(x, y, f1)) { g_field = 0; InvalidateRect(hwnd, nullptr, FALSE); return 0; }
+            if (has_email && hit(x, y, f0)) { g_field = 2; InvalidateRect(hwnd, nullptr, FALSE); return 0; }
+            if (hit(x, y, f2)) { g_field = 1; InvalidateRect(hwnd, nullptr, FALSE); return 0; }
+
             if (hit(x, y, btn)) {
-                if (g_field == 0 && !g_user.empty()) {
-                    if (Auth::login(g_user, g_pass)) {
+                if (g_reg) {
+                    if (g_user.empty() || g_pass.empty()) {
+                        g_status = L"заполните все поля";
+                    } else if (Auth::register_user(g_user, g_email, g_pass)) {
+                        g_status = L"аккаунт создан, войдите";
+                        g_reg = false;
+                        g_pass.clear();
+                    } else {
+                        g_status = L"имя уже занято";
+                    }
+                } else {
+                    if (g_user.empty() || g_pass.empty()) {
+                        g_status = L"заполните все поля";
+                    } else if (Auth::login(g_user, g_pass)) {
                         g_logged = true;
                         g_acc = Auth::current();
                         g_profile = Profile::load(to_ws(g_acc.username));
                         Presence::heartbeat(to_ws(g_acc.username), g_profile.favorite_cheat);
                         g_peers = Presence::fetch();
+                        g_status = L"вы вошли";
                     } else {
                         g_status = L"неверное имя или пароль";
                     }
                 }
+                InvalidateRect(hwnd, nullptr, FALSE);
+                return 0;
+            }
+
+            if (y >= linkY - 10 && y <= linkY + 30) {
+                g_reg = !g_reg;
+                g_pass.clear();
+                g_status.clear();
                 InvalidateRect(hwnd, nullptr, FALSE);
                 return 0;
             }
@@ -871,14 +929,22 @@ LRESULT CALLBACK UI::wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_CHAR: {
         if (!g_logged) {
             char c = (char)wp;
-            if (c == '\b') {
-                if (g_field == 0 && !g_user.empty()) g_user.pop_back();
-                if (g_field == 1 && !g_pass.empty()) g_pass.pop_back();
-            } else if (c >= 32 && c < 127) {
+            if (c >= 32 && c < 127) {
                 if (g_field == 0) g_user.push_back(c);
-                if (g_field == 1) g_pass.push_back(c);
+                else if (g_field == 1) g_pass.push_back(c);
+                else if (g_field == 2) g_email.push_back(c);
+                InvalidateRect(hwnd, nullptr, FALSE);
             }
+        }
+        return 0;
+    }
+    case WM_KEYDOWN: {
+        if (!g_logged && wp == VK_BACK) {
+            if (g_field == 0 && !g_user.empty()) g_user.pop_back();
+            else if (g_field == 1 && !g_pass.empty()) g_pass.pop_back();
+            else if (g_field == 2 && !g_email.empty()) g_email.pop_back();
             InvalidateRect(hwnd, nullptr, FALSE);
+            return 0;
         }
         return 0;
     }
@@ -912,6 +978,8 @@ int UI::run(HINSTANCE h, int n) {
 
     ShowWindow(g_hwnd, SW_SHOW);
     UpdateWindow(g_hwnd);
+    SetForegroundWindow(g_hwnd);
+    SetFocus(g_hwnd);
     SetTimer(g_hwnd, 1, 16, nullptr);
 
     MSG m;
