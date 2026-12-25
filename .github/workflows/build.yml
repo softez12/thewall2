@@ -5,6 +5,9 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: windows-latest
@@ -34,3 +37,18 @@ jobs:
         with:
           name: TheWall2-Release
           path: build/TheWall2.exe
+
+      # Прямая ссылка на скачивание без логина: кладём MSVC-сборку в release/
+      # (запускается только вручную, чтобы не было цикла commit -> build).
+      - name: Publish exe to release folder
+        if: github.event_name == 'workflow_dispatch'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path release | Out-Null
+          Copy-Item build/TheWall2.exe release/TheWall2-msvc.exe -Force
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add -f release/TheWall2-msvc.exe
+          if (git diff --cached --quiet) { echo "no changes"; exit 0 }
+          git commit -m "ci: MSVC-сборка в release/ [skip ci]"
+          git push origin HEAD:${{ github.ref_name }}

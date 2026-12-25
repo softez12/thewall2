@@ -17,13 +17,25 @@ inline void begin() {
     SYSTEMTIME st{};
     GetLocalTime(&st);
     char buf[128];
-    snprintf(buf, sizeof(buf), "=== The Wall Loader v3.2.1  %04d-%02d-%02d %02d:%02d:%02d ===\n",
+    snprintf(buf, sizeof(buf), "=== The Wall Loader v3.2.2  %04d-%02d-%02d %02d:%02d:%02d ===\n",
              st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
     io::write_all(log_file(), buf);
 }
 
 inline void mark(const char* s) { io::append_all(log_file(), std::string(s) + "\n"); }
 inline void mark(const std::string& s) { io::append_all(log_file(), s + "\n"); }
+
+// Хвост журнала — чтобы показать причину сбоя в окне сообщения.
+inline std::wstring tail(size_t max_chars = 900) {
+    std::string s = io::read_text(log_file());
+    if (s.size() > max_chars) s = "..." + s.substr(s.size() - max_chars);
+    return io::to_wide(s);
+}
+
+inline void show_error(const wchar_t* title, const std::wstring& text) {
+    MessageBoxW(nullptr, (std::wstring(text) + L"\n\nЖурнал: " + log_file()).c_str(),
+                title, MB_ICONERROR | MB_TOPMOST | MB_SETFOREGROUND);
+}
 
 // Кто именно упал: адрес сбоя + имя модуля.
 inline void mark_crash(DWORD code, void* addr) {

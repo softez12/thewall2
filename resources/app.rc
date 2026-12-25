@@ -6,8 +6,8 @@ IDI_ICON1 ICON "app.ico"
 1 RT_MANIFEST "app.manifest"
 
 1 VERSIONINFO
-FILEVERSION 3,2,1,0
-PRODUCTVERSION 3,2,1,0
+FILEVERSION 3,2,2,0
+PRODUCTVERSION 3,2,2,0
 FILEOS 0x40004
 FILETYPE 0x1
 BEGIN
@@ -17,11 +17,11 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "The Wall"
             VALUE "FileDescription", "The Wall Loader v3"
-            VALUE "FileVersion", "3.2.1.0"
+            VALUE "FileVersion", "3.2.2.0"
             VALUE "InternalName", "TheWall2"
             VALUE "OriginalFilename", "TheWall2.exe"
             VALUE "ProductName", "The Wall Loader v3"
-            VALUE "ProductVersion", "3.2.1.0"
+            VALUE "ProductVersion", "3.2.2.0"
         END
     END
     BLOCK "VarFileInfo"

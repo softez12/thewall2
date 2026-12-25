@@ -214,10 +214,6 @@ std::string g_admin_badge_ids[5];
 // кэш фона
 Bitmap* g_bg = nullptr;
 Bitmap* g_frame = nullptr;
-HBITMAP g_dib = nullptr;
-HDC     g_memdc = nullptr;
-void*   g_dib_bits = nullptr;
-int     g_dib_w = 0, g_dib_h = 0;
 Bitmap* g_backdrop = nullptr;
 float   g_bd_time = -1.f, g_bd_parx = 0.f, g_bd_pary = 0.f, g_bd_blend = -1.f;
 const int BD_PAD = 32;   // запас фона под параллакс
@@ -992,12 +988,6 @@ void build_bg_cache() {
     if (g_orb2) { delete g_orb2; g_orb2 = nullptr; }
     if (g_backdrop) { delete g_backdrop; g_backdrop = nullptr; }
     if (g_frame) { delete g_frame; g_frame = nullptr; }
-    if (g_memdc) {
-        if (g_dib) SelectObject(g_memdc, GetStockObject(NULL_BRUSH));
-        DeleteDC(g_memdc);
-        g_memdc = nullptr;
-    }
-    if (g_dib) { DeleteObject(g_dib); g_dib = nullptr; }
     build_orb(g_orb1, 280.f, th::with_alpha(g_T.accent, 46));
     build_orb(g_orb2, 250.f, th::with_alpha(g_T.accent2, 34));
     g_bg = new Bitmap(VW, VH, PixelFormat32bppPARGB);
@@ -1436,7 +1426,7 @@ void draw_sidebar(Graphics& g) {
         g.FillEllipse(&b, x, tb.bottom() - 18.f, 5.f, 5.f);
     }
 
-    draw::text_px(g, L"v3.2.1", 9, false, R(20.f, (float)VH - 30.f, 100.f, 16.f),
+    draw::text_px(g, L"v3.2.2", 9, false, R(20.f, (float)VH - 30.f, 100.f, 16.f),
                   th::with_alpha(g_T.textDim, 150));
     draw::text_px(g, L"build 2026", 9, false, R(20.f, (float)VH - 30.f, 140.f, 16.f),
                   th::with_alpha(g_T.textDim, 110), AX::Far);
@@ -3407,45 +3397,19 @@ void UI::render(HDC hdc) {
     float ox = std::floor(((float)cw - (float)VW * scale) * 0.5f);
     float oy = std::floor(((float)ch - (float)VH * scale) * 0.5f);
 
-    // кадр — DIB-секция: GDI+ рисует прямо в память, а на экран отдаём BitBlt
-    if (!g_dib || g_dib_w != cw || g_dib_h != ch) {
+    // Кадр — обычный GDI+ битмап в физическом разрешении, создаётся один раз
+    // при изменении размера окна (пересоздание каждый кадр — это и была просадка).
+    if (!g_frame || (int)g_frame->GetWidth() != cw || (int)g_frame->GetHeight() != ch) {
         if (g_frame) { delete g_frame; g_frame = nullptr; }
-        if (g_memdc) {
-            if (g_dib) SelectObject(g_memdc, GetStockObject(NULL_BRUSH));
-            DeleteDC(g_memdc);
-            g_memdc = nullptr;
-        }
-        if (g_dib) { DeleteObject(g_dib); g_dib = nullptr; }
-        g_dib_bits = nullptr;
-
-        BITMAPINFO bi{};
-        bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-        bi.bmiHeader.biWidth = cw;
-        bi.bmiHeader.biHeight = -ch;      // top-down
-        bi.bmiHeader.biPlanes = 1;
-        bi.bmiHeader.biBitCount = 32;
-        bi.bmiHeader.biCompression = BI_RGB;
-        HDC screen_dc = GetDC(g_hwnd);
-        g_memdc = CreateCompatibleDC(screen_dc);
-        g_dib = CreateDIBSection(screen_dc, &bi, DIB_RGB_COLORS, &g_dib_bits, nullptr, 0);
-        ReleaseDC(g_hwnd, screen_dc);
-        if (!g_dib || !g_memdc || !g_dib_bits) {
-            // запасной путь: обычный GDI+ битмап
-            if (g_dib) { DeleteObject(g_dib); g_dib = nullptr; }
-            if (g_memdc) { DeleteDC(g_memdc); g_memdc = nullptr; }
-            g_frame = new Bitmap(cw, ch, PixelFormat32bppPARGB);
-        } else {
-            SelectObject(g_memdc, g_dib);
-            g_frame = new Bitmap(cw, ch, cw * 4, PixelFormat32bppPARGB, (BYTE*)g_dib_bits);
-            g_dib_w = cw;
-            g_dib_h = ch;
-        }
+        g_frame = new Bitmap(cw, ch, PixelFormat32bppPARGB);
     }
     if (!g_layer) g_layer = new Bitmap(VW, VH, PixelFormat32bppPARGB);
 
     draw::set_supersample(scale);
 
     Graphics g(g_frame);
+    static bool first_frame_logged = false;
+    if (!first_frame_logged) { first_frame_logged = true; dbg::mark("first frame"); }
     g.SetSmoothingMode(SmoothingModeAntiAlias);
     g.SetPixelOffsetMode(PixelOffsetModeHalf);
     g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
@@ -3531,13 +3495,11 @@ void UI::render(HDC hdc) {
     draw_theme_popup(g);
     draw_toast(g);
 
-    // кадр уже в физическом разрешении — отдаём BitBlt (быстрее DrawImage)
-    if (g_memdc && g_dib) {
-        GdiFlush();
-        BitBlt(hdc, 0, 0, cw, ch, g_memdc, 0, 0, SRCCOPY);
-    } else {
+    // Кадр уже в физическом разрешении: копируем 1:1, без фильтрации
+    {
         Graphics screen(hdc);
         screen.SetCompositingMode(CompositingModeSourceCopy);
+        screen.SetInterpolationMode(InterpolationModeNearestNeighbor);
         screen.DrawImage(g_frame, 0, 0, cw, ch);
     }
 
@@ -3849,12 +3811,6 @@ int UI::run(HINSTANCE h, int n) {
     if (g_orb2) { delete g_orb2; g_orb2 = nullptr; }
     if (g_backdrop) { delete g_backdrop; g_backdrop = nullptr; }
     if (g_frame) { delete g_frame; g_frame = nullptr; }
-    if (g_memdc) {
-        if (g_dib) SelectObject(g_memdc, GetStockObject(NULL_BRUSH));
-        DeleteDC(g_memdc);
-        g_memdc = nullptr;
-    }
-    if (g_dib) { DeleteObject(g_dib); g_dib = nullptr; }
     for (int i = 0; i < 5; ++i) { delete g_star_brush[i]; g_star_brush[i] = nullptr; }
     Api::shutdown();
     draw::shutdown();

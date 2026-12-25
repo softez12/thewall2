@@ -22,10 +22,15 @@ void enable_dpi_awareness() {
 }
 
 LONG WINAPI crash_filter(EXCEPTION_POINTERS* ep) {
-    if (ep && ep->ExceptionRecord)
+    wchar_t head[256] = L"Неизвестная ошибка";
+    if (ep && ep->ExceptionRecord) {
         dbg::mark_crash(ep->ExceptionRecord->ExceptionCode, ep->ExceptionRecord->ExceptionAddress);
-    else
+        swprintf(head, 256, L"Программа аварийно завершилась.\nКод: 0x%08lX",
+                 (unsigned long)ep->ExceptionRecord->ExceptionCode);
+    } else {
         dbg::mark("CRASH unknown");
+    }
+    dbg::show_error(L"The Wall Loader", std::wstring(head) + L"\n\n" + dbg::tail());
     return EXCEPTION_EXECUTE_HANDLER;
 }
 
@@ -50,13 +55,27 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmdLine, int nCmdSh
     io::appdata_dir();
 
     int rc = 1;
+    ULONGLONG started = GetTickCount64();
     try {
         rc = UI::run(hInst, SW_SHOW);
         dbg::mark("loop finished");
     } catch (const std::exception& e) {
         dbg::mark(std::string("EXCEPTION c++: ") + e.what());
+        dbg::show_error(L"The Wall Loader",
+                        L"Исключение при работе:\n" + std::wstring(dbg::tail()) + L"\n\nЧто-то пошло не так.");
     } catch (...) {
         dbg::mark("EXCEPTION c++: unknown");
+        dbg::show_error(L"The Wall Loader", L"Неизвестное исключение.\n" + dbg::tail());
+    }
+
+    // Работа закончилась подозрительно быстро и без ошибки в коде — показываем,
+    // на каком шаге всё оборвалось (это же видно в startup.log).
+    ULONGLONG took = GetTickCount64() - started;
+    if (rc != 0 || took < 1500) {
+        dbg::mark("exit fast: rc=" + std::to_string(rc) + " ms=" + std::to_string((long long)took));
+        dbg::show_error(L"The Wall Loader",
+                        L"Приложение закрылось сразу после запуска (" +
+                        std::to_wstring((long long)took) + L" мс).\n\n" + dbg::tail());
     }
     return rc;
 }
