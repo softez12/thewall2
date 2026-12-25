@@ -4,6 +4,7 @@
 #include <sstream>
 #include <algorithm>
 #include <windows.h>
+#include <cstdio>
 
 static std::vector<CheatItem> g_cheats;
 static std::vector<BadgeItem> g_badges;
@@ -71,11 +72,12 @@ void Cheats::load() {
         while (std::getline(f, line)) {
             if (line.empty()) continue;
             auto p = split(line, '|');
-            if (p.size() < 3) continue;
+            if (p.size() < 4) continue;
             BadgeItem b;
             b.id = unesc(p[0]);
             b.label = unesc(p[1]);
             b.color = (unsigned int)strtoul(p[2].c_str(), nullptr, 16);
+            b.shape = atoi(p[3].c_str());
             g_badges.push_back(b);
         }
     }
@@ -94,7 +96,7 @@ void Cheats::save() {
         char buf[16];
         for (auto& b : g_badges) {
             snprintf(buf, sizeof(buf), "%06X", b.color & 0xFFFFFF);
-            f << esc(b.id) << '|' << esc(b.label) << '|' << buf << '\n';
+            f << esc(b.id) << '|' << esc(b.label) << '|' << buf << '|' << b.shape << '\n';
         }
     }
 }
