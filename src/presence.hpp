@@ -5,7 +5,7 @@
 namespace Presence {
 struct Peer {
     std::wstring username;
-    std::wstring status;    // online / offline
+    std::wstring status;
     std::wstring favorite;
     std::wstring last_seen;
     int badges_count = 0;
