@@ -2,6 +2,9 @@ build/
 out/
 *.exe
 *.zip
+# готовые сборки для прямой ссылки на скачивание
+!dist/TheWall2-*.exe
+!dist/TheWall2-*.zip
 *.obj
 *.pdb
 *.ilk
