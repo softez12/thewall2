@@ -111,7 +111,7 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build --parallel
 ```
 
-Кросс-сборка через zig (то, чем собираются файлы в `dist/`):
+Кросс-сборка через zig (то, чем собираются файлы в `release/`):
 
 ```bat
 zig rc /fo app32.res resources/app.rc
