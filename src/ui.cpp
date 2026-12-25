@@ -152,11 +152,6 @@ static void load_theme() {
 }
 static void save_theme() { std::ofstream f(theme_path(), std::ios::trunc); f << g_theme; }
 
-static std::wstring exe_dir() {
-    wchar_t p[MAX_PATH]; GetModuleFileNameW(nullptr, p, MAX_PATH);
-    std::wstring s(p); auto pos = s.find_last_of(L"\\/");
-    return pos == std::wstring::npos ? L"" : s.substr(0, pos);
-}
 static std::wstring appdata_dir() {
     wchar_t p[MAX_PATH]; SHGetFolderPathW(nullptr, CSIDL_APPDATA, nullptr, 0, p);
     std::wstring d = std::wstring(p) + L"\\TheWall2";
@@ -168,7 +163,6 @@ static std::wstring cheats_dir() {
 }
 static std::wstring cheat_dll_path() { return cheats_dir() + L"\\cheat.dll"; }
 
-// ВАЖНО: одна to_ws, принимает const std::string&
 static std::wstring to_ws(const std::string& s) {
     if (s.empty()) return L"";
     int len = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), (int)s.size(), nullptr, 0);
@@ -217,7 +211,6 @@ static std::wstring browse_file(const wchar_t* filter, const wchar_t* title) {
     return result;
 }
 
-// ===== Отрисовка =====
 static void rrect_path(GraphicsPath& p, Rect r, int rad) {
     int d = rad * 2;
     p.AddArc(r.X, r.Y, d, d, 180.0f, 90.0f);
@@ -273,14 +266,12 @@ static void logout() {
     g_field = 0; g_status = L"вы вышли из аккаунта";
 }
 
-// ===== Состояние админки =====
 static std::string g_ch_name, g_ch_desc, g_ch_url, g_ch_img;
 static int g_admin_tab = 0;
 static int g_admin_field = -1;
 static int g_lib_scroll = 0;
 static int g_badge_shape = 0;
 
-// ===== Фон =====
 static void build_bg_cache(int W, int H) {
     if (g_bg_cache) { delete g_bg_cache; g_bg_cache = nullptr; }
     g_bg_cache = new Bitmap(W, H, PixelFormat32bppPARGB);
@@ -289,12 +280,10 @@ static void build_bg_cache(int W, int H) {
     LinearGradientBrush bg(PointF(0,0), PointF(0,(float)H), T().bgTop, T().bgBottom);
     g.FillRectangle(&bg, 0, 0, W, H);
 
-    // сетка
     Pen grid(Color(10,255,255,255), 1.0f);
     for (int x = 0; x < W; x += 48) g.DrawLine(&grid, x, 0, x, H);
     for (int y = 0; y < H; y += 48) g.DrawLine(&grid, 0, y, W, y);
 
-    // параллакс-пятна
     int px = g_mouse_parallax_x / 20;
     int py = g_mouse_parallax_y / 20;
 
@@ -339,7 +328,6 @@ static void update_animations() {
     if (g_pulse > 6.283f) g_pulse -= 6.283f;
 }
 
-// ===== Сайдбар =====
 static void draw_sidebar(Graphics& g, int W, int H) {
     rrect(g, Rect(0, 0, 160, H), 0, Color(255, 8, 5, 14));
     Pen div(Color(30, 255,255,255), 1.0f);
@@ -363,7 +351,6 @@ static void draw_sidebar(Graphics& g, int W, int H) {
             int a = (int)(90 + 30 * p);
             rrect(g, row, 8, Color(a, T().accent.GetR(), T().accent.GetG(), T().accent.GetB()));
             outline(g, row, 8, Color(160, T().accent.GetR(), T().accent.GetG(), T().accent.GetB()), 1.0f);
-            // левая полоска
             rrect(g, Rect(row.X, row.Y, 3, row.Height), 2, T().accent);
         } else {
             rrect(g, row, 8, Color((BYTE)(10 + 40*hov), 255,255,255));
@@ -397,7 +384,6 @@ static void draw_topbar(Graphics& g, int W) {
     g.DrawLine(&wp, 1060, 26, 1052, 34);
 }
 
-// ===== Главная =====
 static void draw_home(Graphics& g, int W, int H) {
     float pa = g_panel_anim;
     float ease = 1.0f - (1.0f - pa)*(1.0f - pa);
@@ -461,7 +447,6 @@ static void draw_home(Graphics& g, int W, int H) {
     }
 }
 
-// ===== Библиотека =====
 static void draw_library(Graphics& g, int W, int H) {
     Font fSec(&FontFamily(L"Segoe UI"), 18, FontStyleBold, UnitPixel);
     txt(g, L"Библиотека", fSec, 184, 60, T().textMain);
@@ -512,16 +497,12 @@ static void draw_library(Graphics& g, int W, int H) {
     }
 }
 
-// ===== Рисование значка =====
 static void draw_badge_shape(Graphics& g, Rect r, unsigned int col, int shape, const wchar_t* label) {
     Color c(255, (col>>16)&0xFF, (col>>8)&0xFF, col&0xFF);
-    Color cDim((BYTE)120, (col>>16)&0xFF, (col>>8)&0xFF, col&0xFF);
     if (shape == 0) {
-        // круг
         rrect(g, r, r.Height/2, c);
         outline(g, r, r.Height/2, Color(120,255,255,255), 1.0f);
     } else if (shape == 1) {
-        // ромб
         GraphicsPath p;
         PointF pts[4] = {
             PointF((float)(r.X + r.Width/2), (float)r.Y),
@@ -533,7 +514,6 @@ static void draw_badge_shape(Graphics& g, Rect r, unsigned int col, int shape, c
         SolidBrush b(c); g.FillPath(&b, &p);
         Pen pen(Color(120,255,255,255), 1.0f); g.DrawPath(&pen, &p);
     } else {
-        // шестиугольник
         GraphicsPath p;
         float cx = (float)(r.X + r.Width/2), cy = (float)(r.Y + r.Height/2);
         float rx = r.Width/2, ry = r.Height/2;
@@ -552,7 +532,6 @@ static void draw_badge_shape(Graphics& g, Rect r, unsigned int col, int shape, c
     }
 }
 
-// ===== Админ-панель =====
 static void draw_admin(Graphics& g, int W, int H) {
     Font fSec(&FontFamily(L"Segoe UI"), 18, FontStyleBold, UnitPixel);
     txt(g, L"Админ-панель", fSec, 184, 60, T().textMain);
@@ -649,7 +628,6 @@ static void draw_admin(Graphics& g, int W, int H) {
         glow_button(g, addBtn, 10, T().accent, T().accentDim, 0.0f, T().accentGlow);
         txt_center(g, L"ДОБАВИТЬ ЗНАЧОК", fTab, (float)(addBtn.X+110), (float)(addBtn.Y+13), Color(255,255,255,255));
 
-        // Превью
         Rect prev(450, 290, 120, 40);
         rrect(g, prev, 8, Color(18,255,255,255));
         outline(g, prev, 8, T().panelBorder, 1.0f);
@@ -674,7 +652,6 @@ static void draw_admin(Graphics& g, int W, int H) {
     }
 }
 
-// ===== Профиль с кастомизацией =====
 static void draw_nick_with_effect(Graphics& g, const std::wstring& nick, Font& f, float x, float y, int effect) {
     switch (effect) {
         case 0:
@@ -720,7 +697,6 @@ static void draw_profile(Graphics& g, int W, int H) {
     Rect card(180, 96, 640, 560);
     panel_card(g, card, 14, true);
 
-    // Баннер профиля
     Rect banner(196, 112, 608, 70);
     rrect(g, banner, 10, Color(40, T().accent.GetR(), T().accent.GetG(), T().accent.GetB()));
     outline(g, banner, 10, T().panelBorder, 1.0f);
@@ -728,7 +704,6 @@ static void draw_profile(Graphics& g, int W, int H) {
     std::wstring st = to_ws(std::string(g_profile.status_text));
     txt(g, st.empty() ? L"статус не задан" : st.c_str(), fBanner, 210, 138, Color(255,255,255,255));
 
-    // Аватар
     Rect av(200, 196, 72, 72);
     Color avatarColors[5] = {
         Color(255,150,80,255), Color(255,80,180,255), Color(255,80,200,180),
@@ -753,7 +728,6 @@ static void draw_profile(Graphics& g, int W, int H) {
     std::wstring init = un.empty() ? L"?" : un.substr(0, 1);
     txt_center(g, init.c_str(), fAv, (float)(av.X+36), (float)(av.Y+18), Color(255,255,255,255));
 
-    // Ник с эффектом
     Font fName(&FontFamily(L"Segoe UI"), 18, FontStyleBold, UnitPixel);
     draw_nick_with_effect(g, un.empty() ? L"Гость" : un, fName, 288, 200, g_profile.nick_effect);
 
@@ -761,7 +735,6 @@ static void draw_profile(Graphics& g, int W, int H) {
     txt(g, L"Пользователь", fTiny, 288, 228, T().accent);
     txt(g, L"Баланс: 0 ₽", fTiny, 288, 244, T().textDim);
 
-    // Теги
     int tx = 288;
     for (size_t i = 0; i < g_profile.tags.size() && i < 3; ++i) {
         std::wstring tg = to_ws(std::string(g_profile.tags[i]));
@@ -773,7 +746,6 @@ static void draw_profile(Graphics& g, int W, int H) {
         tx += w + 6;
     }
 
-    // Любимый чит
     txt(g, L"ЛЮБИМЫЙ ЧИТ", fTiny, 200, 292, T().textDim);
     Rect fav(200, 310, 600, 36);
     rrect(g, fav, 8, Color(28,255,255,255));
@@ -781,7 +753,6 @@ static void draw_profile(Graphics& g, int W, int H) {
     std::wstring fv = to_ws(std::string(g_profile.favorite_cheat));
     txt(g, fv.empty() ? L"не выбран" : fv.c_str(), fTiny, 214, 322, T().textMain);
 
-    // Настройки (тумблеры)
     txt(g, L"НАСТРОЙКИ", fTiny, 200, 362, T().textDim);
     struct Toggle { const wchar_t* lbl; bool* val; };
     Toggle toggles[3] = {
@@ -798,10 +769,8 @@ static void draw_profile(Graphics& g, int W, int H) {
         txt(g, toggles[i].lbl, fT, 260, (float)(yy + 3), T().textMain);
     }
 
-    // Кастомизация
     txt(g, L"КАСТОМИЗАЦИЯ", fTiny, 200, 506, T().textDim);
 
-    // Цвет аватара
     txt(g, L"Цвет", fTiny, 200, 530, T().textDim);
     for (int i = 0; i < 5; ++i) {
         Rect c(240 + i*28, 526, 22, 22);
@@ -810,7 +779,6 @@ static void draw_profile(Graphics& g, int W, int H) {
         outline(g, c, 11, g_profile.avatar_color == i ? Color(255,255,255,255) : Color(80,255,255,255), 2.0f);
     }
 
-    // Рамка
     txt(g, L"Рамка", fTiny, 200, 562, T().textDim);
     const wchar_t* frames[3] = { L"Тонкая", L"Двойная", L"Свечение" };
     for (int i = 0; i < 3; ++i) {
@@ -821,7 +789,6 @@ static void draw_profile(Graphics& g, int W, int H) {
         txt_center(g, frames[i], fB, (float)(b.X+36), (float)(b.Y+7), Color(255,255,255,255));
     }
 
-    // Эффект ника
     txt(g, L"Ник", fTiny, 200, 594, T().textDim);
     const wchar_t* effects[5] = { L"Обыч.", L"Град.", L"Неон", L"Глитч", L"Золото" };
     for (int i = 0; i < 5; ++i) {
@@ -832,7 +799,6 @@ static void draw_profile(Graphics& g, int W, int H) {
         txt_center(g, effects[i], fB, (float)(b.X+29), (float)(b.Y+7), Color(255,255,255,255));
     }
 
-    // Кнопки
     Rect save(200, 622, 160, 32);
     glow_button(g, save, 8, T().accent, T().accentDim, 0.0f, T().accentGlow);
     Font fBtn(&FontFamily(L"Segoe UI"), 11, FontStyleBold, UnitPixel);
@@ -850,7 +816,6 @@ static void draw_status(Graphics& g, int W, int H) {
     txt_center(g, g_status.c_str(), fTiny, (float)W/2, (float)(H-24), T().accent);
 }
 
-// ===== Логин =====
 static void draw_login(Graphics& g, int W, int H) {
     Font fBig(&FontFamily(L"Segoe UI"), 26, FontStyleBold, UnitPixel);
     txt_center(g, g_reg ? L"Регистрация" : L"С возвращением", fBig, (float)W/2, 90, T().textMain);
