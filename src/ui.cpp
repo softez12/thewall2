@@ -75,6 +75,8 @@ const float SIDEBAR = 176.f;
 const float CX = 200.f;             // левая граница контента
 const float CW = 880.f;             // ширина контента
 const int   NAV_COUNT = 7;
+const float NAV_Y0 = 100.f;    // верх первого пункта бокового меню
+const float NAV_STEP = 48.f;   // шаг между пунктами меню
 const int   LIB_ROWS = 5;
 
 enum Screen { S_HOME = 0, S_LIBRARY, S_FAVORITES, S_PROFILE, S_ADMIN, S_SETTINGS, S_ABOUT, S_USER };
@@ -83,7 +85,7 @@ enum Screen { S_HOME = 0, S_LIBRARY, S_FAVORITES, S_PROFILE, S_ADMIN, S_SETTINGS
 
 enum SpotId {
     SP_NAV = 0,            // 0..6
-    SP_MIN = 10, SP_CLOSE, SP_THEME_BTN,
+    SP_MIN = 10, SP_CLOSE, SP_THEME_BTN, SP_TOP_USER,   // 13 — аватарка/имя в шапке
     SP_LAUNCH = 20, SP_MODE,
     SP_QUICK = 22,         // 22..24
     SP_INJ_START = 26, SP_INJ_MODE = 27,  // 27..28
@@ -912,12 +914,13 @@ void open_url(const std::wstring& url) {
 
 void layout_chrome() {
     if (!g_logged) return;
-    for (int i = 0; i < NAV_COUNT; ++i) set_spot(SP_NAV + i, R(14.f, 100.f + i * 48.f, 148.f, 40.f));   // между пунктами 8 px, до статистики 16 px
+    for (int i = 0; i < NAV_COUNT; ++i) set_spot(SP_NAV + i, R(14.f, NAV_Y0 + i * NAV_STEP, 148.f, 40.f));   // между пунктами 8 px, до статистики 16 px
 
     int cx = VW - 42;
     set_spot(SP_MIN, R((float)(cx - 76), 12.f, 32.f, 26.f));
     set_spot(SP_CLOSE, R((float)(cx - 34), 12.f, 32.f, 26.f));
     set_spot(SP_THEME_BTN, R(14.f, 588.f, 148.f, 52.f));
+    set_spot(SP_TOP_USER, R((float)VW - 42.f - 76.f - 214.f, 9.f, 206.f, 30.f));
 }
 
 void layout_login() {
@@ -1197,7 +1200,8 @@ float g_frame_ema = 16.f;   // средняя длительность кадр�
 int desired_frame_ms() {
     // заставка идёт на 30 кадров в секунду: для загрузчика этого достаточно, нагрузка вдвое ниже
     if (!g_intro_off) return 33;
-    float nav_target = 112.f + (g_logged ? (float)g_screen * 46.f : 0.f);
+    const int nav_now = (g_screen == S_USER) ? (int)S_PROFILE : (int)g_screen;
+    float nav_target = NAV_Y0 + (g_logged ? (float)nav_now * NAV_STEP : 0.f);
     bool busy = !g_intro_off ||
                 std::fabs(g_page - 1.f) > 0.002f ||
                 std::fabs(g_login - 1.f) > 0.002f ||
@@ -1231,8 +1235,8 @@ void update_spot_hover() {
 void update_animations() {
     // плавный ползунок меню
     int navIdx = (g_screen == S_USER) ? S_PROFILE : (int)g_screen;
-    float targetY = 112.f + (float)navIdx * 46.f;
-    if (!g_logged) targetY = 112.f;
+    float targetY = NAV_Y0 + (float)navIdx * NAV_STEP;
+    if (!g_logged) targetY = NAV_Y0;
     g_nav_ind = A(g_nav_ind, targetY, 14.f);
 
     // переход страницы
@@ -3604,14 +3608,18 @@ void draw_topbar(Graphics& g) {
 
     // пользователь
     if (g_logged && g_acc.valid) {
-        R user(VW - 42.f - 76.f - 214.f, 9.f, 206.f, 30.f);
-        draw::fill_round(g, user, 15.f, th::with_alpha(g_T.overlay, 10));
+        R user = spot_rect(SP_TOP_USER);
+        float uh = hot(SP_TOP_USER);
+        draw::fill_round(g, user, 15.f, th::with_alpha(g_T.overlay, (int)(10 + 16 * uh)));
         avatar(g, R(user.x + 4.f, user.y + 4.f, 22.f, 22.f), W(g_acc.username),
-               g_profile.avatar_color, g_profile.avatar_frame, p);
+               g_profile.avatar_color, g_profile.avatar_frame, p,
+               g_profile.avatar_image, g_profile.avatar_shape, g_profile.avatar_glow);
+        // имя слева (с обрезкой), роль — у правого края, с заметным зазором
+        const float nameW = 96.f;
         draw::text_px(g, W(g_acc.username), 10, true,
-                      R(user.x + 34.f, user.y, 120.f, user.h), g_T.textMain);
+                      R(user.x + 34.f, user.y, nameW, user.h), g_T.textMain);
         if (is_admin_user())
-            pill(g, R(user.x + 34.f, user.y + 17.f, 50.f, 11.f), L"ADMIN", g_T.accent,
+            pill(g, R(user.right() - 62.f, user.cy() - 6.f, 52.f, 12.f), L"ADMIN", g_T.accent,
                  th::with_alpha(g_T.accent, 40), 7, true);
     }
 
@@ -6725,6 +6733,16 @@ void on_click(float x, float y) {
     if (spot_hit(SP_CLOSE, x, y)) { PostMessageW(g_hwnd, WM_CLOSE, 0, 0); return; }
     if (spot_hit(SP_MIN, x, y)) { ShowWindow(g_hwnd, SW_MINIMIZE); return; }
     if (spot_hit(SP_THEME_BTN, x, y)) { g_theme_popup = true; return; }
+    if (g_logged && spot_hit(SP_TOP_USER, x, y)) {
+        if (g_screen == S_PROFILE) return;
+        if (g_screen == S_USER) g_view_user.clear();
+        save_profile_silent();
+        g_screen = S_PROFILE;
+        g_page = 0.f;
+        g_last_screen = g_screen;
+        reload_profile();
+        return;
+    }
 
     for (int i = 0; i < NAV_COUNT; ++i) {
         if (!spot_hit(SP_NAV + i, x, y)) continue;
