@@ -7444,9 +7444,8 @@ void UI::render(HDC hdc) {
     g_time += dt;
     g_dt = dt;
     g_frame_ema = g_frame_ema * 0.9f + dt * 1000.f * 0.1f;
-    // облегчённый режим с гистерезисом: включается при медленных кадрах, выключается, когда кадры быстрые
-    if (!draw::lite_mode() && g_frame_ema > 24.f) draw::lite_mode() = true;
-    else if (draw::lite_mode() && g_frame_ema < 15.f) draw::lite_mode() = false;
+    // облегчённый режим выключен: весь визуал сохраняется (свечения и тени — полностью)
+    draw::lite_mode() = false;
     bool animations = g_logged ? g_profile.enable_animations : true;
     g_dt_anim = animations ? dt : 0.f;
     g_time_anim = animations ? g_time : 0.f;
@@ -7465,7 +7464,8 @@ void UI::render(HDC hdc) {
     const int wcw = std::max<LONG>(1, rcClient.right - rcClient.left);
     const int wch = std::max<LONG>(1, rcClient.bottom - rcClient.top);
     const double wpx = (double)wcw * (double)wch;
-    const float rs = wpx > 1.6e6 ? (float)std::sqrt(1.6e6 / wpx) : 1.f;
+    const float rs = 1.f;   // полное разрешение: весь визуал без уменьшения (было: ограничение до ~1.6 Мп)
+    (void)wpx;
     int cw = std::max(1, (int)std::lround(wcw * rs));
     int ch = std::max(1, (int)std::lround(wch * rs));
     float scale = std::min((float)cw / (float)VW, (float)ch / (float)VH);
