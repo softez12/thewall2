@@ -128,6 +128,7 @@ enum SpotId {
     SP_SET_FOLDER = 144, SP_SET_RESET, SP_SET_TEST, SP_SET_LAUNCH,
     SP_SET_UI = 150,          // 150..158 — стиль интерфейса (3 ряда по 3)
     SP_ABOUT_LINK = 690,   // 690..691 (раньше 150 пересекалось с SP_SET_UI)
+    SP_PERF = 692,         // 692 — переключатель «Скорость» в карточке «Интерфейс»
     SP_QUICK_N = 3,
     SP_ONLINE_N = 5,
     // редактор «Своей» темы
@@ -1181,6 +1182,7 @@ void layout_settings() {
         for (int i = 0; i < 3; ++i)
             set_spot(ui_seg_spot(r, i), R(376.f + i * 62.f, 496.f + r * 26.f, 58.f, 20.f));   // строки через 26 px
     set_spot(SP_SET_LAUNCH, R(672.f, 536.f, 384.f, 44.f));
+    set_spot(SP_PERF, R(CX + 432.f - 22.f - 170.f, 310.f, 170.f, 24.f));
     set_spot(SP_SET_FOLDER, R(222.f, 606.f, 122.f, 28.f));   // три кнопки в один ряд
     set_spot(SP_SET_RESET, R(355.f, 606.f, 122.f, 28.f));
     set_spot(SP_GUI_OPEN, R(488.f, 606.f, 122.f, 28.f));
@@ -2966,6 +2968,7 @@ float g_fx_t = 0.f;
 
 bool scene_fx_enabled() {
     if (g_safe_mode || !g_profile.enable_animations) return false;
+    if (g_profile.perf_level >= 2) return false;   // максимум скорости: без частиц
     int k = g_T.pattern;
     return k == 1 || k == 2 || k == 3 || k == 5 || k == 6;
 }
@@ -5207,6 +5210,17 @@ void draw_settings(Graphics& g) {
                     sw, g_sw[i], *rows[i].value, hot(SP_SET_ROW + i));
     }
 
+    {
+        // переключатель скорости: полный визуал / быстро / максимум
+        static const wchar_t* kPerfNames[3] = { L"Полная", L"Быстро", L"Максимум" };
+        R pb = spot_rect(SP_PERF);
+        float ph = hot(SP_PERF);
+        draw::fill_round(g, pb, 12.f, th::with_alpha(g_T.overlay, (int)(10 + 18 * ph)));
+        draw::stroke_round(g, pb, 12.f, th::with_alpha(g_T.border, (int)(80 + 70 * ph)), 1.f);
+        std::wstring label = std::wstring(L"Скорость: ") + kPerfNames[g_profile.perf_level % 3];
+        draw::text_px(g, label.c_str(), 8, true, pb,
+                      th::mix(th::with_alpha(g_T.textMain, 220), g_T.accent, ph), AX::Center);
+    }
     draw::hairline(g, beh.x + 22.f, 466.f, beh.right() - 22.f, 466.f,
                    th::with_alpha(g_T.overlay, 16));
     draw::text_px(g, L"СТИЛЬ ИНТЕРФЕЙСА", 8, true, R(beh.x + 22.f, 476.f, 200.f, 12.f),
@@ -7183,6 +7197,13 @@ void on_click(float x, float y) {
             if (spot_hit(SP_SET_MODE + i, x, y)) { set_mode(i == 0 ? InjectMode::Auto : InjectMode::ManualMap); return; }
         }
         if (spot_hit(SP_SET_TEST, x, y)) { Api::probe_server(); return; }
+        if (spot_hit(SP_PERF, x, y)) {
+            g_profile.perf_level = (g_profile.perf_level + 1) % 3;
+            save_profile_silent();
+            toast(g_profile.perf_level == 0 ? L"полный визуал" : (g_profile.perf_level == 1
+                  ? L"быстрый режим: проще свечения и тени" : L"максимум скорости: без частиц"));
+            return;
+        }
         for (int r = 0; r < 4; ++r)
             for (int i = 0; i < 3; ++i)
                 if (spot_hit(ui_seg_spot(r, i), x, y)) {
@@ -7445,7 +7466,7 @@ void UI::render(HDC hdc) {
     g_dt = dt;
     g_frame_ema = g_frame_ema * 0.9f + dt * 1000.f * 0.1f;
     // облегчённый режим выключен: весь визуал сохраняется (свечения и тени — полностью)
-    draw::lite_mode() = false;
+    draw::lite_mode() = g_profile.perf_level >= 1;
     bool animations = g_logged ? g_profile.enable_animations : true;
     g_dt_anim = animations ? dt : 0.f;
     g_time_anim = animations ? g_time : 0.f;

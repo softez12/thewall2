@@ -56,6 +56,7 @@ Profile::Data Profile::load(const std::wstring& user) {
         else if (k == "ui_radius") d.ui_radius = to_int(v, 1);
         else if (k == "ui_glass") d.ui_glass = to_int(v, 1);
         else if (k == "ui_glow") d.ui_glow = to_int(v, 1);
+        else if (k == "perf_level") d.perf_level = to_int(v, 0);
         else if (k == "accent_pref") d.accent_pref = to_int(v, 0);
         else if (k == "bg_intensity") d.bg_intensity = to_int(v, 1);
         else if (k == "theme_pref") d.theme_pref = v;
@@ -103,6 +104,7 @@ bool Profile::save(const std::wstring& user, const Data& d) {
     body += "ui_radius=" + std::to_string(d.ui_radius) + "\n";
     body += "ui_glass=" + std::to_string(d.ui_glass) + "\n";
     body += "ui_glow=" + std::to_string(d.ui_glow) + "\n";
+    body += "perf_level=" + std::to_string(d.perf_level) + "\n";
     body += "accent_pref=" + std::to_string(d.accent_pref) + "\n";
     body += "bg_intensity=" + std::to_string(d.bg_intensity) + "\n";
     body += "theme_pref=" + d.theme_pref + "\n";
