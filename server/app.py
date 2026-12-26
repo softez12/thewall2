@@ -89,7 +89,7 @@ def save_users(users):
 
 
 PROFILES_FILE = os.environ.get("PROFILES_FILE", os.path.join(os.path.dirname(os.path.abspath(USERS_FILE)), "profiles.json"))
-PROFILE_MAX_BYTES = 8 * 1024 * 1024
+PROFILE_MAX_BYTES = 40 * 1024 * 1024
 
 
 def load_profiles():

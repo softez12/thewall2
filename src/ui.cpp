@@ -792,7 +792,11 @@ void apply_remote_profile(const std::string& name, int code, const std::string& 
     bool own = g_acc.valid && name == g_acc.username;
     if (own) {
         if (code == 200) {
-            g_profile = Profile::from_remote(text, W(name));
+            Profile::Data r = Profile::from_remote(text, W(name));
+            // на сервере картинки может не быть (например, она была больше лимита) — оставляем свою локальную
+            if (r.avatar_image.empty()) r.avatar_image = g_profile.avatar_image;
+            if (r.banner_image.empty()) r.banner_image = g_profile.banner_image;
+            g_profile = r;
             Profile::save(W(name), g_profile);
             reload_profile();
         } else if (code == 404) {
@@ -801,7 +805,10 @@ void apply_remote_profile(const std::string& name, int code, const std::string& 
         }
     }
     if (g_screen == S_USER && g_view_user == W(name) && code == 200) {
-        g_view_data = Profile::from_remote(text, W(name));
+        Profile::Data r = Profile::from_remote(text, W(name));
+        if (r.avatar_image.empty()) r.avatar_image = g_view_data.avatar_image;
+        if (r.banner_image.empty()) r.banner_image = g_view_data.banner_image;
+        g_view_data = r;
     }
 }
 
@@ -3612,6 +3619,33 @@ icons::Id nav_icon(int i) {
 
 // ============================== сайдбар ==============================
 
+// логотип TW из ресурса RCDATA (IDR_TW_LOGO), грузится один раз
+Bitmap* tw_logo() {
+    static Bitmap* logo = nullptr;
+    static bool tried = false;
+    if (tried) return logo;
+    tried = true;
+    HMODULE mod = GetModuleHandleW(nullptr);
+    HRSRC res = FindResourceW(mod, MAKEINTRESOURCEW(102), MAKEINTRESOURCEW(10));
+    if (!res) return nullptr;
+    HGLOBAL mem = LoadResource(mod, res);
+    if (!mem) return nullptr;
+    void* data = LockResource(mem);
+    DWORD size = SizeofResource(mod, res);
+    if (!data || !size) return nullptr;
+    HGLOBAL copy = GlobalAlloc(GMEM_MOVEABLE, size);
+    if (!copy) return nullptr;
+    memcpy(GlobalLock(copy), data, size);
+    GlobalUnlock(copy);
+    IStream* st = nullptr;
+    if (CreateStreamOnHGlobal(copy, TRUE, &st) != S_OK || !st) return nullptr;
+    Bitmap* b = new Bitmap(st);
+    st->Release();
+    if (b->GetLastStatus() != Ok) { delete b; return nullptr; }
+    logo = b;
+    return logo;
+}
+
 void draw_sidebar(Graphics& g) {
     // панель: при «блюр везде» — стекло поверх размытого фона
     if (g_gui.blur_all) {
@@ -3628,16 +3662,21 @@ void draw_sidebar(Graphics& g) {
     Pen ep(&edge, 1.f);
     g.DrawLine(&ep, SIDEBAR - 0.5f, 0.f, SIDEBAR - 0.5f, (float)VH);
 
-    // логотип
+    // логотип: TW из ресурса (resources/tw_logo.png); если ресурс не загрузился — прежняя молния
     R mark(16.f, 22.f, 36.f, 36.f);
-    float pulse = anim::breathe(g_time_anim * 0.9f);
-    GraphicsPath mp;
-    draw::round_path(mp, mark, 11.f);
-    LinearGradientBrush mb(PointF(mark.x, mark.y), PointF(mark.right(), mark.bottom()),
-                           g_T.accent, g_T.accent2);
-    g.FillPath(&mb, &mp);
-    draw::glow(g, mark, 11.f, g_T.accent, (0.35f + 0.25f * pulse) * g_T.glow / 100.f, 3);
-    icons::draw(g, icons::Id::Bolt, mark.inset(8.f), Color(255, 255, 255, 255), 2.0f, true);
+    if (Bitmap* lg = tw_logo()) {
+        g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
+        g.DrawImage(lg, RectF(mark.x, mark.y, mark.w, mark.h));
+    } else {
+        float pulse = anim::breathe(g_time_anim * 0.9f);
+        GraphicsPath mp;
+        draw::round_path(mp, mark, 11.f);
+        LinearGradientBrush mb(PointF(mark.x, mark.y), PointF(mark.right(), mark.bottom()),
+                               g_T.accent, g_T.accent2);
+        g.FillPath(&mb, &mp);
+        draw::glow(g, mark, 11.f, g_T.accent, (0.35f + 0.25f * pulse) * g_T.glow / 100.f, 3);
+        icons::draw(g, icons::Id::Bolt, mark.inset(8.f), Color(255, 255, 255, 255), 2.0f, true);
+    }
 
     draw::text_px(g, L"THE WALL", 14, true, R(60.f, 22.f, 104.f, 22.f), g_T.textMain);
     draw::text_px(g, L"LOADER v3", 8, false, R(60.f, 42.f, 110.f, 16.f),
@@ -4623,6 +4662,24 @@ void draw_user_profile(Graphics& g) {
     ghost_button(g, spot_rect(SP_USER_BACK), L"Назад", hot(SP_USER_BACK), icons::Id::Home);
 }
 
+// Единая плашка-выбор (рамка, фон, свечение, интенсивность, эффект ника):
+// выбранная — заливка акцентом, подпись контрастная к заливке (тёмная на светлом акценте, белая на тёмном).
+void draw_chip(Graphics& g, const R& b, const wchar_t* text, bool sel, float h, float rad, float px,
+               const R* textRect = nullptr, float a = 1.f) {
+    Color acc = g_T.accent;
+    float lum = (0.299f * acc.GetR() + 0.587f * acc.GetG() + 0.114f * acc.GetB()) / 255.f;
+    if (sel) {
+        draw::fill_round(g, b, rad, th::with_alpha(acc, (int)(235 * a)));
+        draw::stroke_round(g, b, rad, th::with_alpha(acc, (int)(255 * a)), 1.f);
+    } else {
+        draw::fill_round(g, b, rad, th::with_alpha(g_T.overlay, (int)((10 + 18 * h) * a)));
+        draw::stroke_round(g, b, rad, th::with_alpha(g_T.border, (int)((80 + 60 * h) * a)), 1.f);
+    }
+    Color txt = sel ? (lum > 0.6f ? Color(255, 22, 16, 12) : Color(255, 255, 255, 255))
+                    : th::with_alpha(th::mix(g_T.textDim, g_T.textMain, h), (int)(255 * a));
+    draw::text_px(g, text, px, true, textRect ? *textRect : b, txt, AX::Center);
+}
+
 void draw_profile(Graphics& g) {
     R left(CX, 64.f, 328.f, 572.f);
     R right(552.f, 64.f, 528.f, 572.f);
@@ -4829,12 +4886,7 @@ void draw_profile(Graphics& g) {
         R b = spot_rect(SP_PROF_NICK + i);
         bool sel = g_profile.nick_effect == i;
         float h = hot(SP_PROF_NICK + i);
-        draw::fill_round(g, b, 8.f, sel ? th::with_alpha(g_T.accent, 60)
-                                        : th::with_alpha(g_T.overlay, (int)(8 + 16 * h)));
-        draw::stroke_round(g, b, 8.f, sel ? th::with_alpha(g_T.accent, 180)
-                                          : th::with_alpha(g_T.border, (int)(70 + 60 * h)), 1.f);
-        draw::text_px(g, effects[i], 8, true, b,
-                      sel ? Color(255, 255, 255, 255) : th::mix(g_T.textDim, g_T.textMain, h), AX::Center);
+        draw_chip(g, b, effects[i], sel, h, 8.f, 8.f);
     }
 
     // фон карточки
@@ -4844,12 +4896,7 @@ void draw_profile(Graphics& g) {
         R b = spot_rect(SP_PROF_BG + i);
         bool sel = (g_profile.bg_style % 3) == i;
         float h = hot(SP_PROF_BG + i);
-        draw::fill_round(g, b, 8.f, sel ? th::with_alpha(g_T.accent, 60)
-                                        : th::with_alpha(g_T.overlay, (int)(8 + 16 * h)));
-        draw::stroke_round(g, b, 8.f, sel ? th::with_alpha(g_T.accent, 180)
-                                          : th::with_alpha(g_T.border, (int)(70 + 60 * h)), 1.f);
-        draw::text_px(g, bgs[i], 8, true, b,
-                      sel ? Color(255, 255, 255, 255) : th::mix(g_T.textDim, g_T.textMain, h), AX::Center);
+        draw_chip(g, b, bgs[i], sel, h, 8.f, 8.f);
     }
 
     // правая колонка
@@ -4860,12 +4907,7 @@ void draw_profile(Graphics& g) {
         R b = spot_rect(SP_PROF_FRAME + i);
         bool sel = g_profile.avatar_frame == i;
         float h = hot(SP_PROF_FRAME + i);
-        draw::fill_round(g, b, 8.f, sel ? th::with_alpha(g_T.accent, 60)
-                                        : th::with_alpha(g_T.overlay, (int)(8 + 16 * h)));
-        draw::stroke_round(g, b, 8.f, sel ? th::with_alpha(g_T.accent, 180)
-                                          : th::with_alpha(g_T.border, (int)(70 + 60 * h)), 1.f);
-        draw::text_px(g, frames[i], 7, true, b,
-                      sel ? Color(255, 255, 255, 255) : th::mix(g_T.textDim, g_T.textMain, h), AX::Center);
+        draw_chip(g, b, frames[i], sel, h, 8.f, 7.f);
     }
 
     // форма аватара
@@ -4894,12 +4936,7 @@ void draw_profile(Graphics& g) {
         R b = spot_rect(SP_PROF_GLOW + i);
         bool sel = g_profile.avatar_glow == i;
         float h = hot(SP_PROF_GLOW + i);
-        draw::fill_round(g, b, 8.f, sel ? th::with_alpha(g_T.accent, 60)
-                                        : th::with_alpha(g_T.overlay, (int)(8 + 16 * h)));
-        draw::stroke_round(g, b, 8.f, sel ? th::with_alpha(g_T.accent, 180)
-                                          : th::with_alpha(g_T.border, (int)(70 + 60 * h)), 1.f);
-        draw::text_px(g, glows[i], 8, true, b,
-                      sel ? Color(255, 255, 255, 255) : th::mix(g_T.textDim, g_T.textMain, h), AX::Center);
+        draw_chip(g, b, glows[i], sel, h, 8.f, 8.f);
     }
 
     // своя аватарка из файла
@@ -6771,13 +6808,7 @@ void draw_theme_popup(Graphics& g) {
         R b = spot_rect(SP_SET_INTENSITY + i);
         bool sel = (g_bg_intensity == i);
         float h = hot(SP_SET_INTENSITY + i);
-        draw::fill_round(g, b, 10.f, th::with_alpha(sel ? g_T.accent : g_T.overlay,
-                                                   (int)((sel ? 60 : 10 + 16 * h) * a)));
-        draw::stroke_round(g, b, 10.f, sel ? th::with_alpha(g_T.accent, (int)(200 * a))
-                                           : th::with_alpha(g_T.border, (int)((70 + 50 * h) * a)), 1.f);
-        draw::text_px(g, ints[i], 8, true, b,
-                      sel ? th::with_alpha(Color(255, 255, 255, 255), (int)(255 * a))
-                          : th::with_alpha(th::mix(g_T.textDim, g_T.textMain, h), (int)(255 * a)), AX::Center);
+        draw_chip(g, b, ints[i], sel, h, 10.f, 8.f, nullptr, a);
     }
 }
 

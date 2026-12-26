@@ -194,7 +194,7 @@ std::string Profile::to_remote(const Data& d) {
         if (path.empty()) return;
         std::string bytes;
         if (!io::read_all(io::to_wide(path), bytes) || bytes.empty()) return;
-        if (bytes.size() > 4u * 1024u * 1024u) return;   // слишком большую картинку не шлём
+        if (bytes.size() > 12u * 1024u * 1024u) return;  // совсем большую картинку не шлём
         t += std::string(key) + "=" + b64_encode(bytes) + "\n";
     };
     add_img(d.avatar_image, "avatar_b64");
