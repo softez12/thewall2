@@ -912,6 +912,15 @@ void do_login() {
         finish_login();
         return;
     }
+    // аккаунт есть только на этом компьютере (сервер не принял регистрацию раньше):
+    // пароль верный локально — досоздаём аккаунт на сервере, чтобы он попал в списки
+    if (serr == "аккаунт не найден на сервере" && Auth::login(g_user, g_pass)) {
+        std::string remail = Auth::current().email, rerr;
+        if (Api::server_register(u8, p8, remail, rerr)) toast(L"аккаунт отправлен на сервер");
+        else toast(L"вход локально: сервер не принял аккаунт (" + W(rerr) + L")", false);
+        finish_login();
+        return;
+    }
     toast(net_fail(serr) ? W(Auth::last_error()) : W(serr), false);
 }
 
