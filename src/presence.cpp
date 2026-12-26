@@ -82,7 +82,8 @@ std::vector<Peer> fetch() {
     std::wstring d = dir();
     WIN32_FIND_DATAW fd{};
     HANDLE h = FindFirstFileW((d + L"\\*.txt").c_str(), &fd);
-    if (h == INVALID_HANDLE_VALUE) return out;
+    // если локальных файлов нет, всё равно берём список с сервера (раньше здесь был выход без слияния)
+    if (h != INVALID_HANDLE_VALUE) {
     do {
         if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
         std::wstring name = fd.cFileName;
@@ -112,6 +113,7 @@ std::vector<Peer> fetch() {
         out.push_back(p);
     } while (FindNextFileW(h, &fd));
     FindClose(h);
+    }
 
     // слияние со списком сервера: "user|online|favorite|epoch"
     {
