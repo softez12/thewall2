@@ -1471,6 +1471,18 @@ void update_animations() {
         }
     }
 
+    // список читов с сервера: раз в минуту, тихо — новые читы админа появляются без перезахода
+    {
+        static float s_cheat_timer = 0.f;
+        if (g_logged && Api::has_server() && Api::auto_sync()) {
+            s_cheat_timer += g_dt;
+            if (s_cheat_timer > 60.f) {
+                s_cheat_timer = 0.f;
+                Api::request_pull(true);
+            }
+        }
+    }
+
     // сервер: результаты фоновых запросов
     int apiEvent = Api::tick();
     if (apiEvent) toast(Api::event_text(), apiEvent != 3);

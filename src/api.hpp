@@ -29,7 +29,7 @@ bool server_register(const std::string& user, const std::string& pass,
 bool server_login(const std::string& user, const std::string& pass,
                   std::string& email, std::string& err);
 
-void request_pull();     // скачать список с сервера (сливается с локальным)
+void request_pull(bool silent = false);   // silent: без уведомлений и статуса (регулярное обновление)     // скачать список с сервера (сливается с локальным)
 void request_push();     // отправить локальный список на сервер (полная замена)
 
 // Поштучная работа с сервером: чужие читы не затираются.

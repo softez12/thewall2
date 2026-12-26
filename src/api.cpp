@@ -35,6 +35,7 @@ std::atomic<int> g_event{0};
 std::wstring g_event_text;
 std::string g_pull_body;
 bool g_pull_ready = false;
+bool g_pull_silent = false;   // ответ на тихий запрос: без уведомления
 std::thread g_thr;
 
 std::wstring config_path() { return io::appdata_dir() + L"\\server.txt"; }
@@ -311,13 +312,13 @@ void remove_cheat(const std::string& id) {
     }).detach();
 }
 
-void request_pull() {
+void request_pull(bool silent) {
     if (!has_server()) return;
     if (g_api_missing.load()) return;
     if (g_state.load() == 1) return;
     g_state = 1;
-    set_status(L"скачиваем список с сервера…");
-    launch([] {
+    if (!silent) set_status(L"скачиваем список с сервера…");
+    launch([silent] {
         DWORD code = 0;
         std::wstring err;
         std::string body = http_call(L"GET", L"/api/cheats", "", code, err);
@@ -325,6 +326,7 @@ void request_pull() {
         if (code >= 200 && code < 300 && !body.empty()) {
             g_pull_body = body;
             g_pull_ready = true;
+            g_pull_silent = silent;
             g_state = 2;
             g_status = L"список получен";
         } else {
@@ -334,8 +336,10 @@ void request_pull() {
                 g_status = L"на сервере нет /api/cheats — там запущен не server/app.py";
             } else
                 g_status = err.empty() ? (L"ошибка сервера: " + std::to_wstring(code)) : err;
-            g_event_text = g_status;
-            g_event = 3;
+            if (!silent) {
+                g_event_text = g_status;
+                g_event = 3;
+            }
         }
     });
 }
@@ -611,6 +615,7 @@ void probe_server() {
 
 int tick() {
     bool pulled = false;
+    bool silent = false;
     std::string body;
     {
         std::lock_guard<std::mutex> lk(g_mx);
@@ -618,6 +623,7 @@ int tick() {
             g_pull_ready = false;
             body = g_pull_body;
             g_pull_body.clear();
+            silent = g_pull_silent;
             pulled = true;
         }
     }
@@ -642,6 +648,7 @@ int tick() {
             }
             Cheats::replace_all(merged);
             upload_cheats(missing);   // свои — на сервер, чужое не трогаем
+            if (silent) return 0;   // регулярное обновление — без уведомления
             {
                 std::lock_guard<std::mutex> lk(g_mx);
                 g_event_text = L"библиотека: " + std::to_wstring(merged.size()) +
