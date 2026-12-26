@@ -101,6 +101,13 @@ bool grant(const std::wstring& u, const std::wstring& id) {
     return true;
 }
 
+bool set_local(const std::wstring& u, const std::vector<std::wstring>& ids) {
+    if (u.empty()) return false;
+    std::string body;
+    for (const auto& b : ids) body += io::to_utf8(b) + "\n";
+    return io::write_all(file_for(u), body);
+}
+
 bool revoke(const std::wstring& u, const std::wstring& id) {
     auto cur = for_user(u);
     auto it = std::remove(cur.begin(), cur.end(), id);

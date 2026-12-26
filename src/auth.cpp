@@ -147,6 +147,10 @@ void Auth::forget_session() { io::write_all(session_file(), ""); }
 
 void Auth::clear_session() { g_current = Account{}; }
 Account Auth::current() { return g_current; }
+std::string Auth::current_pass_hash() {
+    if (!g_current.valid) return std::string();
+    return read_pairs(user_file(g_current.username))["pass_sha256"];
+}
 std::string Auth::last_error() { return g_last_error; }
 
 std::vector<std::string> Auth::list_users() {

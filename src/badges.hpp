@@ -24,6 +24,8 @@ bool find(const std::wstring& id, Info& out);      // поиск по всем
 std::vector<std::wstring> for_user(const std::wstring& username);
 bool grant(const std::wstring& username, const std::wstring& badge_id);
 bool revoke(const std::wstring& username, const std::wstring& badge_id);
+// записать список значков пользователя локально (кэш с сервера)
+bool set_local(const std::wstring& username, const std::vector<std::wstring>& ids);
 
 } // namespace Badges
 

@@ -318,6 +318,9 @@ std::vector<std::string> g_admin_users;
 std::wstring g_admin_user;
 std::vector<std::wstring> g_admin_user_badges;
 std::vector<int> g_admin_user_counts;
+int g_admin_sel_off = 0;     // прокрутка списка выбора пользователя (значки)
+int g_admin_users_off = 0;   // прокрутка таблицы «Пользователи»
+int g_admin_grant_off = 0;   // прокрутка доступных значков (с какого значка показываем)
 bool g_admin_users_dirty = true;
 
 // 40 смайлов/символов для значков
@@ -743,6 +746,29 @@ void parse_avatar_style(const std::string& style, int& col, int& frame, int& sha
     col = v[0]; frame = v[1]; shape = v[2]; glow = v[3];
 }
 
+// значки на сервер — выдаёт только владелец; подтверждение — хеш его пароля
+void push_badges(const std::string& user) {
+    if (!is_owner()) return;
+    std::vector<std::string> ids;
+    for (const auto& w : Badges::for_user(W(user))) ids.push_back(io::to_utf8(w));
+    Api::badges_push(g_acc.username, Auth::current_pass_hash(), user, ids);
+}
+
+void reload_admin_users();
+// ответ сервера по значкам: кэш пишется локально, экраны обновляются
+void apply_remote_badges(const std::string& name, int code, const std::string& text) {
+    if (code != 200 || name.empty()) return;
+    std::vector<std::wstring> ids;
+    for (const std::string& line : io::lines(text)) {
+        std::string t = io::trim(line);
+        if (!t.empty()) ids.push_back(W(t));
+    }
+    Badges::set_local(W(name), ids);
+    if (g_acc.valid && name == g_acc.username) g_my_badges = Badges::for_user(W(name));
+    if (g_screen == S_USER && g_view_user == W(name)) g_view_badges = Badges::for_user(W(name));
+    if (g_admin_user == W(name)) reload_admin_users();
+}
+
 void reload_profile() {
     g_profile = Profile::load(W(g_acc.username));
     g_my_badges = Badges::for_user(W(g_acc.username));
@@ -774,6 +800,7 @@ void open_user_profile(const std::wstring& user) {
     g_view_data = Profile::load(user);
     g_view_badges = Badges::for_user(user);
     Api::request_profile(io::to_utf8(user));   // свежий профиль с сервера придёт в основном цикле
+    Api::request_badges(io::to_utf8(user));
     g_screen = S_USER;
     g_page = 0.f;
     g_last_screen = S_USER;
@@ -857,6 +884,7 @@ void finish_login() {
     g_field = 0;
     reload_profile();
     Api::request_profile(g_acc.username);   // свой профиль с сервера (картинки, визитка, настройки)
+    Api::request_badges(g_acc.username);     // свои значки с сервера
     Api::load_config();
     if (Api::has_server() && Api::auto_sync()) Api::request_pull();
     Presence::heartbeat(W(g_acc.username), W(g_profile.favorite_cheat), avatar_style_string());
@@ -1122,7 +1150,7 @@ std::vector<std::wstring> admin_granted_ids() {
     return v;
 }
 
-std::vector<R> badge_grant_rects(bool granted) {
+std::vector<R> badge_grant_rects(bool granted, size_t start = 0) {
     std::vector<R> v;
     // чипы компактные (шаг 26 px), строк хватает на все значки: встроенные + свои
     float x = 644.f, y = granted ? 380.f : 470.f;
@@ -1139,8 +1167,11 @@ std::vector<R> badge_grant_rects(bool granted) {
             x += w + 5.f;
         }
     } else {
-        for (const auto& bi : Badges::every()) {
-            if (v.size() >= 30) break;   // SP_ADMIN_GRANT: 30 слотов
+        // start — с какого значка показываем (прокрутка колёсиком); первые start пропускаем
+        const auto all = Badges::every();
+        for (size_t k = start; k < all.size(); ++k) {
+            const auto& bi = all[k];
+            if (v.size() >= 60) break;   // SP_ADMIN_GRANT: 60 слотов (видимых строк меньше — см. ymax)
             float w = 30.f + (float)bi.label.size() * 6.8f + 12.f;
             if (x + w > 1056.f) { x = 644.f; y += 26.f; }
             if (y > ymax) break;
@@ -1205,12 +1236,12 @@ void layout_admin() {
         set_spot(SP_ADMIN_GLYPH + i, R(224.f + col * 44.f, 452.f + row * 36.f, 40.f, 32.f));
     }
 
-    for (int i = 0; i < 8 && i < (int)g_admin_users.size(); ++i)
+    for (int i = 0; i < 8 && g_admin_sel_off + i < (int)g_admin_users.size(); ++i)
         set_spot(SP_ADMIN_USER + i, R(644.f, 180.f + i * 34.f, 412.f, 28.f));   // строки через 34 px
 
     auto granted = badge_grant_rects(true);
     for (size_t i = 0; i < granted.size(); ++i) set_spot(SP_ADMIN_GRANTED + (int)i, granted[i]);
-    auto avail = badge_grant_rects(false);
+    auto avail = badge_grant_rects(false, (size_t)g_admin_grant_off);
     for (size_t i = 0; i < avail.size(); ++i) set_spot(SP_ADMIN_GRANT + (int)i, avail[i]);
 }
 
@@ -1468,6 +1499,29 @@ void update_animations() {
     // сервер: результаты фоновых запросов
     int apiEvent = Api::tick();
     if (apiEvent) toast(Api::event_text(), apiEvent != 3);
+
+    // значки с сервера: свои, открытого профиля и выбранного в админке (раз в 6 с)
+    {
+        static float s_badge_timer = 0.f;
+        int bcode = 0;
+        std::string btext;
+        if (g_acc.valid && Api::take_badges(g_acc.username, bcode, btext)) apply_remote_badges(g_acc.username, bcode, btext);
+        if (g_screen == S_USER && !g_view_user.empty()) {
+            std::string vn = io::to_utf8(g_view_user);
+            if (Api::take_badges(vn, bcode, btext)) apply_remote_badges(vn, bcode, btext);
+        }
+        if (g_screen == S_ADMIN && !g_admin_user.empty()) {
+            std::string an = io::to_utf8(g_admin_user);
+            if (Api::take_badges(an, bcode, btext)) apply_remote_badges(an, bcode, btext);
+        }
+        s_badge_timer += g_dt;
+        if (s_badge_timer > 6.f) {
+            s_badge_timer = 0.f;
+            if (g_acc.valid) Api::request_badges(g_acc.username);
+            if (g_screen == S_USER && !g_view_user.empty()) Api::request_badges(io::to_utf8(g_view_user));
+            if (g_screen == S_ADMIN && !g_admin_user.empty()) Api::request_badges(io::to_utf8(g_admin_user));
+        }
+    }
 
     // профиль с сервера (свой и открытый чужой)
     {
@@ -5003,9 +5057,13 @@ void draw_admin_users(Graphics& g) {
 
     const float y0 = yHead + 30.f, rowH = 26.f;
     const size_t maxRows = 12;
-    for (size_t i = 0; i < rows.size() && i < maxRows; ++i) {
+    const size_t maxOff = rows.size() > maxRows ? rows.size() - maxRows : 0;
+    if (g_admin_users_off < 0) g_admin_users_off = 0;
+    if ((size_t)g_admin_users_off > maxOff) g_admin_users_off = (int)maxOff;
+    const size_t off = (size_t)g_admin_users_off;
+    for (size_t i = off; i < rows.size() && i < off + maxRows; ++i) {
         const Row& r = rows[i];
-        float y = y0 + (float)i * rowH;
+        float y = y0 + (float)(i - off) * rowH;
         if (i % 2 == 1) draw::fill_round(g, R(cx0 - 8.f, y, card_r.w - 32.f, rowH - 2.f), 6.f, th::with_alpha(g_T.overlay, 10));
         draw::text_px(g, W(r.name) + (r.local_only ? L"  · локально" : L""), 10, true,
                       R(cx0, y + 4.f, 210.f, 18.f), g_T.textMain);
@@ -5233,19 +5291,20 @@ void draw_admin(Graphics& g) {
         draw::text_px(g, L"ПОЛЬЗОВАТЕЛЬ", 8, true, R(issue.x + 24.f, issue.y + 40.f, 200.f, 12.f),
                       th::with_alpha(g_T.textDim, 200));
 
-        for (int i = 0; i < 8 && i < (int)g_admin_users.size(); ++i) {
+        for (int i = 0; i < 8 && g_admin_sel_off + i < (int)g_admin_users.size(); ++i) {
+            const std::string& uname = g_admin_users[g_admin_sel_off + i];
             R row = spot_rect(SP_ADMIN_USER + i);
-            bool sel = (W(g_admin_users[i]) == g_admin_user);
+            bool sel = (W(uname) == g_admin_user);
             float h = hot(SP_ADMIN_USER + i);
             draw::fill_round(g, row, 8.f, sel ? th::with_alpha(g_T.accent, 55)
                                               : th::with_alpha(g_T.overlay, (int)(6 + 16 * h)));
             draw::stroke_round(g, row, 8.f, sel ? th::with_alpha(g_T.accent, 170)
                                                 : th::with_alpha(g_T.border, (int)(50 + 50 * h)), 1.f);
             unsigned hsh = 2166136261u;
-            for (char ch2 : g_admin_users[i]) hsh = (hsh ^ (unsigned char)ch2) * 16777619u;
+            for (char ch2 : uname) hsh = (hsh ^ (unsigned char)ch2) * 16777619u;
             draw::fill_round(g, R(row.x + 4.f, row.cy() - 9.f, 18.f, 18.f), 9.f,
                              kAvatarColors[hsh % AVATAR_COLOR_N]);
-            draw::text_px(g, W(g_admin_users[i]), 9, sel, R(row.x + 28.f, row.y, row.w - 70.f, row.h),
+            draw::text_px(g, W(uname), 9, sel, R(row.x + 28.f, row.y, row.w - 70.f, row.h),
                           sel ? g_T.textMain : th::with_alpha(g_T.textMain, 210));
             int cnt = (i < (int)g_admin_user_counts.size()) ? g_admin_user_counts[i] : 0;
             draw::text_px(g, std::to_wstring(cnt), 8, false, R(row.right() - 34.f, row.y, 26.f, row.h),
@@ -5270,11 +5329,11 @@ void draw_admin(Graphics& g) {
 
         draw::text_px(g, L"ВЫДАТЬ ЗНАЧОК (клик по чипу)", 8, true,
                       R(issue.x + 24.f, 448.f, 400.f, 12.f), th::with_alpha(g_T.textDim, 200));
-        auto avail = badge_grant_rects(false);
+        auto avail = badge_grant_rects(false, (size_t)g_admin_grant_off);
         const auto allBadges = Badges::every();
-        for (size_t i = 0; i < avail.size() && i < allBadges.size(); ++i) {
+        for (size_t i = 0; i < avail.size() && g_admin_grant_off + i < allBadges.size(); ++i) {
             R chip = avail[i];
-            const Badges::Info& bi = allBadges[i];
+            const Badges::Info& bi = allBadges[g_admin_grant_off + i];
             bool have = std::find(g_admin_user_badges.begin(), g_admin_user_badges.end(), bi.id)
                         != g_admin_user_badges.end();
             float h = hot(SP_ADMIN_GRANT + (int)i);
@@ -6482,10 +6541,10 @@ bool bm_click(float x, float y) {
         }
         if (g_admin_user.empty()) { toast(L"выберите пользователя", false); return true; }
         if (bm_owned(bi.id)) {
-            Badges::revoke(g_admin_user, bi.id);
+            Badges::revoke(g_admin_user, bi.id); push_badges(io::to_utf8(g_admin_user));
             toast(L"значок снят");
         } else {
-            Badges::grant(g_admin_user, bi.id);
+            Badges::grant(g_admin_user, bi.id); push_badges(io::to_utf8(g_admin_user));
             toast(L"значок выдан");
         }
         reload_admin_users();
@@ -7308,8 +7367,8 @@ void on_click(float x, float y) {
 
             for (int i = 0; i < 8; ++i)
                 if (spot_hit(SP_ADMIN_USER + i, x, y)) {
-                    if (i < (int)g_admin_users.size())
-                        open_badge_modal(W(g_admin_users[i]));   // клик по пользователю — окно значков
+                    if (g_admin_sel_off + i < (int)g_admin_users.size())
+                        open_badge_modal(W(g_admin_users[g_admin_sel_off + i]));   // клик по пользователю — окно значков
                     return;
                 }
 
@@ -7318,7 +7377,7 @@ void on_click(float x, float y) {
             for (size_t i = 0; i < granted.size() && i < grantedIds.size(); ++i) {
                 if (!granted[i].has(x, y)) continue;
                 if (!g_admin_user.empty()) {
-                    Badges::revoke(g_admin_user, grantedIds[i]);
+                    Badges::revoke(g_admin_user, grantedIds[i]); push_badges(io::to_utf8(g_admin_user));
                     toast(L"значок снят");
                     reload_admin_users();
                     if (g_admin_user == W(g_acc.username)) g_my_badges = Badges::for_user(g_admin_user);
@@ -7326,11 +7385,11 @@ void on_click(float x, float y) {
                 return;
             }
 
-            auto avail = badge_grant_rects(false);
+            auto avail = badge_grant_rects(false, (size_t)g_admin_grant_off);
             const auto every = Badges::every();
-            for (size_t i = 0; i < avail.size() && i < every.size(); ++i) {
+            for (size_t i = 0; i < avail.size() && g_admin_grant_off + i < every.size(); ++i) {
                 if (!avail[i].has(x, y)) continue;
-                const Badges::Info& bi = every[i];
+                const Badges::Info& bi = every[g_admin_grant_off + i];
                 if (bi.custom && x > avail[i].right() - 20.f) {
                     Cheats::remove_badge(U(bi.id));
                     toast(L"значок удалён");
@@ -7338,7 +7397,7 @@ void on_click(float x, float y) {
                     return;
                 }
                 if (g_admin_user.empty()) { toast(L"выберите пользователя", false); return; }
-                Badges::grant(g_admin_user, bi.id);
+                Badges::grant(g_admin_user, bi.id); push_badges(io::to_utf8(g_admin_user));
                 toast(L"значок выдан");
                 reload_admin_users();
                 if (g_admin_user == W(g_acc.username)) g_my_badges = Badges::for_user(g_admin_user);
@@ -7439,6 +7498,25 @@ bool any_spot_at(float x, float y) {
 
 void on_wheel(int delta) {
     if (!g_logged) return;
+    if (g_screen == S_ADMIN && is_admin_user()) {
+        int step = (delta > 0) ? -1 : 1;
+        if (R(CX, 148.f, 800.f, 400.f).has((float)g_mx, (float)g_my)) {
+            g_admin_users_off = std::max(0, g_admin_users_off + step);   // клампится при отрисовке
+            return;
+        }
+        if (R(640.f, 170.f, 420.f, 200.f).has((float)g_mx, (float)g_my)) {
+            int maxOff = std::max(0, (int)g_admin_users.size() - 8);
+            g_admin_sel_off = std::min(maxOff, std::max(0, g_admin_sel_off + step));
+            return;
+        }
+        if (R(640.f, 460.f, 420.f, 150.f).has((float)g_mx, (float)g_my)) {
+            int total = (int)Badges::every().size();
+            int shown = (int)badge_grant_rects(false, (size_t)g_admin_grant_off).size();
+            int maxOff = std::max(0, total - shown);
+            g_admin_grant_off = std::min(maxOff, std::max(0, g_admin_grant_off + step));
+            return;
+        }
+    }
     if (g_bm_open) {
         g_bm_scroll += (delta > 0 ? -1.f : 1.f) * 44.f;
         return;

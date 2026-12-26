@@ -404,20 +404,32 @@ inline std::set<std::wstring>& image_failed() {
     return failed;
 }
 
+// Отпечаток файла (время изменения + размер): если картинку перезаписали, кэш не отдаёт старую.
+// 0 — файла нет: тогда ничего не кэшируем, позже файл появится и загрузится.
+inline unsigned long long image_stamp(const std::wstring& path) {
+    WIN32_FILE_ATTRIBUTE_DATA fa{};
+    if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &fa)) return 0;
+    unsigned long long t = ((unsigned long long)fa.ftLastWriteTime.dwHighDateTime << 32) | fa.ftLastWriteTime.dwLowDateTime;
+    return t ^ ((unsigned long long)fa.nFileSizeLow << 7) ^ 1ull;
+}
+
 inline Bitmap* image(const std::wstring& path) {
     std::map<std::wstring, Bitmap*>& cache = image_cache();
     std::set<std::wstring>& failed = image_failed();
     if (path.empty()) return nullptr;
-    auto it = cache.find(path);
+    unsigned long long stamp = image_stamp(path);
+    if (stamp == 0) return nullptr;
+    std::wstring key = path + L"|" + std::to_wstring(stamp);
+    auto it = cache.find(key);
     if (it != cache.end()) return it->second;
-    if (failed.count(path)) return nullptr;
+    if (failed.count(key)) return nullptr;
     Bitmap* bmp = new Bitmap(path.c_str());
     if (bmp->GetLastStatus() != Ok || bmp->GetWidth() == 0 || bmp->GetHeight() == 0) {
         delete bmp;
-        failed.insert(path);
+        failed.insert(key);
         return nullptr;
     }
-    cache[path] = bmp;
+    cache[key] = bmp;
     return bmp;
 }
 

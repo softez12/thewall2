@@ -20,6 +20,8 @@ API:
   GET  /api/users    -> {"users":[{username,email,created}], "count":N}
   POST /api/presence <- {"username","favorite","epoch","online":true}
   GET  /api/profile?username=... -> текст профиля (строки «ключ=значение», картинки в base64) | 404
+  GET  /api/badges?username=... -> строки id значков | 404 (записи нет)
+  POST /api/badges <- {"admin","admin_hash","target","badges":[...]}  (только владелец ShowYT)
   POST /api/profile <- {"username","text"}  (сохраняет текст профиля целиком)
   GET  /api/presence[?fmt=lines] -> {"peers":[...]} | строки "user|online|favorite|epoch|style"
 
@@ -90,6 +92,17 @@ def save_users(users):
 
 PROFILES_FILE = os.environ.get("PROFILES_FILE", os.path.join(os.path.dirname(os.path.abspath(USERS_FILE)), "profiles.json"))
 PROFILE_MAX_BYTES = 40 * 1024 * 1024
+BADGES_FILE = os.environ.get("BADGES_FILE", os.path.join(os.path.dirname(os.path.abspath(USERS_FILE)), "badges.json"))
+OWNER_NAME = "ShowYT"   # только этот аккаунт выдаёт и снимает значки
+
+
+def load_badges():
+    data = _read_json(BADGES_FILE, {})
+    return data if isinstance(data, dict) else {}
+
+
+def save_badges(data):
+    _write_json(BADGES_FILE, data)
 
 
 def load_profiles():
@@ -214,6 +227,17 @@ class Handler(BaseHTTPRequestHandler):
                 ],
             })
             return
+        if path == "/api/badges":
+            from urllib.parse import parse_qs, urlparse
+            q = parse_qs(urlparse(self.path).query)
+            username = (q.get("username", [""])[0]).strip()
+            with LOCK:
+                ids = load_badges().get(username)
+            if ids is None:
+                self._json(404, {"ok": False, "error": "нет записи"})
+            else:
+                self._text(200, "\n".join(str(x) for x in ids))
+            return
         if path == "/api/profile":
             from urllib.parse import parse_qs, urlparse
             q = parse_qs(urlparse(self.path).query)
@@ -281,6 +305,34 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, {"ok": False, "error": err})
                 return
             self._json(200, {"ok": True, "username": username, "email": rec.get("email", "")})
+            return
+
+        if path == "/api/badges":
+            data = self._body()
+            if data is None:
+                self._json(400, {"ok": False, "error": "bad json"})
+                return
+            admin = str(data.get("admin", "")).strip()
+            admin_hash = str(data.get("admin_hash", ""))
+            target = str(data.get("target", "")).strip()
+            ids = data.get("badges")
+            if admin != OWNER_NAME:
+                self._json(403, {"ok": False, "error": "значки выдаёт только владелец"})
+                return
+            with LOCK:
+                users = load_users()
+                rec = users.get(admin)
+                if not rec or rec.get("pass_sha256") != admin_hash:
+                    self._json(403, {"ok": False, "error": "неверные данные владельца"})
+                    return
+                if target not in users or not isinstance(ids, list):
+                    self._json(200, {"ok": False, "error": "нет такого пользователя или списка"})
+                    return
+                clean = [str(x)[:40] for x in ids[:60]]
+                data_b = load_badges()
+                data_b[target] = clean
+                save_badges(data_b)
+            self._json(200, {"ok": True})
             return
 
         if path == "/api/profile":

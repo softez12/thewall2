@@ -20,6 +20,8 @@ public:
                               const std::string& pass);
     static void clear_session();
     static Account current();
+    // хеш пароля текущего аккаунта (тот же, что на сервере) — для подтверждения владельца
+    static std::string current_pass_hash();
     static std::vector<std::string> list_users();
     static void ensure_admin();
     // «Запомнить меня»: сессия на 30 дней (токен привязан к хешу пароля)

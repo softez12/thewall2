@@ -54,6 +54,13 @@ void request_profile(const std::string& user);                          // в ф
 // true, если ответ пришёл: code = 200 (text — профиль) или 404 (профиля на сервере нет)
 bool take_profile(const std::string& user, int& code, std::string& text);
 
+// --- значки на сервере (выдаёт только владелец) ---
+// GET {url}/api/badges?username=... -> строки id | 404 (записи нет)
+void badges_push(const std::string& admin, const std::string& admin_hash,
+                 const std::string& target, const std::vector<std::string>& ids);
+void request_badges(const std::string& user);
+bool take_badges(const std::string& user, int& code, std::string& text);
+
 // UI-поток: забирает готовые результаты. Возвращает событие:
 // 0 — ничего, 1 — список скачан, 2 — успешно отправлено, 3 — ошибка
 int tick();

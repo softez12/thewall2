@@ -475,6 +475,7 @@ bool g_prof_worker = false;
 std::string g_prof_pend_user, g_prof_pend_text;
 struct FetchedProfile { int code = 0; std::string text; };
 std::map<std::string, FetchedProfile> g_prof_fetched;
+std::map<std::string, FetchedProfile> g_badge_fetched;
 
 std::mutex g_pres_mx;
 std::string g_pres_text;
@@ -733,6 +734,60 @@ bool take_profile(const std::string& user, int& code, std::string& text) {
     code = it->second.code;
     text = it->second.text;
     g_prof_fetched.erase(it);
+    return true;
+}
+
+} // namespace Api
+
+namespace Api {
+
+// --- значки на сервере: выдаёт только владелец (admin + admin_hash = хеш его пароля) ---
+void badges_push(const std::string& admin, const std::string& admin_hash,
+                 const std::string& target, const std::vector<std::string>& ids) {
+    if (admin.empty() || admin_hash.empty() || target.empty() || !has_server()) return;
+    std::string arr = "[";
+    for (size_t i = 0; i < ids.size(); ++i) {
+        if (i) arr += ",";
+        arr += "\"" + json_full_escape(ids[i]) + "\"";
+    }
+    arr += "]";
+    std::string body = "{\"admin\":\"" + json_escape(admin) + "\",\"admin_hash\":\"" + json_escape(admin_hash) +
+                       "\",\"target\":\"" + json_escape(target) + "\",\"badges\":" + arr + "}";
+    std::thread([body]() {
+        try {
+            DWORD code = 0;
+            std::wstring err;
+            http_call(L"POST", L"/api/badges", body, code, err);
+            if (code == 0) dbg::mark("badges push: нет связи");
+        } catch (...) { dbg::mark("badges push failed"); }
+    }).detach();
+}
+
+void request_badges(const std::string& user) {
+    if (user.empty() || !has_server()) return;
+    std::thread([user]() {
+        try {
+            DWORD code = 0;
+            std::wstring err;
+            std::string body = http_call(L"GET", L"/api/badges?username=" + io::to_wide(pct_encode(user)), "", code, err);
+            std::lock_guard<std::mutex> lk(g_prof_mx);
+            if (code == 200 || code == 404) {
+                FetchedProfile fp;
+                fp.code = (int)code;
+                fp.text = (code == 200) ? body : std::string();
+                g_badge_fetched[user] = fp;
+            }
+        } catch (...) { dbg::mark("badges fetch failed"); }
+    }).detach();
+}
+
+bool take_badges(const std::string& user, int& code, std::string& text) {
+    std::lock_guard<std::mutex> lk(g_prof_mx);
+    auto it = g_badge_fetched.find(user);
+    if (it == g_badge_fetched.end()) return false;
+    code = it->second.code;
+    text = it->second.text;
+    g_badge_fetched.erase(it);
     return true;
 }
 
