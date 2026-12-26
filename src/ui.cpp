@@ -1258,7 +1258,7 @@ int desired_frame_ms() {
             float want = (g_spot_ok[i] && g_spot[i].has((float)g_mx, (float)g_my)) ? 1.f : 0.f;
             if (std::fabs(g_hot[i] - want) > 0.004f) { busy = true; break; }
         }
-    if (busy) return g_frame_ema > 16.f ? 33 : 16;   // тяжёлый кадр — честные 30 fps, без пересчёта таймера
+    if (busy) return g_frame_ema > 13.f ? 33 : 16;   // кадр дольше ~13 мс — 30 fps, чтобы не забивать процессор
     if (scene_fx_enabled()) return 33;   // живая сцена: 30 fps, но кэш фона не трогаем
     return g_profile.enable_animations ? 110 : 250;
 }
@@ -3033,17 +3033,28 @@ void draw_scene_fx(Graphics& g, float w, float h) {
         if (p.x < -30.f) p.x = w + 30.f;
 
         if (kind == 2) {
-            int a = (p.layer == 0.f) ? 130 : (p.layer == 1.f ? 165 : 120);
+            // на медленных кадрах ближний «расфокусированный» слой пропускаем — он самый дорогой
+            if (p.layer == 2.f && g_frame_ema > 22.f) continue;
+            // кисти создаются один раз, а не на каждую снежинку в каждом кадре
+            static SolidBrush* snow_b[2] = { nullptr, nullptr };
+            if (!snow_b[0]) {
+                snow_b[0] = new SolidBrush(th::with_alpha(Color(255, 255, 255, 255), 130));
+                snow_b[1] = new SolidBrush(th::with_alpha(Color(255, 255, 255, 255), 165));
+            }
             if (p.layer == 2.f) {
-                // ближний снег — мягкое пятно (расфокус)
+                // ближний снег — мягкое пятно (расфокус): три слоя прозрачности (как k=1..3 раньше)
+                static SolidBrush* near_b[3] = { nullptr, nullptr, nullptr };
+                if (!near_b[0]) {
+                    near_b[0] = new SolidBrush(th::with_alpha(Color(255, 255, 255, 255), 60));
+                    near_b[1] = new SolidBrush(th::with_alpha(Color(255, 255, 255, 255), 40));
+                    near_b[2] = new SolidBrush(th::with_alpha(Color(255, 255, 255, 255), 30));
+                }
                 for (int k = 3; k >= 1; --k) {
-                    SolidBrush b(th::with_alpha(Color(255, 255, 255, 255), a / (k + 1)));
                     float e = p.size * (0.35f * (float)k);
-                    g.FillEllipse(&b, p.x - e, p.y - e, e * 2.f, e * 2.f);
+                    g.FillEllipse(near_b[k - 1], p.x - e, p.y - e, e * 2.f, e * 2.f);
                 }
             } else {
-                SolidBrush b(th::with_alpha(Color(255, 255, 255, 255), a));
-                g.FillEllipse(&b, p.x, p.y, p.size, p.size);
+                g.FillEllipse(snow_b[p.layer == 0.f ? 0 : 1], p.x, p.y, p.size, p.size);
             }
         } else if (kind == 6) {
             // капля: короткий штрих по направлению падения
