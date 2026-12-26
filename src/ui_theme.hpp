@@ -63,10 +63,61 @@ inline Color tone(Color c, float k) {
     return k >= 0.f ? mix(c, white, k) : mix(c, black, -k);
 }
 
-constexpr int THEME_COUNT = 6;
+// Своя тема: пользователь задаёт 5 цветов, режим и узор — остальное выводится.
+struct CustomCfg {
+    Color accent;
+    Color accent2;
+    Color bgTop;
+    Color bgBottom;
+    Color panel;
+    bool  light;
+    int   pattern;   // 0..5, как у встроенных тем
+    int   glow;      // %, 40 / 90 / 140
+};
+
+inline CustomCfg& custom_cfg() {
+    static CustomCfg c = { rgb(126, 174, 255), rgb(186, 196, 214),
+                           rgb(9, 9, 11), rgb(20, 20, 25), rgb(28, 28, 33),
+                           false, 0, 90 };
+    return c;
+}
+
+inline Theme derive_custom(const CustomCfg& c) {
+    Theme t{};
+    t.name = L"Своя";
+    t.hint = L"твоя палитра";
+    t.accent = c.accent;
+    t.accent2 = c.accent2;
+    t.bgTop = c.bgTop;
+    t.bgBottom = c.bgBottom;
+    t.bgMid = mix(c.bgTop, c.bgBottom, 0.5f);
+    t.panel = c.panel;
+    t.panelHi = tone(c.panel, c.light ? -0.03f : 0.06f);
+    t.border = mix(c.panel, c.accent, 0.35f);
+    t.textMain = c.light ? rgb(28, 22, 22) : rgb(240, 242, 246);
+    t.textDim = mix(t.textMain, c.panel, 0.45f);
+    t.success = c.light ? rgb(28, 158, 84) : rgb(74, 222, 128);
+    t.danger = c.light ? rgb(214, 68, 60) : rgb(255, 96, 96);
+    t.overlay = c.light ? rgb(0, 0, 0) : rgb(255, 255, 255);
+    t.light = c.light;
+    t.pattern = c.pattern;
+    t.glow = c.glow;
+    return t;
+}
+
+inline Theme& custom_theme() {
+    static Theme t = derive_custom(custom_cfg());
+    return t;
+}
+
+inline void refresh_custom() { custom_theme() = derive_custom(custom_cfg()); }
+
+constexpr int BUILTIN_COUNT = 6;    // встроенные темы (карточки в настройках)
+constexpr int THEME_CUSTOM = 6;     // индекс «Своей» темы
+constexpr int THEME_COUNT = 7;
 
 inline const Theme& base(int i) {
-    static const Theme themes[THEME_COUNT] = {
+    static const Theme themes[BUILTIN_COUNT] = {
         // 0. Летняя — закат на пляже: тёплое небо, бирюзовое море, пальмы
         { L"Летняя", L"пляж · закат и пальмы",
           rgb(246, 132, 62), rgb(0, 178, 196),
@@ -121,7 +172,8 @@ inline const Theme& base(int i) {
           rgb(64, 200, 120), rgb(255, 92, 92),
           rgb(255, 255, 255), false, 5, 100 },
     };
-    if (i < 0 || i >= THEME_COUNT) i = 0;
+    if (i == THEME_CUSTOM) return custom_theme();
+    if (i < 0 || i >= BUILTIN_COUNT) i = 0;
     return themes[i];
 }
 

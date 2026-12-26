@@ -32,6 +32,17 @@ const std::vector<Info>& builtin() {
         { L"early",   L"Ранний доступ",  L"\u25C6", 0xFFA05A, 2 },
         { L"legend",  L"Легенда",        L"\u2620", 0xFF46C8, 2 },
         { L"og",      L"OG",             L"\u265B", 0xFFDC8C, 1 },
+        // ещё 10 встроенных значков — выдаются из админки
+        { L"beta",    L"Бета-тестер",    L"\u2736", 0x7FD6FF, 1 },
+        { L"donor",   L"Донатер",        L"\u2764", 0xFF5C7A, 2 },
+        { L"stream",  L"Стример",        L"\u25B6", 0xFF4B4B, 0 },
+        { L"elite",   L"Элита",          L"\u269C", 0xF0C040, 0 },
+        { L"guard",   L"Страж",          L"\u25C8", 0x46E0C8, 1 },
+        { L"veteran", L"Ветеран",        L"\u2756", 0xA0B4FF, 2 },
+        { L"pioneer", L"Первопроходец",  L"\u27A4", 0xFF9A4A, 1 },
+        { L"lucky",   L"Везунчик",       L"\u2618", 0x8CFF8C, 0 },
+        { L"gift",    L"Щедрый",         L"\u273F", 0xFF8AD8, 1 },
+        { L"crown",   L"Корона",         L"\u2654", 0xFFD700, 0 },
     };
     return v;
 }

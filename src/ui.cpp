@@ -26,6 +26,7 @@
 #include <shellapi.h>
 #include <shlobj.h>
 #include <sstream>
+#include <cstring>
 #include <ctime>
 #include <vector>
 #include <string>
@@ -114,7 +115,15 @@ enum SpotId {
     SP_ABOUT_LINK = 150,   // 150..151
     SP_QUICK_N = 3,
     SP_ONLINE_N = 5,
-    SP_COUNT = 420
+    // редактор «Своей» темы
+    SP_THEME_EDIT = 504,   // кнопка «Настроить» (настройки и попап)
+    SP_ED_COLOR = 430,     // 430..489 — 5 слотов × 12 цветов
+    SP_ED_PATTERN = 490,   // 490..495 — узор
+    SP_ED_GLOW = 496,      // 496..498 — свечение
+    SP_ED_LIGHT = 499,     // 499..500 — светлая / тёмная
+    SP_ED_RESET = 501, SP_ED_CANCEL, SP_ED_DONE,   // 501..503
+    SP_LOADER_INTRO = 530, // 530..532 — заставка: полная / короткая / выкл.
+    SP_COUNT = 540
 };
 
 R     g_spot[SP_COUNT];
@@ -152,8 +161,17 @@ int  g_ui_rad = 1;           // 0 острые / 1 обычные / 2 кругл
 int  g_ui_glass = 1;         // 0 плотные панели / 2 прозрачные
 int  g_ui_glow = 1;          // 0 тихое свечение / 2 яркое
 bool g_safe_mode = false;    // после повторных падений: минимум эффектов
-float g_intro_t = 0.f;       // заставка при запуске: 0..5.2 с
+float g_intro_t = 0.f;       // заставка при запуске: 0..g_intro_len с
 bool  g_intro_off = false;   // заставку пропустили/закончили
+float g_intro_len = 10.2f;   // полная заставка 10.2 с, короткая 4.2 с
+int   g_intro_mode = 0;      // 0 полная, 1 короткая, 2 выключена
+
+// редактор «Своей» темы
+bool  g_editor = false;        // окно открыто
+float g_editor_a = 0.f;        // анимация появления 0..1
+th::CustomCfg g_ed_cfg{};      // рабочая копия — применяется сразу
+int   g_ed_prev_theme = 0;     // тема до открытия (для «Отмена»)
+th::CustomCfg g_ed_orig{};     // цвета до открытия
 
 // просмотр чужого профиля
 std::wstring g_view_user;
@@ -352,6 +370,73 @@ void load_theme() {
 }
 
 void save_theme() { io::write_all(theme_path(), std::to_string(g_theme)); }
+
+// --- своя тема: custom_theme.txt (цвета в формате RRGGBB) ---
+std::wstring custom_path() { return io::appdata_dir() + L"\\custom_theme.txt"; }
+
+std::string hex_of(Color c) {
+    char buf[8];
+    snprintf(buf, sizeof(buf), "%02X%02X%02X", c.GetR(), c.GetG(), c.GetB());
+    return buf;
+}
+
+Color color_of(const std::string& hex, Color fallback) {
+    if (hex.size() != 6) return fallback;
+    unsigned v = (unsigned)strtoul(hex.c_str(), nullptr, 16);
+    return th::rgb((v >> 16) & 255, (v >> 8) & 255, v & 255);
+}
+
+void load_custom() {
+    th::CustomCfg& c = th::custom_cfg();
+    for (const std::string& line : io::lines(io::read_text(custom_path()))) {
+        size_t eq = line.find('=');
+        if (eq == std::string::npos) continue;
+        std::string k = io::trim(line.substr(0, eq));
+        std::string v = io::trim(line.substr(eq + 1));
+        if (k == "accent") c.accent = color_of(v, c.accent);
+        else if (k == "accent2") c.accent2 = color_of(v, c.accent2);
+        else if (k == "bgTop") c.bgTop = color_of(v, c.bgTop);
+        else if (k == "bgBottom") c.bgBottom = color_of(v, c.bgBottom);
+        else if (k == "panel") c.panel = color_of(v, c.panel);
+        else if (k == "light") c.light = (v == "1");
+        else if (k == "pattern") c.pattern = std::min(5, std::max(0, atoi(v.c_str())));
+        else if (k == "glow") c.glow = std::min(150, std::max(30, atoi(v.c_str())));
+    }
+    th::refresh_custom();
+}
+
+void save_custom() {
+    const th::CustomCfg& c = th::custom_cfg();
+    std::string body;
+    body += "accent=" + hex_of(c.accent) + "\n";
+    body += "accent2=" + hex_of(c.accent2) + "\n";
+    body += "bgTop=" + hex_of(c.bgTop) + "\n";
+    body += "bgBottom=" + hex_of(c.bgBottom) + "\n";
+    body += "panel=" + hex_of(c.panel) + "\n";
+    body += std::string("light=") + (c.light ? "1" : "0") + "\n";
+    body += "pattern=" + std::to_string(c.pattern) + "\n";
+    body += "glow=" + std::to_string(c.glow) + "\n";
+    io::write_all(custom_path(), body);
+}
+
+// --- заставка (лоадер): loader.txt — режим 0/1/2 ---
+std::wstring loader_path() { return io::appdata_dir() + L"\\loader.txt"; }
+
+void apply_intro_mode(int mode) {
+    g_intro_mode = std::min(2, std::max(0, mode));
+    g_intro_len = (g_intro_mode == 1) ? 4.2f : 10.2f;
+    if (g_intro_mode == 2) {
+        g_intro_off = true;
+        g_intro_t = g_intro_len;
+    }
+}
+
+void load_loader() {
+    std::string text = io::trim(io::read_text(loader_path()));
+    apply_intro_mode(text.empty() ? 0 : atoi(text.c_str()));
+}
+
+void save_loader() { io::write_all(loader_path(), std::to_string(g_intro_mode)); }
 
 void switch_theme(int idx) {
     if (idx < 0 || idx >= th::THEME_COUNT || idx == g_theme) return;
@@ -811,25 +896,28 @@ std::vector<std::wstring> admin_granted_ids() {
 
 std::vector<R> badge_grant_rects(bool granted) {
     std::vector<R> v;
+    // чипы компактные (шаг 26 px), строк хватает на все значки: встроенные + свои
     float x = 644.f, y = granted ? 380.f : 470.f;
-    float ymax = granted ? 430.f : 566.f;
+    float ymax = granted ? 436.f : 606.f;
     if (granted) {
         for (const auto& id : admin_granted_ids()) {
             Badges::Info bi;
             if (!Badges::find(id, bi)) continue;
-            float w = 34.f + (float)bi.label.size() * 7.4f + 16.f;
-            if (x + w > 1056.f) { x = 644.f; y += 28.f; }
+            if (v.size() >= 20) break;   // SP_ADMIN_GRANTED: 20 слотов
+            float w = 30.f + (float)bi.label.size() * 6.8f + 12.f;
+            if (x + w > 1056.f) { x = 644.f; y += 26.f; }
             if (y > ymax) break;
-            v.push_back(R(x, y, w, 24.f));
-            x += w + 6.f;
+            v.push_back(R(x, y, w, 22.f));
+            x += w + 5.f;
         }
     } else {
         for (const auto& bi : Badges::every()) {
-            float w = 34.f + (float)bi.label.size() * 7.4f + 16.f;
-            if (x + w > 1056.f) { x = 644.f; y += 28.f; }
+            if (v.size() >= 30) break;   // SP_ADMIN_GRANT: 30 слотов
+            float w = 30.f + (float)bi.label.size() * 6.8f + 12.f;
+            if (x + w > 1056.f) { x = 644.f; y += 26.f; }
             if (y > ymax) break;
-            v.push_back(R(x, y, w, 24.f));
-            x += w + 6.f;
+            v.push_back(R(x, y, w, 22.f));
+            x += w + 5.f;
         }
     }
     return v;
@@ -892,19 +980,25 @@ void layout_admin() {
     for (size_t i = 0; i < avail.size(); ++i) set_spot(SP_ADMIN_GRANT + (int)i, avail[i]);
 }
 
+// id сегментов «Стиль интерфейса»: 3 строки — свои споты, 4-я строка — заставка
+int ui_seg_spot(int r, int i) { return r == 3 ? SP_LOADER_INTRO + i : SP_SET_UI + r * 3 + i; }
+void layout_editor();
+
 void layout_settings() {
-    for (int i = 0; i < th::THEME_COUNT; ++i)
+    for (int i = 0; i < th::BUILTIN_COUNT; ++i)
         set_spot(SP_SET_THEME + i, R(CX + (i % 3) * 284.f, 100.f + (i / 3) * 118.f, 270.f, 104.f));
+    set_spot(SP_SET_THEME + th::THEME_CUSTOM, R(CX + 500.f, 58.f, 170.f, 32.f));
+    set_spot(SP_THEME_EDIT, R(CX + 684.f, 58.f, 154.f, 32.f));
     for (int i = 0; i < 3; ++i) set_spot(SP_SET_ROW + i, R(568.f, 384.f + i * 40.f, 44.f, 24.f));
     set_spot(SP_SET_MODE + 0, R(672.f, 392.f, 180.f, 38.f));
     set_spot(SP_SET_MODE + 1, R(860.f, 392.f, 180.f, 38.f));
     set_spot(SP_SET_TEST, R(868.f, 456.f, 188.f, 34.f));
-    for (int r = 0; r < 3; ++r)
+    for (int r = 0; r < 4; ++r)
         for (int i = 0; i < 3; ++i)
-            set_spot(SP_SET_UI + r * 3 + i, R(376.f + i * 62.f, 504.f + r * 28.f, 58.f, 21.f));
+            set_spot(ui_seg_spot(r, i), R(376.f + i * 62.f, 506.f + r * 24.f, 58.f, 21.f));
     set_spot(SP_SET_LAUNCH, R(672.f, 536.f, 384.f, 44.f));
-    set_spot(SP_SET_FOLDER, R(224.f, 590.f, 200.f, 34.f));
-    set_spot(SP_SET_RESET, R(436.f, 590.f, 172.f, 34.f));
+    set_spot(SP_SET_FOLDER, R(224.f, 606.f, 200.f, 28.f));
+    set_spot(SP_SET_RESET, R(436.f, 606.f, 172.f, 28.f));
 }
 
 void layout_user() {
@@ -920,8 +1014,10 @@ void layout_about() {
 
 void layout_popup() {
     if (!g_theme_popup) return;
-    for (int i = 0; i < th::THEME_COUNT; ++i)
+    for (int i = 0; i < th::BUILTIN_COUNT; ++i)
         set_spot(SP_SET_THEME + i, R(252.f + (i % 3) * 200.f, 220.f + (i / 3) * 106.f, 188.f, 96.f));
+    set_spot(SP_SET_THEME + th::THEME_CUSTOM, R(600.f, 172.f, 120.f, 30.f));
+    set_spot(SP_THEME_EDIT, R(728.f, 172.f, 120.f, 30.f));
     for (int i = 0; i < 7; ++i) set_spot(SP_SET_ACCENT + i, R(252.f + i * 44.f, 470.f, 34.f, 34.f));
     for (int i = 0; i < 3; ++i) set_spot(SP_SET_INTENSITY + i, R(600.f + i * 82.f, 470.f, 74.f, 34.f));
 }
@@ -945,6 +1041,7 @@ void rebuild_layout() {
         }
     }
     layout_popup();
+    if (g_editor) layout_editor();
 }
 
 // ============================== анимации ==============================
@@ -964,6 +1061,7 @@ int desired_frame_ms() {
                 std::fabs(g_theme_blend - 1.f) > 0.002f ||
                 std::fabs(g_nav_ind - nav_target) > 0.3f ||
                 std::fabs(g_popup - (g_theme_popup ? 1.f : 0.f)) > 0.003f ||
+                std::fabs(g_editor_a - (g_editor ? 1.f : 0.f)) > 0.003f ||
                 g_press > 0.004f || !g_ripples.empty() ||
                 g_toast_t >= 0.f || g_phase.load() != 0;
     if (!busy)
@@ -998,13 +1096,14 @@ void update_animations() {
     g_page = A(g_page, 1.f, 9.f);
     g_login = A(g_login, 1.f, 6.f);
     g_popup = A(g_popup, g_theme_popup ? 1.f : 0.f, 16.f);
+    g_editor_a = A(g_editor_a, g_editor ? 1.f : 0.f, 12.f);
     g_press = A(g_press, 0.f, 10.f);
 
     // заставка при запуске: ~5 секунд
     static bool intro_finished = false;
     if (!g_intro_off) {
         g_intro_t += g_dt;
-        if (g_intro_t >= 10.2f) { g_intro_t = 10.2f; g_intro_off = true; sfx::chime(); }
+        if (g_intro_t >= g_intro_len) { g_intro_t = g_intro_len; g_intro_off = true; sfx::chime(); }
     }
     if (g_intro_off && !intro_finished) {
         intro_finished = true;
@@ -2769,13 +2868,109 @@ int ui_alpha(int base, float k) {
     return a < 30 ? 30 : (a > 255 ? 255 : a);
 }
 
+// Размытая копия фона для «стекла»: собирается один раз при пересборке фона,
+// в 4 раза меньше кадра и дважды проходит box-blur — дешёвый, но настоящий блюр.
+Bitmap* g_blur = nullptr;
+int     g_blur_cw = 0, g_blur_ch = 0;
+Graphics* g_main_gfx = nullptr;   // основной слой кадра (не слой перехода)
+
+void build_blur(int cw, int ch) {
+    if (!g_bg || g_safe_mode || cw < 8 || ch < 8) return;
+    const int div = 4;
+    const int bw = std::max(8, cw / div), bh = std::max(8, ch / div);
+    Bitmap* small = new Bitmap(bw, bh, PixelFormat32bppPARGB);
+    if (!small || small->GetLastStatus() != Ok) { delete small; return; }
+    {
+        Graphics sg(small);
+        sg.SetInterpolationMode(InterpolationModeHighQualityBilinear);
+        sg.DrawImage(g_bg, Rect(0, 0, bw, bh), BD_PAD, BD_PAD, cw, ch, UnitPixel);
+    }
+    Rect all(0, 0, bw, bh);
+    BitmapData bd;
+    std::vector<uint32_t> a((size_t)bw * bh), b((size_t)bw * bh);
+    if (small->LockBits(&all, ImageLockModeRead, PixelFormat32bppPARGB, &bd) != Ok) { delete small; return; }
+    for (int y = 0; y < bh; ++y)
+        std::memcpy(&a[(size_t)y * bw], (const uint8_t*)bd.Scan0 + (size_t)y * bd.Stride, (size_t)bw * 4);
+    small->UnlockBits(&bd);
+
+    auto pass = [bw, bh](const std::vector<uint32_t>& src, std::vector<uint32_t>& dst, bool horiz, int r) {
+        for (int y = 0; y < bh; ++y)
+            for (int x = 0; x < bw; ++x) {
+                unsigned sum[4] = { 0, 0, 0, 0 };
+                unsigned n = 0;
+                for (int k = -r; k <= r; ++k) {
+                    int xx = horiz ? x + k : x;
+                    int yy = horiz ? y : y + k;
+                    if (xx < 0 || xx >= bw || yy < 0 || yy >= bh) continue;
+                    uint32_t p = src[(size_t)yy * bw + xx];
+                    sum[0] += p & 255u;
+                    sum[1] += (p >> 8) & 255u;
+                    sum[2] += (p >> 16) & 255u;
+                    sum[3] += (p >> 24) & 255u;
+                    ++n;
+                }
+                dst[(size_t)y * bw + x] = (sum[0] / n) | ((sum[1] / n) << 8) |
+                                          ((sum[2] / n) << 16) | ((sum[3] / n) << 24);
+            }
+    };
+    pass(a, b, true, 3);
+    pass(b, a, false, 3);
+    pass(a, b, true, 3);
+    pass(b, a, false, 3);
+
+    if (small->LockBits(&all, ImageLockModeWrite, PixelFormat32bppPARGB, &bd) == Ok) {
+        for (int y = 0; y < bh; ++y)
+            std::memcpy((uint8_t*)bd.Scan0 + (size_t)y * bd.Stride, &b[(size_t)y * bw], (size_t)bw * 4);
+        small->UnlockBits(&bd);
+    }
+    delete g_blur;
+    g_blur = small;
+    g_blur_cw = cw;
+    g_blur_ch = ch;
+}
+
+// Рисует размытый фон под прямоугольником в физических координатах кадра.
+void glass_backdrop(Graphics& g, R r, float rad) {
+    if (!g_blur || g_safe_mode || g_main_gfx != &g) return;
+    Matrix m;
+    g.GetTransform(&m);
+    PointF p[2] = { PointF(r.x, r.y), PointF(r.right(), r.bottom()) };
+    m.TransformPoints(p, 2);
+    float x0 = std::max(0.f, p[0].X), y0 = std::max(0.f, p[0].Y);
+    float x1 = std::min((float)g_blur_cw, p[1].X), y1 = std::min((float)g_blur_ch, p[1].Y);
+    if (x1 - x0 < 2.f || y1 - y0 < 2.f) return;
+    REAL el[6] = { 1, 0, 0, 1, 0, 0 };
+    m.GetElements(el);
+    float prad = rad * std::fabs((float)el[0]);
+    float kx = (float)g_blur->GetWidth() / (float)g_blur_cw;
+    float ky = (float)g_blur->GetHeight() / (float)g_blur_ch;
+    GraphicsState st = g.Save();
+    g.ResetTransform();
+    GraphicsPath clip;
+    draw::round_path(clip, R(x0, y0, x1 - x0, y1 - y0), prad);
+    g.SetClip(&clip, CombineModeIntersect);
+    g.SetInterpolationMode(InterpolationModeBilinear);
+    g.DrawImage(g_blur, RectF(x0, y0, x1 - x0, y1 - y0),
+                x0 * kx, y0 * ky, (x1 - x0) * kx, (y1 - y0) * ky, UnitPixel);
+    g.Restore(st);
+}
+
 void card(Graphics& g, R r, float rad = 14.f, bool accentBorder = false, float lift = 0.f) {
     R rr = r.offset(0.f, -lift);
     rad = ui_rad(rad);
-    float glass = (g_ui_glass == 0) ? 1.f : (g_ui_glass == 2 ? 0.72f : 0.9f);
+    // «стекло»: чем прозрачнее, тем сильнее видно размытый фон за панелью
+    bool direct = (g_main_gfx == &g);
+    float tint = (g_safe_mode) ? 0.96f
+               : (g_ui_glass == 0 ? 0.94f : (g_ui_glass == 2 ? 0.40f : 0.64f));
+    if (!direct && !g_safe_mode) tint = std::max(tint, 0.9f);   // слой перехода: без блюра
     draw::shadow(g, rr, rad, 5.f, 10.f, 70);
-    draw::vgrad(g, rr, rad, th::with_alpha(th::tone(g_T.panelHi, 0.04f), ui_alpha(255, glass)),
-                th::with_alpha(g_T.panel, ui_alpha(255, glass)));
+    glass_backdrop(g, rr, rad);
+    draw::vgrad(g, rr, rad, th::with_alpha(th::tone(g_T.panelHi, 0.04f), ui_alpha(255, tint)),
+                th::with_alpha(g_T.panel, ui_alpha(255, tint)));
+    if (g_ui_glass != 0 && !g_safe_mode) {
+        // лёгкий «ледяной» блик сверху и тонировка по краю
+        draw::vgrad(g, rr, rad, th::with_alpha(g_T.overlay, 22), th::with_alpha(g_T.overlay, 0));
+    }
     Color border = accentBorder ? th::with_alpha(g_T.accent, 120) : th::with_alpha(g_T.border, 70);
     draw::stroke_round(g, rr, rad, border, 1.f);
     // блик сверху
@@ -3021,6 +3216,7 @@ void draw_profile(Graphics& g);
 void draw_user_profile(Graphics& g);
 void draw_admin(Graphics& g);
 void draw_settings(Graphics& g);
+void draw_custom_chip(Graphics& g, R c, bool sel, float h);
 void draw_about(Graphics& g);
 void draw_login(Graphics& g);
 void draw_toast(Graphics& g);
@@ -3180,8 +3376,6 @@ void draw_sidebar(Graphics& g) {
 void draw_topbar(Graphics& g) {
     draw::vgrad(g, R(SIDEBAR, 0.f, (float)VW - SIDEBAR, TOPBAR), 0.f,
                 th::tone(g_T.panel, -0.28f), th::tone(g_T.bgTop, 0.06f));
-    Pen line(th::with_alpha(g_T.border, 60), 1.f);
-    g.DrawLine(&line, SIDEBAR, TOPBAR - 0.5f, (float)VW, TOPBAR - 0.5f);
 
     // «хлебные крошки»
     draw::text_px(g, L"THE WALL", 9, false, R(SIDEBAR + 24.f, 0.f, 66.f, TOPBAR),
@@ -4616,7 +4810,11 @@ void draw_settings(Graphics& g) {
     draw::text_px(g, L"палитра применяется сразу и сохраняется", 9, false,
                   R(CX, 90.f, 400.f, 16.f), th::with_alpha(g_T.textDim, 210));
 
-    for (int i = 0; i < th::THEME_COUNT; ++i) {
+    draw_custom_chip(g, spot_rect(SP_SET_THEME + th::THEME_CUSTOM), g_theme == th::THEME_CUSTOM,
+                     hot(SP_SET_THEME + th::THEME_CUSTOM));
+    ghost_button(g, spot_rect(SP_THEME_EDIT), L"Настроить", hot(SP_THEME_EDIT), icons::Id::Palette);
+
+    for (int i = 0; i < th::BUILTIN_COUNT; ++i) {
         float h = hot(SP_SET_THEME + i);
         float appear = anim::ease_out_cubic(std::min(1.f, std::max(0.f, g_page * 1.4f - (float)i * 0.06f)));
         R c = spot_rect(SP_SET_THEME + i).offset(0.f, -h * 3.f + (1.f - appear) * 10.f);
@@ -4674,25 +4872,26 @@ void draw_settings(Graphics& g) {
                     sw, g_sw[i], *rows[i].value, hot(SP_SET_ROW + i));
     }
 
-    draw::hairline(g, beh.x + 22.f, 500.f, beh.right() - 22.f, 500.f,
+    draw::hairline(g, beh.x + 22.f, 498.f, beh.right() - 22.f, 498.f,
                    th::with_alpha(g_T.overlay, 16));
-    draw::text_px(g, L"СТИЛЬ ИНТЕРФЕЙСА", 8, true, R(beh.x + 22.f, 486.f, 200.f, 12.f),
+    draw::text_px(g, L"СТИЛЬ ИНТЕРФЕЙСА", 8, true, R(beh.x + 22.f, 482.f, 200.f, 12.f),
                   th::with_alpha(g_T.textDim, 190));
     {
         struct UIDef { const wchar_t* title; const wchar_t* opts[3]; int* val; };
-        UIDef ui[3] = {
+        UIDef ui[4] = {
             { L"Скругления", { L"Острые", L"Обычные", L"Круглые" }, &g_ui_rad },
             { L"Стекло",     { L"Плотно", L"Обычно",  L"Прозрачно" }, &g_ui_glass },
             { L"Свечение",   { L"Тихо",   L"Норма",   L"Ярко" }, &g_ui_glow },
+            { L"Заставка",   { L"Полная", L"Короткая", L"Выкл." }, &g_intro_mode },
         };
-        for (int r = 0; r < 3; ++r) {
-            float y = 504.f + r * 28.f;
+        for (int r = 0; r < 4; ++r) {
+            float y = 506.f + r * 24.f;
             draw::text_px(g, ui[r].title, 8, true, R(beh.x + 22.f, y, 140.f, 21.f),
                           th::with_alpha(g_T.textMain, 220));
             for (int i = 0; i < 3; ++i) {
-                R b = spot_rect(SP_SET_UI + r * 3 + i);
+                R b = spot_rect(ui_seg_spot(r, i));
                 bool sel = (*ui[r].val % 3) == i;
-                float h = hot(SP_SET_UI + r * 3 + i);
+                float h = hot(ui_seg_spot(r, i));
                 draw::fill_round(g, b, 7.f, sel ? th::with_alpha(g_T.accent, 70)
                                                 : th::with_alpha(g_T.overlay, (int)(8 + 16 * h)));
                 draw::stroke_round(g, b, 7.f, sel ? th::with_alpha(g_T.accent, 190)
@@ -4914,7 +5113,7 @@ void draw_toast(Graphics& g) {
 // ~5 секунд: свет, логотип, «сборка» названия по буквам, кольцо прогресса,
 // бегущий блик по полосе и смена статусов. Любой клик/клавиша — пропуск.
 void draw_intro(Graphics& g) {
-    const float T = g_intro_t * (5.2f / 10.2f);   // таймлайн растянут на 10 секунд
+    const float T = g_intro_t * (5.2f / g_intro_len);   // таймлайн растянут на выбранную длину
     // плавное появление и уход
     float in = std::min(1.f, T / 0.5f);
     float out = (T > 4.2f) ? std::min(1.f, (T - 4.2f) / 1.0f) : 0.f;
@@ -5111,6 +5310,239 @@ void draw_intro(Graphics& g) {
     }
 }
 
+// ============================== редактор «Своей» темы ==============================
+
+const Color kEdPalette[12] = {
+    th::rgb(255, 255, 255), th::rgb(10, 10, 14),   th::rgb(246, 132, 62), th::rgb(238, 140, 22),
+    th::rgb(226, 42, 54),   th::rgb(240, 96, 160), th::rgb(186, 82, 255), th::rgb(126, 174, 255),
+    th::rgb(0, 178, 196),   th::rgb(72, 216, 128), th::rgb(255, 208, 96), th::rgb(26, 42, 68),
+};
+const wchar_t* kEdSlots[5] = { L"Акцент", L"Акцент 2", L"Фон сверху", L"Фон снизу", L"Панели" };
+const wchar_t* kEdPatterns[6] = { L"Точки", L"Лучи", L"Мороз", L"Листья", L"Неон", L"Искры" };
+const wchar_t* kEdGlowNames[3] = { L"Тихо", L"Норма", L"Ярко" };
+const int kEdGlowVal[3] = { 40, 90, 140 };
+
+Color& ed_color(int s) {
+    th::CustomCfg& c = g_ed_cfg;
+    switch (s) {
+        case 0: return c.accent;
+        case 1: return c.accent2;
+        case 2: return c.bgTop;
+        case 3: return c.bgBottom;
+        default: return c.panel;
+    }
+}
+
+bool same_rgb(Color a, Color b) {
+    return a.GetR() == b.GetR() && a.GetG() == b.GetG() && a.GetB() == b.GetB();
+}
+
+R ed_card() { return R(170.f, 96.f, 760.f, 508.f); }
+
+// применяем правку сразу: вся программа перекрашивается, фон пересобирается
+void ed_apply() {
+    th::custom_cfg() = g_ed_cfg;
+    th::refresh_custom();
+    g_theme = th::THEME_CUSTOM;
+    g_prev_theme = g_theme;
+    g_theme_blend = 1.f;
+    g_T = th::base(g_theme);
+    g_bg_theme_built = -1;
+}
+
+void ed_reset_defaults() {
+    const th::Theme& d = th::base(4);   // за основу — «Тёмная»
+    g_ed_cfg.accent = d.accent;
+    g_ed_cfg.accent2 = d.accent2;
+    g_ed_cfg.bgTop = d.bgTop;
+    g_ed_cfg.bgBottom = d.bgBottom;
+    g_ed_cfg.panel = d.panel;
+    g_ed_cfg.light = d.light;
+    g_ed_cfg.pattern = d.pattern;
+    g_ed_cfg.glow = d.glow;
+    ed_apply();
+}
+
+void open_editor() {
+    g_theme_popup = false;
+    g_ed_prev_theme = g_theme;
+    g_ed_orig = th::custom_cfg();
+    g_ed_cfg = th::custom_cfg();
+    g_editor = true;
+    sfx::click();
+}
+
+// keep=true — сохранить на диск; false — вернуть всё как было
+void close_editor(bool keep) {
+    if (!g_editor) return;
+    g_editor = false;
+    if (keep) {
+        th::custom_cfg() = g_ed_cfg;
+        th::refresh_custom();
+        save_custom();
+        g_theme = th::THEME_CUSTOM;
+        save_theme();
+        g_prev_theme = g_theme;
+        g_theme_blend = 1.f;
+        g_T = th::base(g_theme);
+        g_bg_theme_built = -1;
+        toast(L"своя тема сохранена");
+    } else {
+        th::custom_cfg() = g_ed_orig;
+        th::refresh_custom();
+        g_theme = g_ed_prev_theme;
+        g_prev_theme = g_theme;
+        g_theme_blend = 1.f;
+        g_T = th::base(g_theme);
+        g_bg_theme_built = -1;
+    }
+}
+
+// чип «Своя тема» в настройках и попапе
+void draw_custom_chip(Graphics& g, R c, bool sel, float h) {
+    const th::Theme& t = th::base(th::THEME_CUSTOM);
+    draw::fill_round(g, c, c.h * 0.5f, sel ? th::with_alpha(g_T.accent, 70)
+                                           : th::with_alpha(g_T.overlay, (int)(8 + 16 * h)));
+    draw::stroke_round(g, c, c.h * 0.5f, sel ? th::with_alpha(g_T.accent, 200)
+                                             : th::with_alpha(g_T.border, (int)(80 + 60 * h)), 1.f);
+    R sw(c.x + 6.f, c.y + 5.f, 20.f, 20.f);
+    draw::diag_grad(g, sw, 10.f, t.bgTop, t.bgBottom);
+    draw::fill_round(g, R(sw.x + 2.f, sw.y + 2.f, 9.f, 9.f), 4.5f, t.accent);
+    draw::fill_round(g, R(sw.x + 10.f, sw.y + 10.f, 8.f, 8.f), 4.f, t.accent2);
+    draw::text_px(g, L"Своя тема", 9, true, R(c.x + 32.f, c.y, c.w - 36.f, c.h),
+                  sel ? g_T.textMain : th::mix(g_T.textDim, g_T.textMain, h));
+}
+
+void ed_chip(Graphics& g, R b, const wchar_t* text, bool sel, float h, float a) {
+    draw::fill_round(g, b, b.h * 0.5f, sel ? th::with_alpha(g_T.accent, (int)(70 * a))
+                                           : th::with_alpha(g_T.overlay, (int)((8 + 16 * h) * a)));
+    draw::stroke_round(g, b, b.h * 0.5f, sel ? th::with_alpha(g_T.accent, (int)(200 * a))
+                                             : th::with_alpha(g_T.border, (int)((70 + 50 * h) * a)), 1.f);
+    draw::text_px(g, text, 8, true, b,
+                  sel ? th::with_alpha(Color(255, 255, 255, 255), (int)(255 * a))
+                      : th::with_alpha(th::mix(g_T.textDim, g_T.textMain, h), (int)(255 * a)),
+                  AX::Center);
+}
+
+void layout_editor() {
+    R c = ed_card();
+    float sx = c.x + 286.f, y0 = c.y + 74.f;
+    for (int s = 0; s < 5; ++s)
+        for (int k = 0; k < 12; ++k)
+            set_spot(SP_ED_COLOR + s * 12 + k, R(sx + 96.f + k * 28.f, y0 + s * 46.f, 24.f, 24.f));
+    for (int i = 0; i < 2; ++i) set_spot(SP_ED_LIGHT + i, R(sx + 96.f + i * 118.f, 420.f, 110.f, 26.f));
+    for (int i = 0; i < 6; ++i) set_spot(SP_ED_PATTERN + i, R(sx + 96.f + i * 56.f, 472.f, 52.f, 26.f));
+    for (int i = 0; i < 3; ++i) set_spot(SP_ED_GLOW + i, R(sx + 96.f + i * 108.f, 524.f, 100.f, 26.f));
+    set_spot(SP_ED_RESET, R(c.x + 26.f, c.bottom() - 48.f, 130.f, 34.f));
+    set_spot(SP_ED_CANCEL, R(c.right() - 26.f - 226.f, c.bottom() - 48.f, 110.f, 34.f));
+    set_spot(SP_ED_DONE, R(c.right() - 26.f - 106.f, c.bottom() - 48.f, 106.f, 34.f));
+}
+
+void draw_editor(Graphics& g) {
+    if (g_editor_a < 0.01f) return;
+    const float a = anim::ease_out_cubic(g_editor_a);
+    SolidBrush dim(Color((BYTE)(160 * a), 0, 0, 0));
+    g.FillRectangle(&dim, 0, 0, VW, VH);
+
+    const R c = ed_card();
+    draw::shadow(g, c, 20.f, 8.f, 20.f, (int)(170 * a));
+    glass_backdrop(g, c, 20.f);
+    draw::vgrad(g, c, 20.f, th::with_alpha(th::tone(g_T.panelHi, 0.04f), (int)(235 * a)),
+                th::with_alpha(th::tone(g_T.panel, -0.1f), (int)(235 * a)));
+    draw::stroke_round(g, c, 20.f, th::with_alpha(g_T.accent, (int)(120 * a)), 1.f);
+
+    draw::text_px(g, L"Своя тема", 16, true, R(c.x + 26.f, c.y + 22.f, 300.f, 24.f),
+                  th::with_alpha(g_T.textMain, (int)(255 * a)));
+    draw::text_px(g, L"меняйте цвета — всё применяется сразу · Esc — отмена", 9, false,
+                  R(c.x + 26.f, c.y + 48.f, 600.f, 16.f), th::with_alpha(g_T.textDim, (int)(210 * a)));
+
+    // ---- живое превью ----
+    const th::Theme pt = th::derive_custom(g_ed_cfg);
+    const R pv(c.x + 26.f, c.y + 74.f, 226.f, 370.f);
+    draw::vgrad(g, pv, 14.f, th::with_alpha(pt.bgTop, (int)(255 * a)), th::with_alpha(pt.bgBottom, (int)(255 * a)));
+    draw::glow(g, R(pv.right() - 90.f, pv.y + 150.f, 80.f, 80.f), 40.f, pt.accent, 0.7f * a, 2);
+    draw::stroke_round(g, pv, 14.f, th::with_alpha(pt.overlay, (int)(30 * a)), 1.f);
+    const R hb(pv.x + 10.f, pv.y + 10.f, pv.w - 20.f, 26.f);
+    draw::fill_round(g, hb, 8.f, th::with_alpha(pt.panel, (int)(230 * a)));
+    draw::fill_round(g, R(hb.x + 10.f, hb.cy() - 4.f, 8.f, 8.f), 4.f, th::with_alpha(pt.accent, (int)(255 * a)));
+    draw::text_px(g, L"THE WALL", 8, true, R(hb.x + 24.f, hb.y, 120.f, hb.h),
+                  th::with_alpha(pt.textMain, (int)(255 * a)));
+    const R sb(pv.x + 10.f, pv.y + 46.f, 58.f, pv.h - 56.f);
+    draw::fill_round(g, sb, 10.f, th::with_alpha(pt.panel, (int)(200 * a)));
+    for (int i = 0; i < 4; ++i) {
+        R it(sb.x + 8.f, sb.y + 10.f + i * 30.f, sb.w - 16.f, 22.f);
+        draw::fill_round(g, it, 8.f, i == 0 ? th::with_alpha(pt.accent, (int)(110 * a))
+                                            : th::with_alpha(pt.overlay, (int)(16 * a)));
+    }
+    const R pc(pv.x + 76.f, pv.y + 46.f, pv.w - 86.f, 150.f);
+    draw::fill_round(g, pc, 12.f, th::with_alpha(pt.panel, (int)(235 * a)));
+    draw::stroke_round(g, pc, 12.f, th::with_alpha(pt.border, (int)(150 * a)), 1.f);
+    draw::text_px(g, L"Пример панели", 11, true, R(pc.x + 12.f, pc.y + 12.f, pc.w - 24.f, 18.f),
+                  th::with_alpha(pt.textMain, (int)(255 * a)));
+    draw::text_px(g, L"так выглядят карточки", 8, false, R(pc.x + 12.f, pc.y + 32.f, pc.w - 24.f, 14.f),
+                  th::with_alpha(pt.textDim, (int)(230 * a)));
+    const R btn(pc.x + 12.f, pc.y + 60.f, 100.f, 26.f);
+    draw::fill_round(g, btn, 13.f, th::with_alpha(pt.accent, (int)(255 * a)));
+    draw::text_px(g, L"КНОПКА", 8, true, btn, th::with_alpha(Color(255, 255, 255, 255), (int)(255 * a)), AX::Center);
+    const R tag(pc.x + 120.f, pc.y + 60.f, 56.f, 26.f);
+    draw::fill_round(g, tag, 13.f, th::with_alpha(pt.accent2, (int)(255 * a)));
+    draw::text_px(g, L"тег", 8, true, tag, th::with_alpha(Color(255, 255, 255, 255), (int)(255 * a)), AX::Center);
+    const R bar(pc.x + 12.f, pc.y + 104.f, pc.w - 24.f, 6.f);
+    draw::fill_round(g, bar, 3.f, th::with_alpha(pt.overlay, (int)(30 * a)));
+    draw::fill_round(g, R(bar.x, bar.y, bar.w * 0.64f, bar.h), 3.f, th::with_alpha(pt.accent, (int)(255 * a)));
+    const R pc2(pv.x + 76.f, pv.y + 206.f, pv.w - 86.f, 120.f);
+    draw::fill_round(g, pc2, 12.f, th::with_alpha(pt.panel, (int)(200 * a)));
+    draw::stroke_round(g, pc2, 12.f, th::with_alpha(pt.border, (int)(120 * a)), 1.f);
+    draw::text_px(g, L"Палитра", 8, true, R(pc2.x + 12.f, pc2.y + 10.f, pc2.w - 24.f, 14.f),
+                  th::with_alpha(pt.textDim, (int)(230 * a)));
+    const Color dots[5] = { pt.accent, pt.accent2, pt.bgTop, pt.bgBottom, pt.panel };
+    for (int i = 0; i < 5; ++i)
+        draw::fill_round(g, R(pc2.x + 12.f + i * 32.f, pc2.y + 34.f, 22.f, 22.f), 11.f,
+                         th::with_alpha(dots[i], (int)(255 * a)));
+    draw::text_px(g, pt.light ? L"светлая" : L"тёмная", 8, false,
+                  R(pc2.x + 12.f, pc2.y + 72.f, pc2.w - 24.f, 14.f), th::with_alpha(pt.textDim, (int)(220 * a)));
+
+    // ---- управление ----
+    const float sx = c.x + 286.f, y0 = c.y + 74.f;
+    for (int s = 0; s < 5; ++s) {
+        const float ry = y0 + s * 46.f;
+        draw::text_px(g, kEdSlots[s], 9, true, R(sx, ry, 92.f, 24.f), th::with_alpha(g_T.textMain, (int)(255 * a)));
+        const Color cur = ed_color(s);
+        for (int k = 0; k < 12; ++k) {
+            const int id = SP_ED_COLOR + s * 12 + k;
+            const R sw = spot_rect(id);
+            const float h = hot(id);
+            const bool sel = same_rgb(cur, kEdPalette[k]);
+            if (sel || h > 0.05f) draw::glow(g, sw, 7.f, kEdPalette[k], (sel ? 0.5f : 0.25f * h) * a, 2);
+            draw::fill_round(g, sw.offset(0.f, -h * 1.5f), 7.f, th::with_alpha(kEdPalette[k], (int)(255 * a)));
+            draw::stroke_round(g, sw.offset(0.f, -h * 1.5f), 7.f,
+                               th::with_alpha(g_T.overlay, (int)((sel ? 230 : 50 + 70 * h) * a)),
+                               sel ? 2.f : 1.f);
+        }
+    }
+
+    draw::hairline(g, c.x + 286.f, c.y + 392.f, c.right() - 26.f, c.y + 392.f,
+                   th::with_alpha(g_T.overlay, (int)(20 * a)));
+    draw::text_px(g, L"РЕЖИМ", 8, true, R(sx, 420.f, 92.f, 26.f), th::with_alpha(g_T.textDim, (int)(210 * a)));
+    for (int i = 0; i < 2; ++i)
+        ed_chip(g, spot_rect(SP_ED_LIGHT + i), i == 0 ? L"Тёмная" : L"Светлая",
+                g_ed_cfg.light == (i == 1), hot(SP_ED_LIGHT + i), a);
+
+    draw::text_px(g, L"УЗОР", 8, true, R(sx, 472.f, 92.f, 26.f), th::with_alpha(g_T.textDim, (int)(210 * a)));
+    for (int i = 0; i < 6; ++i)
+        ed_chip(g, spot_rect(SP_ED_PATTERN + i), kEdPatterns[i], g_ed_cfg.pattern == i,
+                hot(SP_ED_PATTERN + i), a);
+
+    draw::text_px(g, L"СВЕЧЕНИЕ", 8, true, R(sx, 524.f, 92.f, 26.f), th::with_alpha(g_T.textDim, (int)(210 * a)));
+    const int glowIdx = g_ed_cfg.glow < 65 ? 0 : (g_ed_cfg.glow < 115 ? 1 : 2);
+    for (int i = 0; i < 3; ++i)
+        ed_chip(g, spot_rect(SP_ED_GLOW + i), kEdGlowNames[i], glowIdx == i, hot(SP_ED_GLOW + i), a);
+
+    ghost_button(g, spot_rect(SP_ED_RESET), L"Сбросить", hot(SP_ED_RESET), icons::Id::Refresh);
+    ghost_button(g, spot_rect(SP_ED_CANCEL), L"Отмена", hot(SP_ED_CANCEL), icons::Id::Close);
+    primary_button(g, spot_rect(SP_ED_DONE), L"ГОТОВО", hot(SP_ED_DONE), true, icons::Id::Check);
+}
+
 void draw_theme_popup(Graphics& g) {
     if (g_popup < 0.01f) return;
     float a = anim::ease_out_cubic(g_popup);
@@ -5127,8 +5559,11 @@ void draw_theme_popup(Graphics& g) {
                   th::with_alpha(g_T.textMain, (int)(255 * a)));
     draw::text_px(g, L"Esc — закрыть", 9, false, R(card.x + 26.f, card.y + 48.f, 300.f, 16.f),
                   th::with_alpha(g_T.textDim, (int)(200 * a)));
+    draw_custom_chip(g, spot_rect(SP_SET_THEME + th::THEME_CUSTOM), g_theme == th::THEME_CUSTOM,
+                     hot(SP_SET_THEME + th::THEME_CUSTOM));
+    ghost_button(g, spot_rect(SP_THEME_EDIT), L"Настроить", hot(SP_THEME_EDIT), icons::Id::Palette);
 
-    for (int i = 0; i < th::THEME_COUNT; ++i) {
+    for (int i = 0; i < th::BUILTIN_COUNT; ++i) {
         R c = spot_rect(SP_SET_THEME + i);
         float h = hot(SP_SET_THEME + i);
         bool sel = g_theme == i;
@@ -5308,15 +5743,38 @@ void admin_add_badge() {
 }
 
 void on_click(float x, float y) {
-    if (!g_intro_off && g_intro_t > 0.45f) { g_intro_t = 10.2f; g_intro_off = true; sfx::chime(); return; }
+    if (!g_intro_off && g_intro_t > 0.45f) { g_intro_t = g_intro_len; g_intro_off = true; sfx::chime(); return; }
     sfx::click();
     g_ripples.push_back(Ripple{ x, y, 0.f });
     g_press = 1.f;
+
+    if (g_editor) {
+        if (spot_hit(SP_ED_DONE, x, y)) { close_editor(true); return; }
+        if (spot_hit(SP_ED_CANCEL, x, y)) { close_editor(false); return; }
+        if (spot_hit(SP_ED_RESET, x, y)) { ed_reset_defaults(); return; }
+        for (int s = 0; s < 5; ++s)
+            for (int k = 0; k < 12; ++k)
+                if (spot_hit(SP_ED_COLOR + s * 12 + k, x, y)) {
+                    ed_color(s) = kEdPalette[k];
+                    ed_apply();
+                    return;
+                }
+        for (int i = 0; i < 2; ++i)
+            if (spot_hit(SP_ED_LIGHT + i, x, y)) { g_ed_cfg.light = (i == 1); ed_apply(); return; }
+        for (int i = 0; i < 6; ++i)
+            if (spot_hit(SP_ED_PATTERN + i, x, y)) { g_ed_cfg.pattern = i; ed_apply(); return; }
+        for (int i = 0; i < 3; ++i)
+            if (spot_hit(SP_ED_GLOW + i, x, y)) { g_ed_cfg.glow = kEdGlowVal[i]; ed_apply(); return; }
+        // клик мимо окна — отмена, как у попапа
+        if (!ed_card().has(x, y)) close_editor(false);
+        return;
+    }
 
     if (g_theme_popup) {
         for (int i = 0; i < th::THEME_COUNT; ++i) {
             if (spot_hit(SP_SET_THEME + i, x, y)) { switch_theme(i); return; }
         }
+        if (spot_hit(SP_THEME_EDIT, x, y)) { open_editor(); return; }
         for (int i = 0; i < 7; ++i)
             if (spot_hit(SP_SET_ACCENT + i, x, y)) {
                 g_accent_pref = i;
@@ -5662,6 +6120,7 @@ void on_click(float x, float y) {
         for (int i = 0; i < th::THEME_COUNT; ++i) {
             if (spot_hit(SP_SET_THEME + i, x, y)) { switch_theme(i); return; }
         }
+        if (spot_hit(SP_THEME_EDIT, x, y)) { open_editor(); return; }
         bool* flags[3] = { &g_profile.enable_animations, &g_profile.show_online_list, &g_profile.show_badges };
         const wchar_t* msgs[3] = { L"анимации переключены", L"онлайн-список переключён", L"бейджи переключены" };
         for (int i = 0; i < 3; ++i) {
@@ -5671,13 +6130,19 @@ void on_click(float x, float y) {
             if (spot_hit(SP_SET_MODE + i, x, y)) { set_mode(i == 0 ? InjectMode::Auto : InjectMode::ManualMap); return; }
         }
         if (spot_hit(SP_SET_TEST, x, y)) { Api::probe_server(); return; }
-        for (int r = 0; r < 3; ++r)
+        for (int r = 0; r < 4; ++r)
             for (int i = 0; i < 3; ++i)
-                if (spot_hit(SP_SET_UI + r * 3 + i, x, y)) {
-                    if (r == 0) { g_profile.ui_radius = i; g_ui_rad = i; }
-                    else if (r == 1) { g_profile.ui_glass = i; g_ui_glass = i; }
-                    else { g_profile.ui_glow = i; g_ui_glow = i; }
-                    save_profile_silent();
+                if (spot_hit(ui_seg_spot(r, i), x, y)) {
+                    if (r == 0) { g_profile.ui_radius = i; g_ui_rad = i; save_profile_silent(); }
+                    else if (r == 1) { g_profile.ui_glass = i; g_ui_glass = i; save_profile_silent(); }
+                    else if (r == 2) { g_profile.ui_glow = i; g_ui_glow = i; save_profile_silent(); }
+                    else {
+                        apply_intro_mode(i);
+                        save_loader();
+                        toast(i == 2 ? L"заставка выключена"
+                                     : (i == 1 ? L"короткая заставка — со следующего запуска"
+                                               : L"полная заставка — со следующего запуска"));
+                    }
                     return;
                 }
         if (spot_hit(SP_SET_LAUNCH, x, y)) { start_injection(false); return; }
@@ -5701,7 +6166,7 @@ void on_click(float x, float y) {
 }
 
 bool in_drag_zone(float x, float y) {
-    if (g_theme_popup) return false;
+    if (g_theme_popup || g_editor) return false;
     if (!g_logged) return y < 70.f && !spot_hit(SP_THEME_BTN, x, y);
     if (y < TOPBAR - 6.f && x > SIDEBAR + 6.f &&
         !spot_hit(SP_MIN, x, y) && !spot_hit(SP_CLOSE, x, y)) return true;
@@ -5743,7 +6208,7 @@ void on_wheel(int delta) {
 }
 
 void on_backspace() {
-    if (g_theme_popup) return;
+    if (g_theme_popup || g_editor) return;
     if (!g_logged) {
         if (g_field == 0) backspace_utf8(g_user);
         else if (g_field == 1) backspace_utf8(g_pass);
@@ -5770,7 +6235,7 @@ void on_backspace() {
 }
 
 void on_char(wchar_t ch) {
-    if (g_theme_popup) return;
+    if (g_theme_popup || g_editor) return;
     if (ch < 32) return;
     if (!g_logged) {
         if (g_field == 0) append_utf8(g_user, ch);
@@ -5836,6 +6301,7 @@ void on_tab() {
 }
 
 void on_escape() {
+    if (g_editor) { close_editor(false); return; }
     if (g_theme_popup) { g_theme_popup = false; return; }
     if (g_screen == S_USER) { g_screen = S_HOME; g_page = 0.f; g_last_screen = S_HOME; return; }
     if (g_bio_focus || g_yt_focus || g_link2_focus) {
@@ -5896,6 +6362,7 @@ void UI::render(HDC hdc) {
     draw::set_supersample(scale);
 
     Graphics g(g_frame);
+    g_main_gfx = &g;
     static bool first_frame_logged = false;
     if (!first_frame_logged) { first_frame_logged = true; dbg::mark("first frame"); }
     g.SetSmoothingMode(SmoothingModeAntiAlias);
@@ -5909,6 +6376,7 @@ void UI::render(HDC hdc) {
         g_bg_accent_built != g_accent_pref || g_bg_int_built != g_bg_intensity ||
         (g_theme_blend >= 0.995f && g_bg_theme_built != g_theme)) {
         build_bg_cache(cw, ch, scale, ox, oy);
+        build_blur(cw, ch);
     }
     if (g_bg) draw_background(g, cw, ch);
     else { SolidBrush lb(g_T.bgTop); g.FillRectangle(&lb, 0, 0, cw, ch); }
@@ -5999,8 +6467,9 @@ void UI::render(HDC hdc) {
     }
 
     draw_theme_popup(g);
+    draw_editor(g);
     draw_toast(g);
-    if (!g_intro_off || g_intro_t < 10.2f) draw_intro(g);
+    if (!g_intro_off || g_intro_t < g_intro_len) draw_intro(g);
 
     // Кадр уже в физическом разрешении: копируем 1:1, без фильтрации
     {
@@ -6188,7 +6657,7 @@ static LRESULT wnd_proc_impl(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
 
     case WM_KEYDOWN: {
-        if (!g_intro_off && g_intro_t > 0.45f) { g_intro_t = 10.2f; g_intro_off = true; sfx::chime(); return 0; }
+        if (!g_intro_off && g_intro_t > 0.45f) { g_intro_t = g_intro_len; g_intro_off = true; sfx::chime(); return 0; }
         bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
         if (wp == VK_ESCAPE) on_escape();
         else if (wp == VK_BACK) on_backspace();
@@ -6278,7 +6747,9 @@ int UI::run(HINSTANCE h, int n) {
     dbg::mark("auth ok");
     Cheats::load();
     dbg::mark("cheats ok");
+    load_custom();
     load_theme();
+    load_loader();
     if (g_safe_mode) g_profile.enable_animations = false;
     init_stars();
     dbg::mark("theme+stars ok");
