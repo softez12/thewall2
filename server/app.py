@@ -158,7 +158,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         self.end_headers()
-        self.wfile.write(body)
+        if self.command != "HEAD":   # HEAD (его шлёт UptimeRobot) — только заголовки
+            self.wfile.write(body)
 
     def _text(self, code, text):
         body = text.encode("utf-8")
@@ -167,7 +168,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Access-Control-Allow-Origin", "*")
         self.end_headers()
-        self.wfile.write(body)
+        if self.command != "HEAD":
+            self.wfile.write(body)
 
     def _body(self):
         length = int(self.headers.get("Content-Length") or 0)
@@ -183,6 +185,9 @@ class Handler(BaseHTTPRequestHandler):
             return True
         got = self.headers.get("Authorization", "")
         return got == "Bearer " + TOKEN
+
+    def do_HEAD(self):
+        self.do_GET()
 
     def do_OPTIONS(self):
         self._json(204, {})
