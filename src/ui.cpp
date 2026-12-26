@@ -76,12 +76,18 @@ const float TOPBAR = 48.f;
 const float SIDEBAR = 176.f;
 const float CX = 200.f;             // левая граница контента
 const float CW = 880.f;             // ширина контента
-const int   NAV_COUNT = 7;
+const int   NAV_COUNT = 6;
 const float NAV_Y0 = 100.f;    // верх первого пункта бокового меню
 const float NAV_STEP = 48.f;   // шаг между пунктами меню
 const int   LIB_ROWS = 5;
 
 enum Screen { S_HOME = 0, S_LIBRARY, S_FAVORITES, S_PROFILE, S_ADMIN, S_SETTINGS, S_ABOUT, S_USER };
+// пункт «Профиль» убран из бокового меню: строки меню идут без него
+Screen screen_of_row(int row) { return row >= (int)S_PROFILE ? (Screen)(row + 1) : (Screen)row; }
+int row_of_screen(Screen s) {
+    if (s == S_PROFILE || s == S_USER) return 0;   // чужой профиль открывается с главной
+    return s > S_PROFILE ? (int)s - 1 : (int)s;
+}
 
 // ============================== споты (хит-зоны) ==============================
 
@@ -1298,7 +1304,7 @@ bool scene_fx_enabled();
 int desired_frame_ms() {
     // заставка идёт на 30 кадров в секунду: для загрузчика этого достаточно, нагрузка вдвое ниже
     if (!g_intro_off) return 33;
-    const int nav_now = (g_screen == S_USER) ? (int)S_PROFILE : (int)g_screen;
+    const int nav_now = row_of_screen(g_screen);
     float nav_target = NAV_Y0 + (g_logged ? (float)nav_now * NAV_STEP : 0.f);
     bool busy = !g_intro_off ||
                 std::fabs(g_page - 1.f) > 0.002f ||
@@ -1332,7 +1338,7 @@ void update_spot_hover() {
 
 void update_animations() {
     // плавный ползунок меню
-    int navIdx = (g_screen == S_USER) ? S_PROFILE : (int)g_screen;
+    int navIdx = row_of_screen(g_screen);
     float targetY = NAV_Y0 + (float)navIdx * NAV_STEP;
     if (!g_logged) targetY = NAV_Y0;
     g_nav_ind = A(g_nav_ind, targetY, 14.f);
@@ -3626,7 +3632,7 @@ const wchar_t* screen_title(Screen s) {
 
 const wchar_t* nav_label(int i) {
     static const wchar_t* labels[NAV_COUNT] = {
-        L"Главная", L"Библиотека", L"Избранное", L"Профиль",
+        L"Главная", L"Библиотека", L"Избранное",
         L"Админ-панель", L"Настройки", L"О лаунчере"
     };
     return (i >= 0 && i < NAV_COUNT) ? labels[i] : L"";
@@ -3634,7 +3640,7 @@ const wchar_t* nav_label(int i) {
 
 icons::Id nav_icon(int i) {
     static const icons::Id ids[NAV_COUNT] = {
-        icons::Id::Home, icons::Id::Grid, icons::Id::Heart, icons::Id::User,
+        icons::Id::Home, icons::Id::Grid, icons::Id::Heart,
         icons::Id::Shield, icons::Id::Gear, icons::Id::Info
     };
     return (i >= 0 && i < NAV_COUNT) ? ids[i] : icons::Id::Info;
@@ -3717,8 +3723,8 @@ void draw_sidebar(Graphics& g) {
 
     for (int i = 0; i < NAV_COUNT; ++i) {
         R row = spot_rect(SP_NAV + i);
-        bool is_active = (g_logged && (int)g_screen == i);
-        bool allowed = (i != S_ADMIN) || is_admin_user();
+        bool is_active = (g_logged && row_of_screen(g_screen) == i);
+        bool allowed = (screen_of_row(i) != S_ADMIN) || is_admin_user();
         float h = hot(SP_NAV + i);
 
         if (!is_active) {
@@ -3737,7 +3743,7 @@ void draw_sidebar(Graphics& g) {
             pill(g, badge, std::to_wstring(g_profile.favorites.size()), g_T.textDim,
                  th::with_alpha(g_T.overlay, 22), 9, true);
         }
-        if (i == S_ADMIN && !allowed) {
+        if (screen_of_row(i) == S_ADMIN && !allowed) {
             icons::draw(g, icons::Id::Power, R(row.right() - 30.f, row.cy() - 7.f, 14.f, 14.f),
                         th::with_alpha(g_T.textDim, 120), 1.6f);
         }
@@ -5283,7 +5289,7 @@ void draw_about(Graphics& g) {
     Feature feats[6] = {
         { L"6 тем", L"плавная смена палитры" },
         { L"Анимации", L"переходы, свечение, ripple" },
-        { L"Профиль", L"эффекты ника, рамки, бейджи" },
+        { L"Участники", L"онлайн-список, профили участников" },
         { L"Инжектор", L"Auto / Manual map" },
         { L"Библиотека", L"поиск, избранное, скриншоты" },
         { L"Онлайн", L"кто в сети и что запустил" },
@@ -5914,8 +5920,8 @@ void fe_draw_preview(Graphics& g, float a) {
 
     const R sb(pv.x + 10.f, pv.y + 44.f, 84.f, pv.h - 54.f);
     draw::fill_round(g, sb, 10.f, fe_al(pt.panel, 0.8f * a));
-    const wchar_t* items[4] = { L"Главная", L"Библиотека", L"Профиль", L"Настройки" };
-    for (int i = 0; i < 4; ++i) {
+    const wchar_t* items[3] = { L"Главная", L"Библиотека", L"Настройки" };
+    for (int i = 0; i < 3; ++i) {
         R it(sb.x + 8.f, sb.y + 10.f + i * 32.f, sb.w - 16.f, 24.f);
         draw::fill_round(g, it, 8.f, i == 0 ? fe_al(pt.accent, 0.45f * a) : fe_al(pt.overlay, 0.07f * a));
         draw::text_px(g, items[i], 8, true, R(it.x + 8.f, it.y, it.w - 10.f, it.h),
@@ -6824,32 +6830,23 @@ void on_click(float x, float y) {
             return;
         }
     }
-    if (g_logged && spot_hit(SP_TOP_USER, x, y)) {
-        if (g_screen == S_PROFILE) return;
-        if (g_screen == S_USER) g_view_user.clear();
-        save_profile_silent();
-        g_screen = S_PROFILE;
-        g_page = 0.f;
-        g_last_screen = g_screen;
-        reload_profile();
-        return;
-    }
+    if (g_logged && spot_hit(SP_TOP_USER, x, y)) return;   // своя карточка в шапке — без перехода в профиль
 
     for (int i = 0; i < NAV_COUNT; ++i) {
         if (!spot_hit(SP_NAV + i, x, y)) continue;
-        if (i == S_ADMIN && !is_admin_user()) {
+        const Screen target = screen_of_row(i);
+        if (target == S_ADMIN && !is_admin_user()) {
             toast(L"админ-панель доступна только администратору", false);
             return;
         }
         if (g_screen == S_PROFILE) save_profile_silent();
-        g_screen = (Screen)i;
+        g_screen = target;
         g_search_focus = false;
         g_status_focus = false;
         g_admin_field = -1;
         g_page = 0.f;
         g_last_screen = g_screen;
-        if (i == S_PROFILE) reload_profile();
-        if (i == S_LIBRARY || i == S_FAVORITES) g_lib_scroll = 0;
+        if (target == S_LIBRARY || target == S_FAVORITES) g_lib_scroll = 0;
         return;
     }
 
@@ -6883,7 +6880,7 @@ void on_click(float x, float y) {
             for (const auto& p : g_peers) {
                 if (!Presence::is_online(p)) continue;
                 if (seen++ == i) {
-                    open_user_profile(p.username);
+                    if (!(g_acc.valid && p.username == W(g_acc.username))) open_user_profile(p.username);
                     break;
                 }
             }
