@@ -89,9 +89,29 @@ inline void round_path(GraphicsPath& p, R r, float rad) {
     p.CloseFigure();
 }
 
+// ---- глобальная прозрачность и блюр поверхностей (настраивается в «Кастомизация GUI») ----
+inline float& ui_opacity() { static float v = 1.f; return v; }
+inline bool& blur_all_on() { static bool v = false; return v; }
+using BlurFn = void (*)(Graphics&, R, float);
+inline BlurFn& blur_hook() { static BlurFn h = nullptr; return h; }
+
+// все цвета проходят через множитель прозрачности
+inline Color fx(Color c) {
+    float o = ui_opacity();
+    if (o >= 0.999f) return c;
+    return th::with_alpha(c, (int)(c.GetA() * o));
+}
+
+// полупрозрачная поверхность получает размытие фона под собой (если включено)
+inline void surface_blur(Graphics& g, R r, float rad, Color c) {
+    if (blur_all_on() && blur_hook() && c.GetA() > 8) blur_hook()(g, r, rad);
+}
+
 inline void fill_round(Graphics& g, R r, float rad, Color c) {
     if (!r.valid()) return;
     if (r.w < 1.f || r.h < 1.f) return;
+    c = fx(c);
+    surface_blur(g, r, rad, c);
     GraphicsPath p;
     round_path(p, r, rad);
     SolidBrush b(c);
@@ -100,6 +120,7 @@ inline void fill_round(Graphics& g, R r, float rad, Color c) {
 
 inline void stroke_round(Graphics& g, R r, float rad, Color c, float width = 1.f) {
     if (!r.valid() || r.w < 1.f || r.h < 1.f) return;
+    c = fx(c);
     GraphicsPath p;
     round_path(p, r, rad);
     Pen pen(c, width);
@@ -113,6 +134,9 @@ inline void hairline(Graphics& g, float x1, float y1, float x2, float y2, Color 
 
 inline void vgrad(Graphics& g, R r, float rad, Color top, Color bottom) {
     if (!r.valid() || r.w < 1.f || r.h < 1.f) return;
+    top = fx(top);
+    bottom = fx(bottom);
+    surface_blur(g, r, rad, top);
     GraphicsPath p;
     round_path(p, r, rad);
     LinearGradientBrush b(PointF(r.x, r.y), PointF(r.x, r.bottom() + 0.01f), top, bottom);
@@ -121,6 +145,9 @@ inline void vgrad(Graphics& g, R r, float rad, Color top, Color bottom) {
 
 inline void diag_grad(Graphics& g, R r, float rad, Color a, Color b) {
     if (!r.valid() || r.w < 1.f || r.h < 1.f) return;
+    a = fx(a);
+    b = fx(b);
+    surface_blur(g, r, rad, a);
     GraphicsPath p;
     round_path(p, r, rad);
     LinearGradientBrush br(PointF(r.x, r.y), PointF(r.right(), r.bottom()), a, b);
@@ -189,6 +216,7 @@ inline void text_direct(Graphics& g, const wchar_t* s, Font* f, R box, Color c,
 inline void text(Graphics& g, const wchar_t* s, Font* f, R box, Color c,
                  AX ax = AX::Near, AY ay = AY::Center, bool ellipsis = true) {
     if (!s || !*s || !f || !box.valid()) return;
+    c = fx(c);
     if (c.GetA() == 0) return;
 
     const float ss = supersample();

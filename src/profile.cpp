@@ -60,6 +60,14 @@ Profile::Data Profile::load(const std::wstring& user) {
         else if (k == "bg_intensity") d.bg_intensity = to_int(v, 1);
         else if (k == "theme_pref") d.theme_pref = v;
         else if (k == "favorite_dll") d.favorite_dll = v;
+        else if (k == "prof_opacity") d.prof_opacity = to_int(v, 100);
+        else if (k == "prof_blur") d.prof_blur = to_int(v, 0);
+        else if (k == "prof_radius") d.prof_radius = to_int(v, 1);
+        else if (k == "prof_border") d.prof_border = to_int(v, 0);
+        else if (k == "avatar_size") d.avatar_size = to_int(v, 1);
+        else if (k == "name_color") d.name_color = v;
+        else if (k == "banner_speed") d.banner_speed = to_int(v, 1);
+        else if (k == "bio_size") d.bio_size = to_int(v, 1);
         else if (k.rfind("tag", 0) == 0 && !v.empty()) d.tags.push_back(v);
         else if (k.rfind("fav", 0) == 0 && !v.empty()) d.favorites.push_back(v);
     }
@@ -99,6 +107,14 @@ bool Profile::save(const std::wstring& user, const Data& d) {
     body += "bg_intensity=" + std::to_string(d.bg_intensity) + "\n";
     body += "theme_pref=" + d.theme_pref + "\n";
     body += "favorite_dll=" + d.favorite_dll + "\n";
+    body += "prof_opacity=" + std::to_string(d.prof_opacity) + "\n";
+    body += "prof_blur=" + std::to_string(d.prof_blur) + "\n";
+    body += "prof_radius=" + std::to_string(d.prof_radius) + "\n";
+    body += "prof_border=" + std::to_string(d.prof_border) + "\n";
+    body += "avatar_size=" + std::to_string(d.avatar_size) + "\n";
+    body += "name_color=" + d.name_color + "\n";
+    body += "banner_speed=" + std::to_string(d.banner_speed) + "\n";
+    body += "bio_size=" + std::to_string(d.bio_size) + "\n";
     for (size_t i = 0; i < d.tags.size() && i < 6; ++i) {
         body += "tag" + std::to_string(i + 1) + "=" + d.tags[i] + "\n";
     }
