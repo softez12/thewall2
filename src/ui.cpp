@@ -183,6 +183,8 @@ Account     g_acc;
 std::string g_user, g_email, g_pass;
 int         g_field = 0;
 bool        g_logged = false, g_reg = false;
+bool        g_remember = false;      // «Запомнить меня на 30 дней» (экран входа)
+bool        g_restore_pending = false; // восстановить сохранённую сессию на первом кадре
 bool        g_search_focus = false, g_status_focus = false, g_tag_focus = false;
 std::string g_tag_text;
 
@@ -787,6 +789,7 @@ void logout() {
         save_profile();
     }
     Auth::clear_session();
+    Auth::forget_session();
     g_logged = false;
     g_screen = S_HOME;
     g_user.clear(); g_email.clear(); g_pass.clear();
@@ -819,6 +822,8 @@ bool net_fail(const std::string& e) {
 
 void finish_login() {
     g_acc = Auth::current();
+    if (g_remember) Auth::save_session(g_acc.username);
+    else Auth::forget_session();
     g_logged = true;
     g_field = 0;
     reload_profile();
@@ -960,8 +965,9 @@ void layout_login() {
     set_spot(SP_LIB_ROW + 0, R(px + 28.f, py + 108.f, pw - 56.f, 42.f));                   // имя
     if (g_reg) set_spot(SP_LIB_ROW + 1, R(px + 28.f, py + 176.f, pw - 56.f, 42.f));        // email
     set_spot(SP_LIB_ROW + 2, R(px + 28.f, py + (g_reg ? 244.f : 176.f), pw - 56.f, 42.f)); // пароль
-    set_spot(SP_LIB_ROW + 3, R(px + 28.f, py + (g_reg ? 306.f : 238.f), pw - 56.f, 44.f)); // кнопка
-    set_spot(SP_LIB_ROW + 4, R(px + 28.f, py + (g_reg ? 364.f : 296.f), pw - 56.f, 22.f)); // ссылка
+    if (!g_reg) set_spot(SP_LIB_ROW + 5, R(px + 28.f, py + 238.f, pw - 56.f, 22.f));       // «запомнить меня»
+    set_spot(SP_LIB_ROW + 3, R(px + 28.f, py + (g_reg ? 306.f : 270.f), pw - 56.f, 44.f)); // кнопка
+    set_spot(SP_LIB_ROW + 4, R(px + 28.f, py + (g_reg ? 364.f : 328.f), pw - 56.f, 22.f)); // ссылка
     set_spot(SP_THEME_BTN, R((float)VW - 74.f, 24.f, 46.f, 40.f));                          // тема до входа
 }
 
@@ -1366,6 +1372,12 @@ void update_animations() {
                                    [](const Ripple& r) { return r.t > 0.78f; }), g_ripples.end());
 
     // CS2 / presence
+    // «запомнить меня»: восстановить сохранённую сессию без ввода пароля
+    if (g_restore_pending) {
+        g_restore_pending = false;
+        if (!g_logged && Auth::current().valid) { g_remember = true; finish_login(); }
+    }
+
     // тяжёлые опросы (снимок процессов, чтение файлов присутствия) идут в фоне:
     // UI-поток только забирает готовый результат, поэтому не подвисает
     static std::future<bool> s_cs2_f;
@@ -5327,7 +5339,7 @@ void draw_about(Graphics& g) {
 
 void draw_login(Graphics& g) {
     const float px = 370.f, py = 166.f, pw = 360.f;
-    float panelH = g_reg ? 400.f : 332.f;
+    float panelH = g_reg ? 400.f : 368.f;
 
     // логотип над панелью
     float lp = anim::breathe(g_time_anim * 0.9f);
@@ -5378,6 +5390,20 @@ void draw_login(Graphics& g) {
                   g_field == 1 ? g_T.accent : th::with_alpha(g_T.textDim, 200));
     input_box(g, f2, g_pass.empty() ? L"" : masked(g_pass), L"минимум 4 символа",
               g_field == 1, hot(SP_LIB_ROW + 2));
+
+    if (!g_reg) {
+        // галочка «запомнить меня на 30 дней»
+        R cb = spot_rect(SP_LIB_ROW + 5);
+        float ch = hot(SP_LIB_ROW + 5);
+        R box(cb.x, cb.y + 3.f, 16.f, 16.f);
+        draw::fill_round(g, box, 5.f, g_remember ? th::with_alpha(g_T.accent, 235)
+                                                 : th::with_alpha(g_T.overlay, (int)(20 + 25 * ch)));
+        draw::stroke_round(g, box, 5.f, th::with_alpha(g_T.border, (int)(110 + 80 * ch)), 1.f);
+        if (g_remember) icons::draw(g, icons::Id::Check, box.inset(2.f), Color(255, 255, 255, 255), 1.8f);
+        draw::text_px(g, L"Запомнить меня на 30 дней", 9, false,
+                      R(cb.x + 26.f, cb.y + 3.f, cb.w - 26.f, 16.f),
+                      th::mix(th::with_alpha(g_T.textDim, 230), g_T.textMain, ch));
+    }
 
     R btn = spot_rect(SP_LIB_ROW + 3);
     primary_button(g, btn, g_reg ? L"ЗАРЕГИСТРИРОВАТЬСЯ" : L"ВОЙТИ", hot(SP_LIB_ROW + 3), true,
@@ -6800,8 +6826,9 @@ void on_click(float x, float y) {
     if (!g_logged) {
         g_status_focus = false;
         if (spot_hit(SP_THEME_BTN, x, y)) { g_theme_popup = true; return; }
-        for (int i = 0; i < 5; ++i) {
+        for (int i = 0; i < 6; ++i) {
             if (!spot_hit(SP_LIB_ROW + i, x, y)) continue;
+            if (i == 5) { g_remember = !g_remember; return; }
             if (i == 0) g_field = 0;
             else if (i == 1) g_field = 2;
             else if (i == 2) g_field = 1;
@@ -7409,8 +7436,14 @@ void UI::render(HDC hdc) {
     // трансформацией — так текст и иконки остаются резкими на любом DPI
     RECT rcClient{};
     GetClientRect(g_hwnd, &rcClient);
-    int cw = std::max<LONG>(1, rcClient.right - rcClient.left);
-    int ch = std::max<LONG>(1, rcClient.bottom - rcClient.top);
+    // окно: размер на экране; кадр рисуется в меньшем разрешении, если окно очень большое
+    // (GDI+ считает программно — число пикселей определяет скорость). Лишнее растягивается при выводе.
+    const int wcw = std::max<LONG>(1, rcClient.right - rcClient.left);
+    const int wch = std::max<LONG>(1, rcClient.bottom - rcClient.top);
+    const double wpx = (double)wcw * (double)wch;
+    const float rs = wpx > 1.6e6 ? (float)std::sqrt(1.6e6 / wpx) : 1.f;
+    int cw = std::max(1, (int)std::lround(wcw * rs));
+    int ch = std::max(1, (int)std::lround(wch * rs));
     float scale = std::min((float)cw / (float)VW, (float)ch / (float)VH);
     if (scale <= 0.f) scale = 1.f;
     float ox = std::floor(((float)cw - (float)VW * scale) * 0.5f);
@@ -7568,12 +7601,13 @@ void UI::render(HDC hdc) {
     }
     if (!g_intro_off || g_intro_t < g_intro_len) draw_intro(g);
 
-    // Кадр уже в физическом разрешении: копируем 1:1, без фильтрации
+    // вывод кадра в окно: 1:1 без фильтрации, а если кадр был уменьшен — растягиваем билинейно
     {
         Graphics screen(hdc);
         screen.SetCompositingMode(CompositingModeSourceCopy);
-        screen.SetInterpolationMode(InterpolationModeNearestNeighbor);
-        screen.DrawImage(g_frame, 0, 0, cw, ch);
+        screen.SetInterpolationMode(cw == wcw && ch == wch ? InterpolationModeNearestNeighbor
+                                                           : InterpolationModeBilinear);
+        screen.DrawImage(g_frame, 0, 0, wcw, wch);
     }
 
     perf_frame(perf_t0, perf_now());
@@ -7853,6 +7887,7 @@ int UI::run(HINSTANCE h, int n) {
     dbg::mark("gdi+ ok");
 
     Auth::ensure_admin();
+    g_restore_pending = Auth::restore_session();
     dbg::mark("auth ok");
     Cheats::load();
     dbg::mark("cheats ok");

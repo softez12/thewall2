@@ -22,6 +22,10 @@ public:
     static Account current();
     static std::vector<std::string> list_users();
     static void ensure_admin();
+    // «Запомнить меня»: сессия на 30 дней (токен привязан к хешу пароля)
+    static bool save_session(const std::string& user);
+    static bool restore_session();      // true — вход восстановлен без пароля
+    static void forget_session();
 
     // Человекочитаемая причина последней неудачи (UTF-8), пусто при успехе.
     static std::string last_error();

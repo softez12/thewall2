@@ -104,6 +104,47 @@ bool Auth::register_user(const std::string& user,
     return true;
 }
 
+namespace {
+std::wstring session_file() { return io::appdata_dir() + L"/session.txt"; }
+const long long kSessionSec = 30LL * 24 * 3600;   // 30 дней
+}
+
+bool Auth::save_session(const std::string& user) {
+    std::string name = io::trim(user);
+    if (name.empty() || !io::exists(user_file(name))) return false;
+    auto kv = read_pairs(user_file(name));
+    std::string stored = kv.count("pass_sha256") ? kv["pass_sha256"] : "";
+    if (stored.empty()) return false;
+    long long exp = (long long)time(nullptr) + kSessionSec;
+    std::string token = hash_pass(name, "session|" + stored + "|" + std::to_string(exp));
+    std::string body = "user=" + name + "\nexpires=" + std::to_string(exp) + "\ntoken=" + token + "\n";
+    return io::write_all(session_file(), body);
+}
+
+bool Auth::restore_session() {
+    auto kv = read_pairs(session_file());
+    if (!kv.count("user") || !kv.count("expires") || !kv.count("token")) return false;
+    std::string name = kv["user"];
+    long long exp = strtoll(kv["expires"].c_str(), nullptr, 10);
+    if (name.empty() || exp <= (long long)time(nullptr) || !io::exists(user_file(name))) {
+        forget_session();
+        return false;
+    }
+    auto acc = read_pairs(user_file(name));
+    std::string stored = acc.count("pass_sha256") ? acc["pass_sha256"] : "";
+    if (stored.empty() || kv["token"] != hash_pass(name, "session|" + stored + "|" + std::to_string(exp))) {
+        forget_session();
+        return false;
+    }
+    g_current = Account{};
+    g_current.valid = true;
+    g_current.username = name;
+    g_current.email = acc.count("email") ? acc["email"] : "";
+    return true;
+}
+
+void Auth::forget_session() { io::write_all(session_file(), ""); }
+
 void Auth::clear_session() { g_current = Account{}; }
 Account Auth::current() { return g_current; }
 std::string Auth::last_error() { return g_last_error; }
