@@ -997,21 +997,21 @@ void layout_profile() {
 
     // --- правая карточка: настройки ---
     for (int i = 0; i < 5; ++i) set_spot(SP_PROF_TOGGLE + i, R(1012.f, 100.f + i * 30.f, 44.f, 22.f));
-    // ряды выровнены по колонкам: левая 576..800 (224 px), правая 848..1056 (208 px)
-    // между рядами 8 px, между группами не меньше 16 px
+    // ряды выровнены по колонкам: левая 576..800, правая 848..1056
+    // кнопки 26 px, между рядами 8 px, между группами 14–16 px
     for (int i = 0; i < 8; ++i) {
-        set_spot(SP_PROF_COLOR + i,     R(576.f + i * 28.f, 292.f, 26.f, 26.f));
-        set_spot(SP_PROF_COLOR + 8 + i, R(576.f + i * 28.f, 326.f, 26.f, 26.f));
+        set_spot(SP_PROF_COLOR + i,     R(576.f + i * 28.f, 296.f, 26.f, 26.f));
+        set_spot(SP_PROF_COLOR + 8 + i, R(576.f + i * 28.f, 330.f, 26.f, 26.f));
     }
-    for (int i = 0; i < 4; ++i) set_spot(SP_PROF_FRAME + i,     R(848.f + i * 53.f, 292.f, 49.f, 24.f));
-    for (int i = 0; i < 4; ++i) set_spot(SP_PROF_FRAME + 4 + i, R(848.f + i * 53.f, 324.f, 49.f, 24.f));
-    for (int i = 0; i < 4; ++i) set_spot(SP_PROF_NICK + i,     R(576.f + i * 57.f, 380.f, 53.f, 24.f));
-    for (int i = 0; i < 4; ++i) set_spot(SP_PROF_NICK + 4 + i, R(576.f + i * 57.f, 412.f, 53.f, 24.f));
-    for (int i = 0; i < 4; ++i) set_spot(SP_PROF_NICK + 8 + i, R(576.f + i * 57.f, 444.f, 53.f, 24.f));
-    for (int i = 0; i < 3; ++i) set_spot(SP_PROF_BG + i, R(576.f + i * 77.f, 504.f, 70.f, 24.f));
-    for (int i = 0; i < 3; ++i) set_spot(SP_PROF_SHAPE + i, R(848.f + i * 72.f, 382.f, 64.f, 22.f));
-    for (int i = 0; i < 3; ++i) set_spot(SP_PROF_GLOW + i, R(848.f + i * 72.f, 440.f, 64.f, 24.f));
-    set_spot(SP_PROF_AVATAR_IMG, R(848.f, 480.f, 208.f, 22.f));
+    for (int i = 0; i < 4; ++i) set_spot(SP_PROF_FRAME + i,     R(848.f + i * 53.f, 296.f, 49.f, 26.f));
+    for (int i = 0; i < 4; ++i) set_spot(SP_PROF_FRAME + 4 + i, R(848.f + i * 53.f, 330.f, 49.f, 26.f));
+    for (int i = 0; i < 4; ++i) set_spot(SP_PROF_NICK + i,     R(576.f + i * 57.f, 392.f, 53.f, 26.f));
+    for (int i = 0; i < 4; ++i) set_spot(SP_PROF_NICK + 4 + i, R(576.f + i * 57.f, 426.f, 53.f, 26.f));
+    for (int i = 0; i < 4; ++i) set_spot(SP_PROF_NICK + 8 + i, R(576.f + i * 57.f, 460.f, 53.f, 26.f));
+    for (int i = 0; i < 3; ++i) set_spot(SP_PROF_BG + i, R(576.f + i * 77.f, 520.f, 70.f, 26.f));
+    for (int i = 0; i < 3; ++i) set_spot(SP_PROF_SHAPE + i, R(848.f + i * 72.f, 392.f, 64.f, 24.f));
+    for (int i = 0; i < 3; ++i) set_spot(SP_PROF_GLOW + i, R(848.f + i * 72.f, 452.f, 64.f, 26.f));
+    set_spot(SP_PROF_AVATAR_IMG, R(848.f, 494.f, 208.f, 24.f));
     // нижний ряд действий: общая линия 606..634
     set_spot(SP_PROF_CUST, R(224.f, 606.f, 296.f, 28.f));
     set_spot(SP_PROF_SAVE, R(576.f, 606.f, 232.f, 28.f));
@@ -4640,7 +4640,7 @@ void draw_profile(Graphics& g) {
                   th::with_alpha(g_T.textDim, 200));
 
     // цвет аватара (10)
-    draw::text_px(g, L"Цвет аватара", 10, true, R(576.f, 272.f, 220.f, 14.f), g_T.textMain);
+    draw::text_px(g, L"Цвет аватара", 10, true, R(576.f, 276.f, 220.f, 14.f), g_T.textMain);
     for (int i = 0; i < AVATAR_COLOR_N; ++i) {
         R c = spot_rect(SP_PROF_COLOR + i);
         if (!c.valid()) continue;
@@ -4655,7 +4655,7 @@ void draw_profile(Graphics& g) {
     }
 
     // эффект ника (8)
-    draw::text_px(g, L"Эффект ника", 10, true, R(576.f, 360.f, 220.f, 14.f), g_T.textMain);
+    draw::text_px(g, L"Эффект ника", 10, true, R(576.f, 372.f, 220.f, 14.f), g_T.textMain);
     const wchar_t* effects[12] = { L"Обыч.", L"Град.", L"Неон", L"Глитч",
                                    L"Золото", L"Тень", L"Контур", L"Радуга",
                                    L"Огонь", L"Лёд", L"Хром", L"Пиксель" };
@@ -4672,7 +4672,7 @@ void draw_profile(Graphics& g) {
     }
 
     // фон карточки
-    draw::text_px(g, L"Фон профиля", 10, true, R(576.f, 484.f, 220.f, 14.f), g_T.textMain);
+    draw::text_px(g, L"Фон профиля", 10, true, R(576.f, 500.f, 220.f, 14.f), g_T.textMain);
     const wchar_t* bgs[3] = { L"Градиент", L"Полосы", L"Точки" };
     for (int i = 0; i < 3; ++i) {
         R b = spot_rect(SP_PROF_BG + i);
@@ -4687,7 +4687,7 @@ void draw_profile(Graphics& g) {
     }
 
     // правая колонка
-    draw::text_px(g, L"Рамка аватара", 10, true, R(848.f, 272.f, 216.f, 14.f), g_T.textMain);
+    draw::text_px(g, L"Рамка аватара", 10, true, R(848.f, 276.f, 216.f, 14.f), g_T.textMain);
     const wchar_t* frames[8] = { L"Тонкая", L"Двойная", L"Свечение", L"Градиент",
                                  L"Пульс", L"Золото", L"Неон", L"Хром" };
     for (int i = 0; i < 8; ++i) {
@@ -4703,7 +4703,7 @@ void draw_profile(Graphics& g) {
     }
 
     // форма аватара
-    draw::text_px(g, L"Форма аватара", 10, true, R(848.f, 362.f, 216.f, 14.f), g_T.textMain);
+    draw::text_px(g, L"Форма аватара", 10, true, R(848.f, 372.f, 216.f, 14.f), g_T.textMain);
     const wchar_t* shapes[3] = { L"Круг", L"Квадрат", L"Сквиртл" };
     for (int i = 0; i < 3; ++i) {
         R b = spot_rect(SP_PROF_SHAPE + i);
@@ -4722,7 +4722,7 @@ void draw_profile(Graphics& g) {
     }
 
     // свечение аватара (3 варианта)
-    draw::text_px(g, L"Свечение аватара", 10, true, R(848.f, 420.f, 216.f, 14.f), g_T.textMain);
+    draw::text_px(g, L"Свечение аватара", 10, true, R(848.f, 432.f, 216.f, 14.f), g_T.textMain);
     const wchar_t* glows[3] = { L"Нет", L"Мягкое", L"Сильное" };
     for (int i = 0; i < 3; ++i) {
         R b = spot_rect(SP_PROF_GLOW + i);
@@ -4734,43 +4734,6 @@ void draw_profile(Graphics& g) {
                                           : th::with_alpha(g_T.border, (int)(70 + 60 * h)), 1.f);
         draw::text_px(g, glows[i], 8, true, b,
                       sel ? Color(255, 255, 255, 255) : th::mix(g_T.textDim, g_T.textMain, h), AX::Center);
-    }
-
-    // живой предпросмотр визитки: так её видят другие
-    draw::text_px(g, L"Предпросмотр визитки", 10, true, R(848.f, 514.f, 216.f, 14.f), g_T.textMain);
-    {
-        R pv(848.f, 532.f, 208.f, 64.f);
-        draw::fill_round(g, pv, 14.f, th::with_alpha(g_T.panel, 225));
-        draw::stroke_round(g, pv, 14.f, th::with_alpha(g_T.accent, 70), 1.f);
-
-        R pb(pv.x + 6.f, pv.y + 6.f, pv.w - 12.f, 34.f);
-        if (!g_profile.banner_image.empty()) {
-            draw_img_cover(g, load_img(W(g_profile.banner_image)), pb, 8.f);
-        } else {
-            draw::diag_grad(g, pb, 8.f, th::with_alpha(g_T.accent, 130),
-                            th::with_alpha(th::tone(g_T.accent, -0.45f), 90));
-        }
-        {
-            GraphicsState st = g.Save();
-            GraphicsPath clip;
-            draw::round_path(clip, pb, 8.f);
-            g.SetClip(&clip);
-            SolidBrush hl(th::with_alpha(Color(255, 255, 255, 255), 26));
-            g.FillRectangle(&hl, pb.x, pb.y, pb.w, pb.h * 0.5f);
-            g.Restore(st);
-        }
-
-        float pulse = anim::breathe(g_time_anim * 1.6f);
-        avatar(g, R(pv.x + 10.f, pb.bottom() - 15.f, 38.f, 38.f), W(g_acc.username),
-               g_profile.avatar_color, g_profile.avatar_frame, pulse,
-               g_profile.avatar_image, g_profile.avatar_shape, g_profile.avatar_glow);
-
-        draw_nick(g, W(g_acc.username), R(pv.x + 54.f, pb.bottom() - 3.f, 130.f, 20.f),
-                  g_profile.nick_effect);
-        draw::text_px(g, is_owner() ? L"owner · online" : L"player · online", 7, false,
-                      R(pv.x + 54.f, pb.bottom() + 15.f, 120.f, 10.f),
-                      th::with_alpha(g_T.success, 200));
-
     }
 
     // своя аватарка из файла
@@ -5785,7 +5748,7 @@ void layout_editor() {
     set_spot(SP_FE_HUE, fe_hue());
     for (int i = 0; i < 3; ++i) set_spot(SP_FE_RGB + i, fe_rgb(i));
     for (int k = 0; k < 12; ++k)
-        set_spot(SP_FE_PAL + k, R(c.x + 290.f + (k % 6) * 50.f, c.y + 436.f + (k / 6) * 30.f, 44.f, 24.f));
+        set_spot(SP_FE_PAL + k, R(c.x + 290.f + (k % 6) * 50.f, c.y + 436.f + (k / 6) * 36.f, 44.f, 28.f));
     for (int i = 0; i < 2; ++i) set_spot(SP_FE_LIGHT + i, R(c.x + 640.f + i * 196.f, c.y + 346.f, 190.f, 26.f));
     for (int i = 0; i < 6; ++i) set_spot(SP_FE_PAT + i, R(c.x + 640.f + i * 65.f, c.y + 384.f, 62.f, 24.f));
     for (int i = 0; i < 3; ++i) set_spot(SP_FE_GLOW + i, R(c.x + 640.f + i * 130.f, c.y + 436.f, 124.f, 26.f));
