@@ -41,6 +41,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 DATA_FILE = os.environ.get("DATA_FILE", os.path.join(os.path.dirname(os.path.abspath(__file__)), "cheats.json"))
 USERS_FILE = os.environ.get("USERS_FILE", os.path.join(os.path.dirname(os.path.abspath(DATA_FILE)), "users.json"))
 TOKEN = os.environ.get("API_TOKEN", "")  # опционально: тот же токен в лаунчере
+STORAGE_PERSISTENT = True                # проверяется при запуске (_check_storage)
 LOCK = threading.Lock()
 SERVER_VERSION = "3.0-json"   # версия из репозитория: по /api/health видно, что запущено на сервере
 
@@ -210,7 +211,8 @@ class Handler(BaseHTTPRequestHandler):
         if path in ("/api/health", "/health", ""):
             self._json(200, {"ok": True, "version": SERVER_VERSION, "count": len(load()),
                              "cheats": len(load()), "users": len(load_users()),
-                             "storage": "json", "profiles_file": PROFILES_FILE})
+                             "storage": "json", "profiles_file": PROFILES_FILE,
+                             "storage_persistent": STORAGE_PERSISTENT})
             return
         if path == "/api/cheats":
             with LOCK:
@@ -454,7 +456,38 @@ class Handler(BaseHTTPRequestHandler):
         print("[api]", fmt % args, flush=True)
 
 
+def _dir_writable(path):
+    d = os.path.dirname(os.path.abspath(path))
+    try:
+        os.makedirs(d, exist_ok=True)
+        probe = os.path.join(d, ".write_probe")
+        with open(probe, "w") as f:
+            f.write("ok")
+        os.remove(probe)
+        return True
+    except OSError:
+        return False
+
+
+def _check_storage():
+    """Если папка данных (например, /var/data) недоступна — пишем рядом с кодом, сервер не падает.
+    В этом случае storage_persistent=false: данные переживут только текущий запуск."""
+    global DATA_FILE, USERS_FILE, PROFILES_FILE, BADGES_FILE, STORAGE_PERSISTENT
+    paths = [DATA_FILE, USERS_FILE, PROFILES_FILE, BADGES_FILE]
+    if all(_dir_writable(p) for p in paths):
+        STORAGE_PERSISTENT = True
+        return
+    STORAGE_PERSISTENT = False
+    base = os.path.dirname(os.path.abspath(__file__))
+    DATA_FILE = os.path.join(base, "cheats.json")
+    USERS_FILE = os.path.join(base, "users.json")
+    PROFILES_FILE = os.path.join(base, "profiles.json")
+    BADGES_FILE = os.path.join(base, "badges.json")
+    print("[api] ВНИМАНИЕ: папка данных недоступна, данные НЕ постоянные: " + base, flush=True)
+
+
 if __name__ == "__main__":
+    _check_storage()
     port = int(os.environ.get("PORT", "10000"))
-    print(f"[api] listening on 0.0.0.0:{port}, data={DATA_FILE}", flush=True)
+    print(f"[api] listening on 0.0.0.0:{port}, data={DATA_FILE}, persistent={STORAGE_PERSISTENT}", flush=True)
     ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()
