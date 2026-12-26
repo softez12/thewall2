@@ -9,6 +9,7 @@
 #include <windows.h>
 #include <gdiplus.h>
 #include <map>
+#include <cstdint>
 #include <set>
 #include <string>
 #include <cmath>
@@ -184,9 +185,51 @@ inline void bg_gradient(Graphics& g, R r, Color top, Color bottom) {
 // облегчённый режим: на медленных кадрах свечения и тени упрощаются (включается из кадра)
 inline bool& lite_mode() { static bool v = false; return v; }
 
-inline void glow(Graphics& g, R r, float rad, Color c, float strength = 1.f, int layers = 3) {
-    if (strength <= 0.01f) return;
-    if (lite_mode()) { layers = 1; strength *= 0.6f; }
+// ---- кэш слоёв: статичное свечение рисуется один раз в битмап, дальше — перенос ----
+// Ключ — размер, цвет и сила (с округлением), масштаб. Позиция не входит: битмап
+// переносится в нужное место. Общий объём ограничен, при переполнении кэш сбрасывается.
+inline std::map<std::string, Bitmap*>& layer_cache() { static std::map<std::string, Bitmap*> c; return c; }
+inline long long& layer_cache_px() { static long long v = 0; return v; }
+inline void layer_cache_clear() {
+    for (auto& kv : layer_cache()) delete kv.second;
+    layer_cache().clear();
+    layer_cache_px() = 0;
+}
+
+inline float& supersample();   // определяется ниже
+
+template <class F>
+inline void cached_layer(Graphics& g, R r, float pad, const std::string& key, F draw_fn) {
+    const float s = supersample();
+    const int W = (int)std::ceil(r.w + pad * 2.f);
+    const int H = (int)std::ceil(r.h + pad * 2.f);
+    if (W <= 0 || H <= 0 || W > 2048 || H > 2048) { draw_fn(g, r); return; }
+    char kb[64];
+    snprintf(kb, sizeof(kb), "|%dx%d|%d", W, H, (int)std::lround(s * 100.f));
+    const std::string k = key + kb;
+    auto& c = layer_cache();
+    auto it = c.find(k);
+    if (it == c.end()) {
+        const long long px = (long long)(W * s) * (long long)(H * s);
+        if (layer_cache_px() + px > 16000000LL || c.size() > 400) layer_cache_clear();
+        Bitmap* bm = new Bitmap((INT)std::lround(W * s), (INT)std::lround(H * s), PixelFormat32bppPARGB);
+        if (!bm || bm->GetLastStatus() != Ok) { delete bm; draw_fn(g, r); return; }
+        {
+            Graphics gb(bm);
+            gb.SetSmoothingMode(SmoothingModeAntiAlias);
+            gb.SetPixelOffsetMode(PixelOffsetModeHalf);
+            gb.Clear(Color(0, 0, 0, 0));
+            gb.ScaleTransform(s, s);
+            gb.TranslateTransform(pad - r.x, pad - r.y);
+            draw_fn(gb, r);
+        }
+        layer_cache_px() += px;
+        it = c.emplace(k, bm).first;
+    }
+    g.DrawImage(it->second, RectF(r.x - pad, r.y - pad, (REAL)W, (REAL)H));
+}
+
+inline void glow_direct(Graphics& g, R r, float rad, Color c, float strength, int layers) {
     for (int i = layers; i >= 1; --i) {
         float spread = (float)i * 1.8f + 1.f;
         int a = (int)((float)(layers - i + 1) * (2.2f * strength) * 255.f / (layers * 8.f));
@@ -194,6 +237,19 @@ inline void glow(Graphics& g, R r, float rad, Color c, float strength = 1.f, int
         if (a > 90) a = 90;
         stroke_round(g, r.grow(spread), rad + spread, th::with_alpha(c, (int)(a * strength)), 1.f + spread * 0.5f);
     }
+}
+
+inline void glow(Graphics& g, R r, float rad, Color c, float strength = 1.f, int layers = 3) {
+    if (strength <= 0.01f) return;
+    if (lite_mode()) { layers = 1; strength *= 0.6f; }
+    const float pad = ((float)layers * 1.8f + 1.f) * 1.3f + 4.f;
+    // сила квантуется до 0.05, чтобы плавно меняющееся свечение не создавало новый битмап каждый кадр
+    const int sq = (int)std::lround(strength * 20.f);
+    char key[160];
+    snprintf(key, sizeof(key), "glow|%.1f|%.1f|%.1f|%08X|%d|%d", r.w, r.h, rad,
+             (unsigned)c.GetValue(), sq, layers);
+    const float qs = (float)sq / 20.f;
+    cached_layer(g, r, pad, key, [=](Graphics& gg, R rr) { glow_direct(gg, rr, rad, c, qs, layers); });
 }
 
 // Мягкая тень «под» элементом.
