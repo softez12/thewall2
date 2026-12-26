@@ -141,8 +141,7 @@ inline void fill_round(Graphics& g, R r, float rad, Color c) {
 }
 
 inline void stroke_round(Graphics& g, R r, float rad, Color c, float width = 1.f) {
-    if (!r.valid() || r.w < 1.f || r.h < 1.f) return;
-    c = fx(c);
+    if (!r.valid() || r.w < 1.f || r.h < 1.f) return;   // обводка непрозрачная: не сливается с фоном
     GraphicsPath p;
     round_path(p, r, rad);
     Pen pen(c, width);
@@ -237,8 +236,7 @@ inline void text_direct(Graphics& g, const wchar_t* s, Font* f, R box, Color c,
 
 inline void text(Graphics& g, const wchar_t* s, Font* f, R box, Color c,
                  AX ax = AX::Near, AY ay = AY::Center, bool ellipsis = true) {
-    if (!s || !*s || !f || !box.valid()) return;
-    c = fx(c);
+    if (!s || !*s || !f || !box.valid()) return;   // текст всегда контрастный, без просвечивания
     if (c.GetA() == 0) return;
 
     const float ss = supersample();
