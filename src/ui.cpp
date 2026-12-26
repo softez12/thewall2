@@ -116,7 +116,7 @@ enum SpotId {
     SP_SET_MODE = 140,     // 140..141
     SP_SET_FOLDER = 144, SP_SET_RESET, SP_SET_TEST, SP_SET_LAUNCH,
     SP_SET_UI = 150,          // 150..158 — стиль интерфейса (3 ряда по 3)
-    SP_ABOUT_LINK = 150,   // 150..151
+    SP_ABOUT_LINK = 690,   // 690..691 (раньше 150 пересекалось с SP_SET_UI)
     SP_QUICK_N = 3,
     SP_ONLINE_N = 5,
     // редактор «Своей» темы
