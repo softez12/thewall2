@@ -39,6 +39,7 @@
 #include <mutex>
 #include <algorithm>
 #include <map>
+#include <memory>
 #include <functional>
 #include <cwchar>
 #include <cwctype>
@@ -127,7 +128,17 @@ enum SpotId {
     SP_ED_RESET = 501, SP_ED_CANCEL, SP_ED_DONE,   // 501..503
     SP_LOADER_INTRO = 530, // 530..532 — заставка: полная / короткая / выкл.
     SP_PROF_GLOW = 535,    // 535..537 — свечение аватара
-    SP_COUNT = 540
+    SP_GUI_OPEN = 505,     // кнопка «Кастомизация GUI» в настройках
+    SP_GUI_PAL = 600,      // 600..611 — акцент (12 цветов)
+    SP_GUI_RAIN = 612,     // 612..614 — режим акцента
+    SP_GUI_BG = 615,       // 615..616 — фон
+    SP_GUI_BLUR = 618,     // 618..621 — сила блюра
+    SP_GUI_BLURALL = 622,  // 622..623 — блюр только панелей / везде
+    SP_GUI_RAD = 624,      // 624..626
+    SP_GUI_GLASS = 627,    // 627..629
+    SP_GUI_GLOW = 630,     // 630..632
+    SP_GUI_RESET = 633, SP_GUI_DONE = 634,
+    SP_COUNT = 700
 };
 
 R     g_spot[SP_COUNT];
@@ -176,6 +187,26 @@ float g_editor_a = 0.f;        // анимация появления 0..1
 th::CustomCfg g_ed_cfg{};      // рабочая копия — применяется сразу
 int   g_ed_prev_theme = 0;     // тема до открытия (для «Отмена»)
 th::CustomCfg g_ed_orig{};     // цвета до открытия
+
+// кастомизация GUI (отдельное окно из настроек)
+struct GuiCfg {
+    int   blur = 2;                 // 0 выкл, 1 лёгкий, 2 средний, 3 сильный
+    bool  blur_all = false;         // блюр не только у панелей, а и у сайдбара/шапки
+    bool  rainbow = false;          // радужный акцент (меняется по кругу)
+    bool  use_accent = false;       // свой фиксированный акцент
+    Color accent = th::rgb(126, 174, 255);
+    std::string bg_path;            // свой фон-картинка; пусто — фон темы
+};
+GuiCfg g_gui;
+bool  g_gui_open = false;
+float g_gui_a = 0.f;
+int   g_gui_ver = 0;                // меняется при правках — пересобирает фон
+int   g_bg_gui_built = -1;
+
+// окно значков пользователя (админка)
+bool  g_bm_open = false;
+float g_bm_a = 0.f;
+float g_bm_scroll = 0.f;
 
 // просмотр чужого профиля
 std::wstring g_view_user;
@@ -441,6 +472,59 @@ void load_loader() {
 }
 
 void save_loader() { io::write_all(loader_path(), std::to_string(g_intro_mode)); }
+
+// --- кастомизация GUI: gui.txt ---
+std::wstring gui_path() { return io::appdata_dir() + L"\\gui.txt"; }
+
+void load_gui() {
+    for (const std::string& line : io::lines(io::read_text(gui_path()))) {
+        size_t eq = line.find('=');
+        if (eq == std::string::npos) continue;
+        std::string k = io::trim(line.substr(0, eq));
+        std::string v = io::trim(line.substr(eq + 1));
+        if (k == "blur") g_gui.blur = std::min(3, std::max(0, atoi(v.c_str())));
+        else if (k == "blur_all") g_gui.blur_all = (v == "1");
+        else if (k == "rainbow") g_gui.rainbow = (v == "1");
+        else if (k == "use_accent") g_gui.use_accent = (v == "1");
+        else if (k == "accent") g_gui.accent = color_of(v, g_gui.accent);
+        else if (k == "bg") g_gui.bg_path = v;
+    }
+    ++g_gui_ver;
+}
+
+void save_gui() {
+    std::string body;
+    body += "blur=" + std::to_string(g_gui.blur) + "\n";
+    body += std::string("blur_all=") + (g_gui.blur_all ? "1" : "0") + "\n";
+    body += std::string("rainbow=") + (g_gui.rainbow ? "1" : "0") + "\n";
+    body += std::string("use_accent=") + (g_gui.use_accent ? "1" : "0") + "\n";
+    body += "accent=" + hex_of(g_gui.accent) + "\n";
+    body += "bg=" + g_gui.bg_path + "\n";
+    io::write_all(gui_path(), body);
+}
+
+// любая правка GUI: сохранить и пересобрать фон/блюр при следующем кадре
+void gui_changed() {
+    ++g_gui_ver;
+    save_gui();
+}
+
+// свой фон-картинка: вписывается «cover» в фон и затемняется, чтобы UI читался
+void apply_custom_bg() {
+    if (!g_bg || g_gui.bg_path.empty()) return;
+    std::unique_ptr<Bitmap> im(Bitmap::FromFile(W(g_gui.bg_path).c_str()));
+    if (!im || im->GetLastStatus() != Ok) return;
+    const float bw = (float)g_bg->GetWidth(), bh = (float)g_bg->GetHeight();
+    const float iw = (float)im->GetWidth(), ih = (float)im->GetHeight();
+    if (iw < 1.f || ih < 1.f) return;
+    Graphics gb(g_bg);
+    gb.SetInterpolationMode(InterpolationModeHighQualityBicubic);
+    const float k = std::max(bw / iw, bh / ih);
+    const float dw = iw * k, dh = ih * k;
+    gb.DrawImage(im.get(), RectF((bw - dw) * 0.5f, (bh - dh) * 0.5f, dw, dh));
+    SolidBrush shade(Color((BYTE)(g_T.light ? 60 : 110), 0, 0, 0));
+    gb.FillRectangle(&shade, 0.f, 0.f, bw, bh);
+}
 
 void switch_theme(int idx) {
     if (idx < 0 || idx >= th::THEME_COUNT || idx == g_theme) return;
@@ -988,6 +1072,8 @@ void layout_admin() {
 // id сегментов «Стиль интерфейса»: 3 строки — свои споты, 4-я строка — заставка
 int ui_seg_spot(int r, int i) { return r == 3 ? SP_LOADER_INTRO + i : SP_SET_UI + r * 3 + i; }
 void layout_editor();
+void layout_gui();
+void save_profile_silent();
 
 void layout_settings() {
     for (int i = 0; i < th::BUILTIN_COUNT; ++i)
@@ -1004,6 +1090,7 @@ void layout_settings() {
     set_spot(SP_SET_LAUNCH, R(672.f, 536.f, 384.f, 44.f));
     set_spot(SP_SET_FOLDER, R(224.f, 606.f, 200.f, 28.f));
     set_spot(SP_SET_RESET, R(436.f, 606.f, 172.f, 28.f));
+    set_spot(SP_GUI_OPEN, R(672.f, 606.f, 240.f, 28.f));
 }
 
 void layout_user() {
@@ -1047,6 +1134,7 @@ void rebuild_layout() {
     }
     layout_popup();
     if (g_editor) layout_editor();
+    layout_gui();
 }
 
 // ============================== анимации ==============================
@@ -1067,6 +1155,9 @@ int desired_frame_ms() {
                 std::fabs(g_nav_ind - nav_target) > 0.3f ||
                 std::fabs(g_popup - (g_theme_popup ? 1.f : 0.f)) > 0.003f ||
                 std::fabs(g_editor_a - (g_editor ? 1.f : 0.f)) > 0.003f ||
+                std::fabs(g_gui_a - (g_gui_open ? 1.f : 0.f)) > 0.003f ||
+                std::fabs(g_bm_a - (g_bm_open ? 1.f : 0.f)) > 0.003f ||
+                g_gui.rainbow ||
                 g_press > 0.004f || !g_ripples.empty() ||
                 g_toast_t >= 0.f || g_phase.load() != 0;
     if (!busy)
@@ -1102,6 +1193,8 @@ void update_animations() {
     g_login = A(g_login, 1.f, 6.f);
     g_popup = A(g_popup, g_theme_popup ? 1.f : 0.f, 16.f);
     g_editor_a = A(g_editor_a, g_editor ? 1.f : 0.f, 12.f);
+    g_gui_a = A(g_gui_a, g_gui_open ? 1.f : 0.f, 12.f);
+    g_bm_a = A(g_bm_a, g_bm_open ? 1.f : 0.f, 12.f);
     g_press = A(g_press, 0.f, 10.f);
 
     // заставка при запуске: ~5 секунд
@@ -1146,6 +1239,15 @@ void update_animations() {
         Color a = kPick[g_accent_pref];
         g_T.accent = a;
         g_T.accent2 = th::tone(a, 0.42f);
+    }
+    // кастомизация GUI: радужный или свой фиксированный акцент (поверх темы)
+    if (g_gui.rainbow) {
+        float hue = std::fmod(g_time_anim * 0.07f, 1.f);
+        g_T.accent = th::hsv(hue, 0.72f, 1.f);
+        g_T.accent2 = th::hsv(std::fmod(hue + 0.33f, 1.f), 0.6f, 1.f);
+    } else if (g_gui.use_accent) {
+        g_T.accent = g_gui.accent;
+        g_T.accent2 = th::tone(g_gui.accent, 0.42f);
     }
     // сила свечения интерфейса
     if (g_ui_glow == 0) g_T.glow = std::max(10, g_T.glow - 18);
@@ -2881,6 +2983,12 @@ Graphics* g_main_gfx = nullptr;   // основной слой кадра (не 
 
 void build_blur(int cw, int ch) {
     if (!g_bg || g_safe_mode || cw < 8 || ch < 8) return;
+    if (g_gui.blur <= 0) {                 // блюр выключен: панели становятся плотнее
+        delete g_blur;
+        g_blur = nullptr;
+        return;
+    }
+    const int rr = (g_gui.blur == 1) ? 2 : (g_gui.blur == 2 ? 3 : 6);
     const int div = 4;
     const int bw = std::max(8, cw / div), bh = std::max(8, ch / div);
     Bitmap* blurSrc = new Bitmap(bw, bh, PixelFormat32bppPARGB);
@@ -2918,10 +3026,10 @@ void build_blur(int cw, int ch) {
                                           ((sum[2] / n) << 16) | ((sum[3] / n) << 24);
             }
     };
-    pass(a, b, true, 3);
-    pass(b, a, false, 3);
-    pass(a, b, true, 3);
-    pass(b, a, false, 3);
+    pass(a, b, true, rr);
+    pass(b, a, false, rr);
+    pass(a, b, true, rr);
+    pass(b, a, false, rr);
 
     if (blurSrc->LockBits(&all, ImageLockModeWrite, PixelFormat32bppPARGB, &bd) == Ok) {
         for (int y = 0; y < bh; ++y)
@@ -2968,6 +3076,7 @@ void card(Graphics& g, R r, float rad = 14.f, bool accentBorder = false, float l
     float tint = (g_safe_mode) ? 0.96f
                : (g_ui_glass == 0 ? 0.94f : (g_ui_glass == 2 ? 0.40f : 0.64f));
     if (!direct && !g_safe_mode) tint = std::max(tint, 0.9f);   // слой перехода: без блюра
+    if (!g_blur && !g_safe_mode) tint = std::max(tint, 0.92f);  // блюр выключен в GUI
     draw::shadow(g, rr, rad, 5.f, 10.f, 70);
     glass_backdrop(g, rr, rad);
     draw::vgrad(g, rr, rad, th::with_alpha(th::tone(g_T.panelHi, 0.04f), ui_alpha(255, tint)),
@@ -2997,6 +3106,8 @@ void primary_button(Graphics& g, R r, const std::wstring& label, float hov, bool
     }
     Color a = enabled ? th::mix(g_T.accent, th::tone(g_T.accent, 0.18f), k) : th::with_alpha(g_T.panelHi, 200);
     Color b = enabled ? th::mix(g_T.accent2, th::tone(g_T.accent2, 0.12f), k) : g_T.panelHi;
+    glass_backdrop(g, rr, 10.f);
+    if (enabled) { a = th::with_alpha(a, 222); b = th::with_alpha(b, 222); }
     draw::diag_grad(g, rr, 10.f, a, b);
     Pen pen(th::with_alpha(g_T.overlay, (int)(40 + 90 * k)), 1.f);
     GraphicsPath p;
@@ -3017,6 +3128,7 @@ void ghost_button(Graphics& g, R r, const std::wstring& label, float hov, icons:
                   Color* fgOverride = nullptr) {
     Color fg = fgOverride ? *fgOverride : th::mix(g_T.textMain, g_T.overlay, 0.22f);
     R body = r.inset(g_press * 0.6f);
+    glass_backdrop(g, body, 10.f);
     Color bg = th::with_alpha(g_T.overlay, (int)(10 + 26 * hov));
     draw::fill_round(g, body, 10.f, bg);
     draw::stroke_round(g, body, 10.f, th::with_alpha(hov > 0.5f ? g_T.accent : g_T.border, (int)(80 + 80 * hov)), 1.f);
@@ -3271,9 +3383,15 @@ icons::Id nav_icon(int i) {
 // ============================== сайдбар ==============================
 
 void draw_sidebar(Graphics& g) {
-    // панель
-    draw::vgrad(g, R(0.f, 0.f, SIDEBAR, (float)VH), 0.f,
-                th::tone(g_T.panel, -0.35f), th::tone(g_T.bgTop, 0.10f));
+    // панель: при «блюр везде» — стекло поверх размытого фона
+    if (g_gui.blur_all) {
+        glass_backdrop(g, R(0.f, 0.f, SIDEBAR, (float)VH), 0.f);
+        draw::vgrad(g, R(0.f, 0.f, SIDEBAR, (float)VH), 0.f,
+                    th::with_alpha(th::tone(g_T.panel, -0.35f), 150), th::with_alpha(th::tone(g_T.bgTop, 0.10f), 150));
+    } else {
+        draw::vgrad(g, R(0.f, 0.f, SIDEBAR, (float)VH), 0.f,
+                    th::tone(g_T.panel, -0.35f), th::tone(g_T.bgTop, 0.10f));
+    }
     // акцентная полоса справа
     LinearGradientBrush edge(PointF(0.f, 0.f), PointF(0.f, (float)VH),
                              th::with_alpha(g_T.accent, 90), th::with_alpha(g_T.accent2, 20));
@@ -3385,8 +3503,14 @@ void draw_sidebar(Graphics& g) {
 // ============================== топбар ==============================
 
 void draw_topbar(Graphics& g) {
-    draw::vgrad(g, R(SIDEBAR, 0.f, (float)VW - SIDEBAR, TOPBAR), 0.f,
-                th::tone(g_T.panel, -0.28f), th::tone(g_T.bgTop, 0.06f));
+    if (g_gui.blur_all) {
+        glass_backdrop(g, R(SIDEBAR, 0.f, (float)VW - SIDEBAR, TOPBAR), 0.f);
+        draw::vgrad(g, R(SIDEBAR, 0.f, (float)VW - SIDEBAR, TOPBAR), 0.f,
+                    th::with_alpha(th::tone(g_T.panel, -0.28f), 150), th::with_alpha(th::tone(g_T.bgTop, 0.06f), 150));
+    } else {
+        draw::vgrad(g, R(SIDEBAR, 0.f, (float)VW - SIDEBAR, TOPBAR), 0.f,
+                    th::tone(g_T.panel, -0.28f), th::tone(g_T.bgTop, 0.06f));
+    }
 
     // «хлебные крошки»
     draw::text_px(g, L"THE WALL", 9, false, R(SIDEBAR + 24.f, 0.f, 66.f, TOPBAR),
@@ -4931,6 +5055,7 @@ void draw_settings(Graphics& g) {
 
     ghost_button(g, spot_rect(SP_SET_FOLDER), L"Папка данных", hot(SP_SET_FOLDER), icons::Id::Folder);
     ghost_button(g, spot_rect(SP_SET_RESET), L"Сбросить профиль", hot(SP_SET_RESET), icons::Id::Refresh);
+    primary_button(g, spot_rect(SP_GUI_OPEN), L"Кастомизация GUI", hot(SP_GUI_OPEN), true, icons::Id::Sparkle);
 
     // инжектор
     R inj(648.f, 344.f, 432.f, 292.f);
@@ -5569,6 +5694,312 @@ void draw_editor(Graphics& g) {
     primary_button(g, spot_rect(SP_ED_DONE), L"ГОТОВО", hot(SP_ED_DONE), true, icons::Id::Check);
 }
 
+// ============================== кастомизация GUI ==============================
+
+R gui_card() { return R(150.f, 56.f, 800.f, 590.f); }
+
+void open_gui() {
+    g_gui_open = true;
+    sfx::click();
+}
+
+void close_gui() {
+    if (!g_gui_open) return;
+    g_gui_open = false;
+}
+
+void layout_gui() {
+    const R c = gui_card();
+    for (int k = 0; k < 12; ++k)
+        set_spot(SP_GUI_PAL + k, R(c.x + 24.f + (k % 6) * 50.f, 122.f + (k / 6) * 36.f, 44.f, 30.f));
+    for (int i = 0; i < 3; ++i) set_spot(SP_GUI_RAIN + i, R(c.x + 24.f + i * 102.f, 200.f, 96.f, 28.f));
+    for (int i = 0; i < 2; ++i) set_spot(SP_GUI_BG + i, R(c.x + 24.f + i * 102.f, 264.f, 96.f, 28.f));
+    for (int i = 0; i < 4; ++i) set_spot(SP_GUI_BLUR + i, R(c.x + 350.f + i * 92.f, 120.f, 86.f, 28.f));
+    for (int i = 0; i < 2; ++i) set_spot(SP_GUI_BLURALL + i, R(c.x + 350.f + i * 128.f, 180.f, 120.f, 28.f));
+    for (int i = 0; i < 3; ++i) set_spot(SP_GUI_RAD + i, R(c.x + 350.f + i * 124.f, 240.f, 116.f, 28.f));
+    for (int i = 0; i < 3; ++i) set_spot(SP_GUI_GLASS + i, R(c.x + 350.f + i * 124.f, 300.f, 116.f, 28.f));
+    for (int i = 0; i < 3; ++i) set_spot(SP_GUI_GLOW + i, R(c.x + 350.f + i * 124.f, 360.f, 116.f, 28.f));
+    set_spot(SP_GUI_RESET, R(c.x + 24.f, c.bottom() - 46.f, 140.f, 34.f));
+    set_spot(SP_GUI_DONE, R(c.right() - 24.f - 130.f, c.bottom() - 46.f, 130.f, 34.f));
+}
+
+// маленькая «таблетка»-выбор с подписью
+void gui_chip(Graphics& g, R b, const wchar_t* text, bool sel, float h, float a) {
+    ed_chip(g, b, text, sel, h, a);
+}
+
+void draw_gui(Graphics& g) {
+    if (g_gui_a < 0.01f) return;
+    const float a = anim::ease_out_cubic(g_gui_a);
+    SolidBrush dim(Color((BYTE)(160 * a), 0, 0, 0));
+    g.FillRectangle(&dim, 0, 0, VW, VH);
+
+    const R c = gui_card();
+    draw::shadow(g, c, 20.f, 8.f, 20.f, (int)(170 * a));
+    glass_backdrop(g, c, 20.f);
+    draw::vgrad(g, c, 20.f, th::with_alpha(th::tone(g_T.panelHi, 0.04f), (int)(232 * a)),
+                th::with_alpha(th::tone(g_T.panel, -0.1f), (int)(232 * a)));
+    draw::stroke_round(g, c, 20.f, th::with_alpha(g_T.accent, (int)(120 * a)), 1.f);
+
+    draw::text_px(g, L"Кастомизация GUI", 16, true, R(c.x + 24.f, c.y + 20.f, 400.f, 24.f),
+                  th::with_alpha(g_T.textMain, (int)(255 * a)));
+    draw::text_px(g, L"всё применяется сразу и сохраняется · Esc — закрыть", 9, false,
+                  R(c.x + 24.f, c.y + 46.f, 600.f, 16.f), th::with_alpha(g_T.textDim, (int)(210 * a)));
+
+    // ---- левая колонка: акцент и фон ----
+    const float lx = c.x + 24.f;
+    draw::text_px(g, L"АКЦЕНТ", 8, true, R(lx, c.y + 90.f, 300.f, 12.f), th::with_alpha(g_T.textDim, (int)(210 * a)));
+    for (int k = 0; k < 12; ++k) {
+        const int id = SP_GUI_PAL + k;
+        const R sw = spot_rect(id);
+        const float h = hot(id);
+        const bool sel = g_gui.use_accent && !g_gui.rainbow && same_rgb(g_gui.accent, kEdPalette[k]);
+        if (sel || h > 0.05f) draw::glow(g, sw, 9.f, kEdPalette[k], (sel ? 0.5f : 0.25f * h) * a, 2);
+        draw::fill_round(g, sw, 9.f, th::with_alpha(kEdPalette[k], (int)(255 * a)));
+        draw::stroke_round(g, sw, 9.f, th::with_alpha(g_T.overlay, (int)((sel ? 230 : 50 + 70 * h) * a)),
+                           sel ? 2.f : 1.f);
+    }
+    const int mode = g_gui.rainbow ? 2 : (g_gui.use_accent ? 1 : 0);
+    const wchar_t* modes[3] = { L"Как в теме", L"Свой цвет", L"Радуга" };
+    for (int i = 0; i < 3; ++i) gui_chip(g, spot_rect(SP_GUI_RAIN + i), modes[i], mode == i, hot(SP_GUI_RAIN + i), a);
+
+    draw::text_px(g, L"ФОН", 8, true, R(lx, c.y + 232.f, 300.f, 12.f), th::with_alpha(g_T.textDim, (int)(210 * a)));
+    gui_chip(g, spot_rect(SP_GUI_BG + 0), L"Фон темы", g_gui.bg_path.empty(), hot(SP_GUI_BG + 0), a);
+    gui_chip(g, spot_rect(SP_GUI_BG + 1), L"Свой фон…", !g_gui.bg_path.empty(), hot(SP_GUI_BG + 1), a);
+    std::wstring fname = g_gui.bg_path.empty() ? std::wstring(L"используется фон выбранной темы")
+                                               : W(g_gui.bg_path);
+    draw::text_px(g, fname, 8, false, R(lx, c.y + 300.f, 300.f, 14.f), th::with_alpha(g_T.textDim, (int)(190 * a)));
+
+    // превью стекла: настоящий блюр под панелью и кнопками
+    const R pv(lx, c.y + 326.f, 300.f, 232.f);
+    glass_backdrop(g, pv, 16.f);
+    draw::fill_round(g, pv, 16.f, th::with_alpha(g_T.panel, (int)((g_gui.blur == 0 ? 235 : 120) * a)));
+    draw::stroke_round(g, pv, 16.f, th::with_alpha(g_T.overlay, (int)(40 * a)), 1.f);
+    draw::text_px(g, L"Пример стекла", 12, true, R(pv.x + 16.f, pv.y + 14.f, pv.w - 32.f, 20.f),
+                  th::with_alpha(g_T.textMain, (int)(255 * a)));
+    draw::text_px(g, L"панели и кнопки используют блюр", 8, false,
+                  R(pv.x + 16.f, pv.y + 38.f, pv.w - 32.f, 14.f), th::with_alpha(g_T.textDim, (int)(220 * a)));
+    ghost_button(g, R(pv.x + 16.f, pv.y + 110.f, 130.f, 34.f), L"Кнопка", 0.f);
+    primary_button(g, R(pv.x + 154.f, pv.y + 110.f, 130.f, 34.f), L"Основная", 0.f);
+
+    // ---- правая колонка: блюр, скругления, стекло, свечение ----
+    const float rx = c.x + 350.f;
+    draw::text_px(g, L"БЛЮР ФОНА", 8, true, R(rx, c.y + 90.f, 300.f, 12.f), th::with_alpha(g_T.textDim, (int)(210 * a)));
+    const wchar_t* blurs[4] = { L"Выкл", L"Лёгкий", L"Средний", L"Сильный" };
+    for (int i = 0; i < 4; ++i) gui_chip(g, spot_rect(SP_GUI_BLUR + i), blurs[i], g_gui.blur == i, hot(SP_GUI_BLUR + i), a);
+
+    draw::text_px(g, L"ГДЕ БЛЮР", 8, true, R(rx, c.y + 150.f, 300.f, 12.f), th::with_alpha(g_T.textDim, (int)(210 * a)));
+    gui_chip(g, spot_rect(SP_GUI_BLURALL + 0), L"Только панели", !g_gui.blur_all, hot(SP_GUI_BLURALL + 0), a);
+    gui_chip(g, spot_rect(SP_GUI_BLURALL + 1), L"Везде", g_gui.blur_all, hot(SP_GUI_BLURALL + 1), a);
+
+    draw::text_px(g, L"СКРУГЛЕНИЯ", 8, true, R(rx, c.y + 210.f, 300.f, 12.f), th::with_alpha(g_T.textDim, (int)(210 * a)));
+    const wchar_t* rads[3] = { L"Острые", L"Обычные", L"Круглые" };
+    for (int i = 0; i < 3; ++i) gui_chip(g, spot_rect(SP_GUI_RAD + i), rads[i], g_ui_rad == i, hot(SP_GUI_RAD + i), a);
+
+    draw::text_px(g, L"СТЕКЛО", 8, true, R(rx, c.y + 270.f, 300.f, 12.f), th::with_alpha(g_T.textDim, (int)(210 * a)));
+    const wchar_t* glasses[3] = { L"Плотно", L"Обычно", L"Прозрачно" };
+    for (int i = 0; i < 3; ++i) gui_chip(g, spot_rect(SP_GUI_GLASS + i), glasses[i], g_ui_glass == i, hot(SP_GUI_GLASS + i), a);
+
+    draw::text_px(g, L"СВЕЧЕНИЕ", 8, true, R(rx, c.y + 330.f, 300.f, 12.f), th::with_alpha(g_T.textDim, (int)(210 * a)));
+    const wchar_t* glows[3] = { L"Тихо", L"Норма", L"Ярко" };
+    for (int i = 0; i < 3; ++i) gui_chip(g, spot_rect(SP_GUI_GLOW + i), glows[i], g_ui_glow == i, hot(SP_GUI_GLOW + i), a);
+
+    draw::text_px(g, L"Подсказки", 10, true, R(rx, c.y + 408.f, 300.f, 14.f), th::with_alpha(g_T.textMain, (int)(230 * a)));
+    draw::text_px(g, L"«Радуга» плавно меняет акцент по кругу, фон при этом не пересобирается.", 8, false,
+                  R(rx, c.y + 428.f, 374.f, 28.f), th::with_alpha(g_T.textDim, (int)(200 * a)));
+    draw::text_px(g, L"«Свой фон…» — любая картинка (png/jpg/bmp), растягивается с обрезкой.", 8, false,
+                  R(rx, c.y + 458.f, 374.f, 28.f), th::with_alpha(g_T.textDim, (int)(200 * a)));
+    draw::text_px(g, L"«Везде» — стекло ещё и у сайдбара и шапки; кнопки блюрятся всегда.", 8, false,
+                  R(rx, c.y + 488.f, 374.f, 28.f), th::with_alpha(g_T.textDim, (int)(200 * a)));
+
+    ghost_button(g, spot_rect(SP_GUI_RESET), L"Сбросить GUI", hot(SP_GUI_RESET), icons::Id::Refresh);
+    primary_button(g, spot_rect(SP_GUI_DONE), L"ГОТОВО", hot(SP_GUI_DONE), true, icons::Id::Check);
+}
+
+// ============================== окно значков пользователя ==============================
+// Бесконечный список: все значки (встроенные и свои), прокрутка колесом.
+
+R bm_card() { return R(200.f, 70.f, 700.f, 570.f); }
+R bm_grid() { return R(224.f, 146.f, 652.f, 452.f); }
+const float BM_ROW = 44.f;
+float bm_col_w() { return (652.f - 2.f * 10.f) / 3.f; }
+
+R bm_item(size_t i, float scroll) {
+    const int col = (int)(i % 3), row = (int)(i / 3);
+    return R(224.f + col * (bm_col_w() + 10.f), 146.f + row * BM_ROW - scroll, bm_col_w(), 36.f);
+}
+
+float bm_max_scroll(size_t n) {
+    const float rows = (float)((n + 2) / 3);
+    const float content = rows * BM_ROW - 8.f;
+    return std::max(0.f, content - bm_grid().h);
+}
+
+bool bm_owned(const std::wstring& id) {
+    return std::find(g_admin_user_badges.begin(), g_admin_user_badges.end(), id) != g_admin_user_badges.end();
+}
+
+void open_badge_modal(const std::wstring& user) {
+    if (!user.empty()) g_admin_user = user;
+    g_admin_user_badges = Badges::for_user(g_admin_user);
+    g_bm_open = true;
+    g_bm_scroll = 0.f;
+    sfx::click();
+}
+
+void close_badge_modal() {
+    g_bm_open = false;
+}
+
+void draw_badge_modal(Graphics& g) {
+    if (g_bm_a < 0.01f) return;
+    const float a = anim::ease_out_cubic(g_bm_a);
+    SolidBrush dim(Color((BYTE)(160 * a), 0, 0, 0));
+    g.FillRectangle(&dim, 0, 0, VW, VH);
+
+    const R c = bm_card();
+    draw::shadow(g, c, 20.f, 8.f, 20.f, (int)(170 * a));
+    glass_backdrop(g, c, 20.f);
+    draw::vgrad(g, c, 20.f, th::with_alpha(th::tone(g_T.panelHi, 0.04f), (int)(232 * a)),
+                th::with_alpha(th::tone(g_T.panel, -0.1f), (int)(232 * a)));
+    draw::stroke_round(g, c, 20.f, th::with_alpha(g_T.accent, (int)(120 * a)), 1.f);
+
+    const auto every = Badges::every();
+    draw::text_px(g, L"Значки · " + g_admin_user, 16, true, R(c.x + 26.f, c.y + 20.f, 460.f, 24.f),
+                  th::with_alpha(g_T.textMain, (int)(255 * a)));
+    draw::text_px(g, L"клик — выдать или снять · колесо — прокрутка · Esc — закрыть", 9, false,
+                  R(c.x + 26.f, c.y + 46.f, 520.f, 16.f), th::with_alpha(g_T.textDim, (int)(210 * a)));
+    int owned = 0;
+    for (const auto& bi : every) if (bm_owned(bi.id)) ++owned;
+    draw::text_px(g, L"выдано " + std::to_wstring(owned) + L" из " + std::to_wstring(every.size()), 9, true,
+                  R(c.right() - 226.f, c.y + 46.f, 200.f, 16.f), th::with_alpha(g_T.accent, (int)(255 * a)),
+                  AX::Far);
+
+    const R grid = bm_grid();
+    g_bm_scroll = std::min(std::max(0.f, g_bm_scroll), bm_max_scroll(every.size()));
+    {
+        GraphicsState st = g.Save();
+        g.SetClip(grid.to_rectf());
+        for (size_t i = 0; i < every.size(); ++i) {
+            const R it = bm_item(i, g_bm_scroll);
+            if (it.bottom() < grid.y || it.y > grid.bottom()) continue;
+            const Badges::Info& bi = every[i];
+            const bool have = bm_owned(bi.id);
+            const float h = (grid.has(g_mx, g_my) && it.has(g_mx, g_my)) ? 1.f : 0.f;
+            draw::fill_round(g, it, 10.f, have ? th::with_alpha(g_T.accent, (int)((70 + 20 * h) * a))
+                                               : th::with_alpha(g_T.overlay, (int)((10 + 18 * h) * a)));
+            draw::stroke_round(g, it, 10.f, have ? th::with_alpha(g_T.accent, (int)(190 * a))
+                                                 : th::with_alpha(g_T.border, (int)((70 + 60 * h) * a)), 1.f);
+            const float s2 = it.h - 10.f;
+            draw::badge(g, R(it.x + 5.f, it.cy() - s2 * 0.5f, s2, s2), bi.color, bi.shape,
+                        bi.glyph.c_str(), 0.2f);
+            draw::text_px(g, bi.label, 9, true,
+                          R(it.x + 10.f + s2, it.y, it.w - s2 - 40.f, it.h),
+                          th::with_alpha(have ? g_T.textMain : th::mix(g_T.textDim, g_T.textMain, h), (int)(255 * a)));
+            if (have)
+                icons::draw(g, icons::Id::Check, R(it.right() - 22.f, it.cy() - 7.f, 14.f, 14.f),
+                            th::with_alpha(g_T.accent, (int)(255 * a)), 2.f);
+            if (bi.custom)
+                draw::text_px(g, L"×", 11, true, R(it.right() - 40.f, it.y, 14.f, it.h),
+                              th::with_alpha(g_T.danger, (int)((120 + 80 * h) * a)), AX::Center);
+        }
+        g.Restore(st);
+    }
+
+    // полоса прокрутки
+    const float maxS = bm_max_scroll(every.size());
+    if (maxS > 0.f) {
+        const float content = maxS + grid.h;
+        const float th2 = std::max(30.f, grid.h * grid.h / content);
+        const float ty = grid.y + (grid.h - th2) * (g_bm_scroll / maxS);
+        draw::fill_round(g, R(grid.right() + 6.f, grid.y, 4.f, grid.h), 2.f, th::with_alpha(g_T.overlay, (int)(20 * a)));
+        draw::fill_round(g, R(grid.right() + 6.f, ty, 4.f, th2), 2.f, th::with_alpha(g_T.accent, (int)(200 * a)));
+    }
+}
+
+// клик в окне значков: true — событие поглощено
+bool bm_click(float x, float y) {
+    if (!bm_card().has(x, y)) { close_badge_modal(); return true; }
+    const R grid = bm_grid();
+    if (!grid.has(x, y)) return true;
+    const auto every = Badges::every();
+    for (size_t i = 0; i < every.size(); ++i) {
+        const R it = bm_item(i, g_bm_scroll);
+        if (!it.has(x, y)) continue;
+        const Badges::Info& bi = every[i];
+        if (bi.custom && x > it.right() - 46.f) {
+            Cheats::remove_badge(U(bi.id));
+            toast(L"значок удалён");
+            reload_admin_users();
+            return true;
+        }
+        if (g_admin_user.empty()) { toast(L"выберите пользователя", false); return true; }
+        if (bm_owned(bi.id)) {
+            Badges::revoke(g_admin_user, bi.id);
+            toast(L"значок снят");
+        } else {
+            Badges::grant(g_admin_user, bi.id);
+            toast(L"значок выдан");
+        }
+        reload_admin_users();
+        if (g_admin_user == W(g_acc.username)) g_my_badges = Badges::for_user(g_admin_user);
+        return true;
+    }
+    return true;
+}
+
+void gui_set_profile_radius(int r, int i) {
+    if (r == 0) { g_profile.ui_radius = i; g_ui_rad = i; }
+    else if (r == 1) { g_profile.ui_glass = i; g_ui_glass = i; }
+    else { g_profile.ui_glow = i; g_ui_glow = i; }
+    save_profile_silent();
+}
+
+// клики окна «Кастомизация GUI»
+void gui_click(float x, float y) {
+    const R c = gui_card();
+    if (!c.has(x, y)) { close_gui(); return; }
+    if (spot_hit(SP_GUI_DONE, x, y)) { close_gui(); return; }
+    if (spot_hit(SP_GUI_RESET, x, y)) {
+        g_gui = GuiCfg{};
+        gui_set_profile_radius(0, 1);
+        gui_set_profile_radius(1, 1);
+        gui_set_profile_radius(2, 1);
+        gui_changed();
+        toast(L"GUI сброшен к стандартному");
+        return;
+    }
+    for (int k = 0; k < 12; ++k)
+        if (spot_hit(SP_GUI_PAL + k, x, y)) {
+            g_gui.use_accent = true; g_gui.rainbow = false; g_gui.accent = kEdPalette[k];
+            gui_changed(); return;
+        }
+    for (int i = 0; i < 3; ++i)
+        if (spot_hit(SP_GUI_RAIN + i, x, y)) {
+            g_gui.rainbow = (i == 2);
+            g_gui.use_accent = (i == 1);
+            gui_changed(); return;
+        }
+    for (int i = 0; i < 2; ++i)
+        if (spot_hit(SP_GUI_BG + i, x, y)) {
+            if (i == 0) { g_gui.bg_path.clear(); gui_changed(); toast(L"фон темы"); return; }
+            std::wstring f = browse_file(L"Изображения (*.png;*.jpg;*.bmp)\0*.png;*.jpg;*.jpeg;*.bmp\0Все файлы\0*.*\0",
+                                         L"Выберите фон интерфейса");
+            if (!f.empty()) { g_gui.bg_path = U(f); gui_changed(); toast(L"фон применён"); }
+            return;
+        }
+    for (int i = 0; i < 4; ++i)
+        if (spot_hit(SP_GUI_BLUR + i, x, y)) { g_gui.blur = i; gui_changed(); return; }
+    for (int i = 0; i < 2; ++i)
+        if (spot_hit(SP_GUI_BLURALL + i, x, y)) { g_gui.blur_all = (i == 1); gui_changed(); return; }
+    for (int i = 0; i < 3; ++i)
+        if (spot_hit(SP_GUI_RAD + i, x, y)) { gui_set_profile_radius(0, i); return; }
+    for (int i = 0; i < 3; ++i)
+        if (spot_hit(SP_GUI_GLASS + i, x, y)) { gui_set_profile_radius(1, i); return; }
+    for (int i = 0; i < 3; ++i)
+        if (spot_hit(SP_GUI_GLOW + i, x, y)) { gui_set_profile_radius(2, i); return; }
+}
+
 void draw_theme_popup(Graphics& g) {
     if (g_popup < 0.01f) return;
     float a = anim::ease_out_cubic(g_popup);
@@ -5773,6 +6204,9 @@ void on_click(float x, float y) {
     sfx::click();
     g_ripples.push_back(Ripple{ x, y, 0.f });
     g_press = 1.f;
+
+    if (g_bm_open) { bm_click(x, y); return; }
+    if (g_gui_open) { gui_click(x, y); return; }
 
     if (g_editor) {
         if (spot_hit(SP_ED_DONE, x, y)) { close_editor(true); return; }
@@ -6107,10 +6541,8 @@ void on_click(float x, float y) {
 
             for (int i = 0; i < 8; ++i)
                 if (spot_hit(SP_ADMIN_USER + i, x, y)) {
-                    if (i < (int)g_admin_users.size()) {
-                        g_admin_user = W(g_admin_users[i]);
-                        g_admin_user_badges = Badges::for_user(g_admin_user);
-                    }
+                    if (i < (int)g_admin_users.size())
+                        open_badge_modal(W(g_admin_users[i]));   // клик по пользователю — окно значков
                     return;
                 }
 
@@ -6154,6 +6586,7 @@ void on_click(float x, float y) {
             if (spot_hit(SP_SET_THEME + i, x, y)) { switch_theme(i); return; }
         }
         if (spot_hit(SP_THEME_EDIT, x, y)) { open_editor(); return; }
+        if (spot_hit(SP_GUI_OPEN, x, y)) { open_gui(); return; }
         bool* flags[3] = { &g_profile.enable_animations, &g_profile.show_online_list, &g_profile.show_badges };
         const wchar_t* msgs[3] = { L"анимации переключены", L"онлайн-список переключён", L"бейджи переключены" };
         for (int i = 0; i < 3; ++i) {
@@ -6231,6 +6664,10 @@ bool any_spot_at(float x, float y) {
 
 void on_wheel(int delta) {
     if (!g_logged) return;
+    if (g_bm_open) {
+        g_bm_scroll += (delta > 0 ? -1.f : 1.f) * 44.f;
+        return;
+    }
     if (g_screen == S_LIBRARY || g_screen == S_FAVORITES) {
         int step = (delta > 0) ? -1 : 1;
         int next = g_lib_scroll + step;
@@ -6334,6 +6771,8 @@ void on_tab() {
 }
 
 void on_escape() {
+    if (g_bm_open) { close_badge_modal(); return; }
+    if (g_gui_open) { close_gui(); return; }
     if (g_editor) { close_editor(false); return; }
     if (g_theme_popup) { g_theme_popup = false; return; }
     if (g_screen == S_USER) { g_screen = S_HOME; g_page = 0.f; g_last_screen = S_HOME; return; }
@@ -6407,9 +6846,12 @@ void UI::render(HDC hdc) {
     if (!g_bg || g_bg_w != cw + BD_PAD * 2 || g_bg_h != ch + BD_PAD * 2 ||
         std::fabs(g_bg_scale - scale) > 0.001f ||
         g_bg_accent_built != g_accent_pref || g_bg_int_built != g_bg_intensity ||
-        (g_theme_blend >= 0.995f && g_bg_theme_built != g_theme)) {
+        (g_theme_blend >= 0.995f && g_bg_theme_built != g_theme) ||
+        g_bg_gui_built != g_gui_ver) {
         build_bg_cache(cw, ch, scale, ox, oy);
+        apply_custom_bg();
         build_blur(cw, ch);
+        g_bg_gui_built = g_gui_ver;
     }
     if (g_bg) draw_background(g, cw, ch);
     else { SolidBrush lb(g_T.bgTop); g.FillRectangle(&lb, 0, 0, cw, ch); }
@@ -6492,15 +6934,17 @@ void UI::render(HDC hdc) {
         // две волны: тонкая внешняя и мягкая внутренняя
         Pen p(th::with_alpha(g_T.accent, (int)(76 * (1.f - t))), 1.5f);
         g.DrawEllipse(&p, r.x - rad, r.y - rad, rad * 2.f, rad * 2.f);
-        float rad2 = rad * 0.62f;
+        float rad_in = rad * 0.62f;
         Pen p2(th::with_alpha(th::tone(g_T.accent, 0.3f), (int)(44 * (1.f - t))), 2.4f);
-        g.DrawEllipse(&p2, r.x - rad2, r.y - rad2, rad2 * 2.f, rad2 * 2.f);
+        g.DrawEllipse(&p2, r.x - rad_in, r.y - rad_in, rad_in * 2.f, rad_in * 2.f);
         SolidBrush fb(th::with_alpha(g_T.accent, (int)(34 * (1.f - t) * (1.f - e))));
         g.FillEllipse(&fb, r.x - 12.f, r.y - 12.f, 24.f, 24.f);
     }
 
     draw_theme_popup(g);
     draw_editor(g);
+    draw_gui(g);
+    draw_badge_modal(g);
     draw_toast(g);
     if (!g_intro_off || g_intro_t < g_intro_len) draw_intro(g);
 
@@ -6783,6 +7227,7 @@ int UI::run(HINSTANCE h, int n) {
     load_custom();
     load_theme();
     load_loader();
+    load_gui();
     if (g_safe_mode) g_profile.enable_animations = false;
     init_stars();
     dbg::mark("theme+stars ok");
@@ -6815,7 +7260,8 @@ int UI::run(HINSTANCE h, int n) {
     int x = work.left + ((work.right - work.left) - winW) / 2;
     int y = work.top + ((work.bottom - work.top) - winH) / 2;
 
-    const DWORD style = WS_POPUP | WS_THICKFRAME | WS_CAPTION | WS_SYSMENU |
+    // без WS_CAPTION: системный заголовок с линией не рисуется, рисуем свою шапку
+    const DWORD style = WS_POPUP | WS_THICKFRAME | WS_SYSMENU |
                         WS_MINIMIZEBOX | WS_MAXIMIZEBOX;
     g_hwnd = CreateWindowExW(0, L"TheWallLoaderUI", L"THE WALL LOADER v3",
                              style, x, y, winW, winH,

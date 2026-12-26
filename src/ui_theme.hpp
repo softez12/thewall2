@@ -43,6 +43,25 @@ inline Color with_alpha(Color c, int a) {
     return Color((BYTE)a, c.GetR(), c.GetG(), c.GetB());
 }
 
+// HSV → RGB, h в долях оборота (0..1). Нужен для радужного акцента.
+inline Color hsv(float h, float s, float v) {
+    h = h - (float)(int)h;
+    if (h < 0.f) h += 1.f;
+    float r = 0.f, g = 0.f, b = 0.f;
+    int i = (int)(h * 6.f);
+    float f = h * 6.f - (float)i;
+    float p = v * (1.f - s), q = v * (1.f - f * s), t = v * (1.f - (1.f - f) * s);
+    switch (i % 6) {
+        case 0: r = v; g = t; b = p; break;
+        case 1: r = q; g = v; b = p; break;
+        case 2: r = p; g = v; b = t; break;
+        case 3: r = p; g = q; b = v; break;
+        case 4: r = t; g = p; b = v; break;
+        default: r = v; g = p; b = q; break;
+    }
+    return rgb((int)(r * 255.f + 0.5f), (int)(g * 255.f + 0.5f), (int)(b * 255.f + 0.5f));
+}
+
 inline Color fade(Color c, float k) {
     float a = (float)c.GetA() * k;
     return with_alpha(c, (int)(a < 0 ? 0 : (a > 255 ? 255 : a)));
