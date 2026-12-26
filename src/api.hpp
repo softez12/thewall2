@@ -43,6 +43,8 @@ void presence_push(const std::string& user, const std::string& fav, long long ep
 void request_presence();          // асинхронно обновляет кэш
 std::string presence_text();
 void request_users();                // асинхронно: список всех пользователей сервера
+struct ServerUser { std::string name, email; long long created = 0; };
+std::vector<ServerUser> server_user_list();   // все пользователи сервера с email и датой регистрации
 std::vector<std::string> server_users(); // последний ответ /api/users (имена)      // последний ответ: строки "user|online|favorite|epoch|style"
 
 // UI-поток: забирает готовые результаты. Возвращает событие:

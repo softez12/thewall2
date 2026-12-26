@@ -1140,6 +1140,7 @@ void admin_open_badges() {
 
 void layout_admin() {
     set_spot(SP_ADMIN_TAB + 0, R(CX, 104.f, 140.f, 36.f));
+    if (is_owner()) set_spot(SP_ADMIN_TAB + 2, R(CX + 296.f, 104.f, 140.f, 36.f));   // «Пользователи»
     if (is_owner()) set_spot(SP_ADMIN_TAB + 1, R(CX + 148.f, 104.f, 140.f, 36.f));
 
     if (g_admin_tab == 0) {
@@ -4888,27 +4889,92 @@ void draw_profile(Graphics& g) {
 
 // ============================== админка ==============================
 
+// вкладка «Пользователи»: все зарегистрированные (сервер + локальные аккаунты)
+void draw_admin_users(Graphics& g) {
+    struct Row { std::string name, email; long long created; bool local_only; };
+    std::vector<Row> rows;
+    for (const auto& su : Api::server_user_list()) rows.push_back({ su.name, su.email, su.created, false });
+    for (const auto& ln : Auth::list_users()) {
+        bool found = false;
+        for (const auto& r : rows) if (r.name == ln) { found = true; break; }
+        if (!found) rows.push_back({ ln, "", 0, true });
+    }
+    std::sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) { return a.name < b.name; });
+
+    R card_r(CX, 148.f, 800.f, 400.f);
+    card(g, card_r, 16.f, true);
+    draw::text_px(g, L"Зарегистрированные пользователи", 13, true,
+                  R(card_r.x + 24.f, card_r.y + 16.f, 500.f, 20.f), g_T.textMain);
+    std::wstring total = std::to_wstring(rows.size()) + L" всего";
+    pill(g, R(card_r.right() - 120.f, card_r.y + 16.f, 96.f, 22.f), total, g_T.accent,
+         th::with_alpha(g_T.accent, 36), 10, true);
+
+    const float cx0 = card_r.x + 24.f;
+    const float yHead = card_r.y + 52.f;
+    draw::text_px(g, L"ИМЯ", 8, true, R(cx0, yHead, 200.f, 14.f), th::with_alpha(g_T.textDim, 200));
+    draw::text_px(g, L"EMAIL", 8, true, R(cx0 + 220.f, yHead, 240.f, 14.f), th::with_alpha(g_T.textDim, 200));
+    draw::text_px(g, L"ДАТА РЕГИСТРАЦИИ", 8, true, R(cx0 + 480.f, yHead, 200.f, 14.f), th::with_alpha(g_T.textDim, 200));
+    draw::hairline(g, cx0, yHead + 20.f, card_r.right() - 24.f, yHead + 20.f, th::with_alpha(g_T.overlay, 22));
+
+    if (rows.empty()) {
+        draw::text_px(g, Api::has_server() ? L"пока никто не зарегистрировался" : L"сервер не настроен",
+                      10, false, R(card_r.x, card_r.cy() - 8.f, card_r.w, 18.f), g_T.textDim, AX::Center);
+        return;
+    }
+
+    const float y0 = yHead + 30.f, rowH = 26.f;
+    const size_t maxRows = 12;
+    for (size_t i = 0; i < rows.size() && i < maxRows; ++i) {
+        const Row& r = rows[i];
+        float y = y0 + (float)i * rowH;
+        if (i % 2 == 1) draw::fill_round(g, R(cx0 - 8.f, y, card_r.w - 32.f, rowH - 2.f), 6.f, th::with_alpha(g_T.overlay, 10));
+        draw::text_px(g, W(r.name) + (r.local_only ? L"  · локально" : L""), 10, true,
+                      R(cx0, y + 4.f, 210.f, 18.f), g_T.textMain);
+        draw::text_px(g, r.email.empty() ? L"—" : W(r.email), 9, false,
+                      R(cx0 + 220.f, y + 5.f, 250.f, 16.f), g_T.textDim);
+        std::wstring date = L"—";
+        if (r.created > 0) {
+            time_t t = (time_t)r.created;
+            struct tm lt {};
+            if (localtime_s(&lt, &t) == 0) {
+                wchar_t buf[32];
+                swprintf(buf, 32, L"%02d.%02d.%04d %02d:%02d", lt.tm_mday, lt.tm_mon + 1, lt.tm_year + 1900,
+                         lt.tm_hour, lt.tm_min);
+                date = buf;
+            }
+        }
+        draw::text_px(g, date, 9, false, R(cx0 + 480.f, y + 5.f, 220.f, 16.f), g_T.textDim);
+    }
+    if (rows.size() > maxRows) {
+        draw::text_px(g, L"и ещё " + std::to_wstring(rows.size() - maxRows), 9, false,
+                      R(cx0, y0 + (float)maxRows * rowH + 6.f, 300.f, 16.f), g_T.textDim);
+    }
+}
+
 void draw_admin(Graphics& g) {
     draw::text_px(g, L"Управление контентом", 17, true, R(CX, 64.f, 400.f, 23.f), g_T.textMain);
     draw::text_px(g, L"добавляйте читы и значки, они сразу появятся в библиотеке", 8, false,
                   R(CX, 88.f, 600.f, 12.f), th::with_alpha(g_T.textDim, 220));
 
-    for (int i = 0; i < 2; ++i) {
-        R tab = spot_rect(SP_ADMIN_TAB + i);
+    for (int i = 0; i < (is_owner() ? 3 : 2); ++i) {
+        R tab = spot_rect(SP_ADMIN_TAB + (i == 2 ? 2 : i));
         bool sel = g_admin_tab == i;
-        float h = hot(SP_ADMIN_TAB + i);
+        float h = hot(SP_ADMIN_TAB + (i == 2 ? 2 : i));
         draw::fill_round(g, tab, 10.f, sel ? th::with_alpha(g_T.accent, 60)
                                            : th::with_alpha(g_T.overlay, (int)(8 + 16 * h)));
         draw::stroke_round(g, tab, 10.f, sel ? th::with_alpha(g_T.accent, 170)
                                              : th::with_alpha(g_T.border, (int)(70 + 50 * h)), 1.f);
-        icons::draw(g, i == 0 ? icons::Id::Grid : icons::Id::Star,
+        icons::draw(g, i == 0 ? icons::Id::Grid : (i == 1 ? icons::Id::Star : icons::Id::Users),
                     R(tab.x + 14.f, tab.cy() - 8.f, 16.f, 16.f),
                     sel ? Color(255, 255, 255, 255) : g_T.textDim, 1.6f);
-        draw::text_px(g, i == 0 ? L"Читы" : L"Значки", 11, true, R(tab.x + 38.f, tab.y, tab.w - 46.f, tab.h),
+        draw::text_px(g, i == 0 ? L"Читы" : (i == 1 ? L"Значки" : L"Пользователи"), 10, true,
+                      R(tab.x + 36.f, tab.y, tab.w - 40.f, tab.h),
                       sel ? Color(255, 255, 255, 255) : th::mix(g_T.textDim, g_T.textMain, h));
     }
 
-    if (g_admin_tab == 0) {
+    if (g_admin_tab == 2) {
+        draw_admin_users(g);
+    } else if (g_admin_tab == 0) {
         R form(CX, 148.f, 560.f, 320.f);
         card(g, form, 16.f, true);
         draw::text_px(g, L"Добавить чит", 13, true, R(form.x + 24.f, form.y + 14.f, 300.f, 20.f), g_T.textMain);
@@ -7085,6 +7151,7 @@ void on_click(float x, float y) {
         if (!is_admin_user()) return;
         if (spot_hit(SP_ADMIN_TAB + 0, x, y)) { g_admin_tab = 0; g_admin_field = -1; return; }
         if (spot_hit(SP_ADMIN_TAB + 1, x, y) && is_owner()) { admin_open_badges(); return; }
+        if (spot_hit(SP_ADMIN_TAB + 2, x, y) && is_owner()) { g_admin_tab = 2; g_admin_field = -1; return; }
         if (g_admin_tab == 0) {
             for (int i = 0; i < 3; ++i)
                 if (spot_hit(SP_ADMIN_FIELD + i, x, y)) { g_admin_field = i; return; }

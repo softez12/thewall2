@@ -227,7 +227,8 @@ void load_config() {
         else if (i == 2) g_auto = (v != "0");
         ++i;
     }
-    if (g_base.empty()) {
+    // старый адрес сервера из ранних версий переезжает на текущий сервер проекта
+    if (g_base.empty() || g_base == L"https://setting-ixib.onrender.com") {
         g_base = kDefaultServer;   // сервер проекта по умолчанию
         save_config_locked();
     }
@@ -478,6 +479,7 @@ void request_presence() {
 
 std::mutex g_users_mx;
 std::vector<std::string> g_users_names;
+std::vector<ServerUser> g_users_list;
 long long g_users_last = 0;
 
 void request_users() {
@@ -497,18 +499,30 @@ void request_users() {
             // ответ: {"users":[{"username":"...", ...}, ...]} — сервер пишет json с пробелами,
             // поэтому разбираем настоящим парсером, а не поиском подстроки
             std::vector<std::string> names;
+            std::vector<ServerUser> list;
             Json root = Json::parse(body);
             if (root.type == Json::OBJ && root.o.count("users") && root.o["users"].type == Json::ARR) {
                 for (const Json& u : root.o["users"].a) {
                     if (u.type != Json::OBJ || !u.o.count("username")) continue;
-                    const std::string& nm = u.o.at("username").s;
-                    if (!nm.empty()) names.push_back(nm);
+                    ServerUser su;
+                    su.name = u.o.at("username").s;
+                    if (su.name.empty()) continue;
+                    if (u.o.count("email")) su.email = u.o.at("email").s;
+                    if (u.o.count("created")) su.created = (long long)u.o.at("created").n;
+                    names.push_back(su.name);
+                    list.push_back(su);
                 }
             }
             std::lock_guard<std::mutex> lk(g_users_mx);
             g_users_names = names;
+            g_users_list = list;
         } catch (...) { dbg::mark("users fetch failed"); }
     }).detach();
+}
+
+std::vector<ServerUser> server_user_list() {
+    std::lock_guard<std::mutex> lk(g_users_mx);
+    return g_users_list;
 }
 
 std::vector<std::string> server_users() {
