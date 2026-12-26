@@ -1008,11 +1008,12 @@ void layout_profile() {
     for (int i = 0; i < 4; ++i) set_spot(SP_PROF_NICK + 8 + i, R(576.f + i * 58.f, 428.f, 54.f, 24.f));
     for (int i = 0; i < 3; ++i) set_spot(SP_PROF_BG + i, R(576.f + i * 78.f, 480.f, 74.f, 24.f));
     for (int i = 0; i < 3; ++i) set_spot(SP_PROF_SHAPE + i, R(848.f + i * 70.f, 372.f, 66.f, 22.f));
-    for (int i = 0; i < 3; ++i) set_spot(SP_PROF_GLOW + i, R(848.f + i * 72.f, 518.f, 66.f, 24.f));
-    set_spot(SP_PROF_AVATAR_IMG, R(848.f, 492.f, 102.f, 22.f));
-    set_spot(SP_PROF_SAVE, R(576.f, 524.f, 232.f, 44.f));
-    set_spot(SP_PROF_CUST, R(576.f, 578.f, 484.f, 40.f));
-    set_spot(SP_PROF_LOGOUT, R(824.f, 524.f, 232.f, 44.f));
+    for (int i = 0; i < 3; ++i) set_spot(SP_PROF_GLOW + i, R(848.f + i * 72.f, 422.f, 66.f, 24.f));
+    set_spot(SP_PROF_AVATAR_IMG, R(848.f, 474.f, 208.f, 22.f));
+    // нижний ряд действий: общая линия 602..634
+    set_spot(SP_PROF_SAVE, R(576.f, 602.f, 232.f, 32.f));
+    set_spot(SP_PROF_LOGOUT, R(824.f, 602.f, 232.f, 32.f));
+    set_spot(SP_PROF_CUST, R(224.f, 600.f, 296.f, 32.f));
 }
 
 // одинаковые прямоугольники для отрисовки и кликов
@@ -4718,7 +4719,7 @@ void draw_profile(Graphics& g) {
     }
 
     // свечение аватара (3 варианта)
-    draw::text_px(g, L"Свечение аватара", 10, true, R(848.f, 500.f, 216.f, 14.f), g_T.textMain);
+    draw::text_px(g, L"Свечение аватара", 10, true, R(848.f, 404.f, 216.f, 14.f), g_T.textMain);
     const wchar_t* glows[3] = { L"Нет", L"Мягкое", L"Сильное" };
     for (int i = 0; i < 3; ++i) {
         R b = spot_rect(SP_PROF_GLOW + i);
@@ -4733,9 +4734,9 @@ void draw_profile(Graphics& g) {
     }
 
     // живой предпросмотр визитки: так её видят другие
-    draw::text_px(g, L"Предпросмотр визитки", 10, true, R(848.f, 400.f, 216.f, 14.f), g_T.textMain);
+    draw::text_px(g, L"Предпросмотр визитки", 10, true, R(848.f, 506.f, 216.f, 14.f), g_T.textMain);
     {
-        R pv(848.f, 416.f, 208.f, 72.f);
+        R pv(848.f, 522.f, 208.f, 70.f);
         draw::fill_round(g, pv, 14.f, th::with_alpha(g_T.panel, 225));
         draw::stroke_round(g, pv, 14.f, th::with_alpha(g_T.accent, 70), 1.f);
 
@@ -4767,8 +4768,6 @@ void draw_profile(Graphics& g) {
                       R(pv.x + 54.f, pb.bottom() + 15.f, 120.f, 10.f),
                       th::with_alpha(g_T.success, 200));
 
-        draw::text_px(g, L"так видят тебя другие", 7, false, R(pv.x + 10.f, pv.bottom() - 16.f, 190.f, 10.f),
-                      th::with_alpha(g_T.textDim, 170));
     }
 
     // своя аватарка из файла
@@ -4786,18 +4785,15 @@ void draw_profile(Graphics& g) {
                       has ? g_T.textMain : th::with_alpha(g_T.textDim, 210));
     }
 
-    draw::hairline(g, 576.f, 508.f, right.right() - 24.f, 508.f,
-                   th::with_alpha(g_T.overlay, 18));
-
     primary_button(g, spot_rect(SP_PROF_SAVE), L"СОХРАНИТЬ", hot(SP_PROF_SAVE), true, icons::Id::Check);
-    ghost_button(g, spot_rect(SP_PROF_CUST), L"Настроить профиль", hot(SP_PROF_CUST), icons::Id::Sparkle);
+    ghost_button(g, spot_rect(SP_PROF_CUST), L"Блюр и прозрачность профиля", hot(SP_PROF_CUST), icons::Id::Sparkle);
     R lo = spot_rect(SP_PROF_LOGOUT);
     draw::fill_round(g, lo, 10.f, th::with_alpha(g_T.danger, (int)(30 + 50 * hot(SP_PROF_LOGOUT))));
     draw::stroke_round(g, lo, 10.f, th::with_alpha(g_T.danger, (int)(110 + 100 * hot(SP_PROF_LOGOUT))), 1.f);
     icons::draw(g, icons::Id::Power, R(lo.x + 18.f, lo.cy() - 8.f, 16.f, 16.f), g_T.danger, 1.7f);
     draw::text_px(g, L"Выйти из аккаунта", 11, true, R(lo.x + 42.f, lo.y, lo.w - 52.f, lo.h), g_T.danger);
 
-    draw::text_px(g, L"изменения сохраняются сразу", 8, false, R(576.f, 580.f, 464.f, 14.f),
+    if (false) draw::text_px(g, L"изменения сохраняются сразу", 8, false, R(576.f, 580.f, 464.f, 14.f),
                   th::with_alpha(g_T.textDim, 150), AX::Center);
 }
 
