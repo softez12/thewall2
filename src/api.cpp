@@ -290,6 +290,14 @@ void upload_cheats(const std::vector<CheatItem>& items) {
                                "\",\"image\":\"" + jesc(c.image) + "\",\"author\":\"" + jesc(c.author) +
                                "\"}}";
             http_call(L"POST", L"/api/cheats/add", body, code, err);
+            if (code < 200 || code >= 300) {
+                // сервер отказал (чаще 401 — на сервере задан API_TOKEN, а в лаунчере токена нет)
+                std::lock_guard<std::mutex> lk(g_mx);
+                g_event_text = L"сервер не принял чит (код " + std::to_wstring(code) +
+                               (code == 401 ? L": нужен токен" : L"") + L")";
+                g_event = 3;
+                break;
+            }
         }
         } catch (...) { dbg::mark("cheats upload failed"); }
     }).detach();
@@ -318,7 +326,9 @@ void request_pull(bool silent) {
     if (g_state.load() == 1) return;
     g_state = 1;
     if (!silent) set_status(L"скачиваем список с сервера…");
-    launch([silent] {
+    // отдельный поток: launch() ждёт предыдущий запрос и мог подвесить интерфейс
+    std::thread([silent] {
+        try {
         DWORD code = 0;
         std::wstring err;
         std::string body = http_call(L"GET", L"/api/cheats", "", code, err);
@@ -341,7 +351,11 @@ void request_pull(bool silent) {
                 g_event = 3;
             }
         }
-    });
+        } catch (...) {
+            std::lock_guard<std::mutex> lk(g_mx);
+            g_state = 3;
+        }
+    }).detach();
 }
 
 void request_push() {
