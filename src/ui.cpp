@@ -1124,20 +1124,20 @@ void save_profile_silent();
 
 void layout_settings() {
     for (int i = 0; i < th::BUILTIN_COUNT; ++i)
-        set_spot(SP_SET_THEME + i, R(CX + (i % 3) * 284.f, 100.f + (i / 3) * 118.f, 270.f, 104.f));
+        set_spot(SP_SET_THEME + i, R(CX + (i % 3) * 284.f, 100.f + (i / 3) * 98.f, 270.f, 88.f));
     set_spot(SP_SET_THEME + th::THEME_CUSTOM, R(CX + 500.f, 58.f, 170.f, 32.f));
     set_spot(SP_THEME_EDIT, R(CX + 684.f, 58.f, 154.f, 32.f));
-    for (int i = 0; i < 3; ++i) set_spot(SP_SET_ROW + i, R(568.f, 384.f + i * 40.f, 44.f, 24.f));
+    for (int i = 0; i < 3; ++i) set_spot(SP_SET_ROW + i, R(568.f, 346.f + i * 38.f, 44.f, 24.f));
     set_spot(SP_SET_MODE + 0, R(672.f, 392.f, 180.f, 38.f));
     set_spot(SP_SET_MODE + 1, R(860.f, 392.f, 180.f, 38.f));
     set_spot(SP_SET_TEST, R(868.f, 456.f, 188.f, 34.f));
     for (int r = 0; r < 4; ++r)
         for (int i = 0; i < 3; ++i)
-            set_spot(ui_seg_spot(r, i), R(376.f + i * 62.f, 496.f + r * 28.f, 58.f, 22.f));   // строки через 28 px
+            set_spot(ui_seg_spot(r, i), R(376.f + i * 62.f, 496.f + r * 26.f, 58.f, 20.f));   // строки через 26 px
     set_spot(SP_SET_LAUNCH, R(672.f, 536.f, 384.f, 44.f));
-    set_spot(SP_SET_FOLDER, R(224.f, 606.f, 200.f, 28.f));
-    set_spot(SP_SET_RESET, R(436.f, 606.f, 172.f, 28.f));
-    set_spot(SP_GUI_OPEN, R(672.f, 606.f, 240.f, 28.f));
+    set_spot(SP_SET_FOLDER, R(222.f, 606.f, 122.f, 28.f));   // три кнопки в один ряд
+    set_spot(SP_SET_RESET, R(355.f, 606.f, 122.f, 28.f));
+    set_spot(SP_GUI_OPEN, R(488.f, 606.f, 122.f, 28.f));
 }
 
 void layout_user() {
@@ -5045,7 +5045,7 @@ void draw_settings(Graphics& g) {
     for (int i = 0; i < th::BUILTIN_COUNT; ++i) {
         float h = hot(SP_SET_THEME + i);
         float appear = anim::ease_out_cubic(std::min(1.f, std::max(0.f, g_page * 1.4f - (float)i * 0.06f)));
-        R c = spot_rect(SP_SET_THEME + i).offset(0.f, -h * 3.f + (1.f - appear) * 10.f);
+        R c = spot_rect(SP_SET_THEME + i).offset(0.f, -h * 3.f + (1.f - appear) * 18.f);   // выезд плавнее и дальше
         bool sel = (g_theme == i);
         const th::Theme& t = th::base(i);
         card(g, c, 14.f, sel, 0.f);
@@ -5084,7 +5084,7 @@ void draw_settings(Graphics& g) {
     }
 
     // интерфейс
-    R beh(CX, 344.f, 432.f, 292.f);
+    R beh(CX, 302.f, 432.f, 334.f);
     card(g, beh, 16.f, false);
     section_title(g, R(beh.x + 22.f, beh.y + 14.f, beh.w - 44.f, 20.f), L"Интерфейс");
 
@@ -5100,9 +5100,9 @@ void draw_settings(Graphics& g) {
                     sw, g_sw[i], *rows[i].value, hot(SP_SET_ROW + i));
     }
 
-    draw::hairline(g, beh.x + 22.f, 498.f, beh.right() - 22.f, 498.f,
+    draw::hairline(g, beh.x + 22.f, 466.f, beh.right() - 22.f, 466.f,
                    th::with_alpha(g_T.overlay, 16));
-    draw::text_px(g, L"СТИЛЬ ИНТЕРФЕЙСА", 8, true, R(beh.x + 22.f, 482.f, 200.f, 12.f),
+    draw::text_px(g, L"СТИЛЬ ИНТЕРФЕЙСА", 8, true, R(beh.x + 22.f, 476.f, 200.f, 12.f),
                   th::with_alpha(g_T.textDim, 190));
     {
         struct UIDef { const wchar_t* title; const wchar_t* opts[3]; int* val; };
@@ -5113,8 +5113,8 @@ void draw_settings(Graphics& g) {
             { L"Заставка",   { L"Полная", L"Короткая", L"Выкл." }, &g_intro_mode },
         };
         for (int r = 0; r < 4; ++r) {
-            float y = 506.f + r * 24.f;
-            draw::text_px(g, ui[r].title, 8, true, R(beh.x + 22.f, y, 140.f, 21.f),
+            float y = 496.f + r * 26.f;
+            draw::text_px(g, ui[r].title, 8, true, R(beh.x + 22.f, y, 140.f, 20.f),
                           th::with_alpha(g_T.textMain, 220));
             for (int i = 0; i < 3; ++i) {
                 R b = spot_rect(ui_seg_spot(r, i));
@@ -5132,11 +5132,11 @@ void draw_settings(Graphics& g) {
     }
 
     ghost_button(g, spot_rect(SP_SET_FOLDER), L"Папка данных", hot(SP_SET_FOLDER), icons::Id::Folder);
-    ghost_button(g, spot_rect(SP_SET_RESET), L"Сбросить профиль", hot(SP_SET_RESET), icons::Id::Refresh);
-    primary_button(g, spot_rect(SP_GUI_OPEN), L"Кастомизация GUI", hot(SP_GUI_OPEN), true, icons::Id::Sparkle);
+    ghost_button(g, spot_rect(SP_SET_RESET), L"Сброс профиля", hot(SP_SET_RESET), icons::Id::Refresh);
+    primary_button(g, spot_rect(SP_GUI_OPEN), L"Кастом. GUI", hot(SP_GUI_OPEN), true, icons::Id::Sparkle);
 
     // инжектор
-    R inj(648.f, 344.f, 432.f, 292.f);
+    R inj(648.f, 302.f, 432.f, 334.f);
     card(g, inj, 16.f, false);
     section_title(g, R(inj.x + 22.f, inj.y + 14.f, inj.w - 44.f, 20.f), L"Инжектор", L"режим загрузки");
 
