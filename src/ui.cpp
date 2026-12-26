@@ -7163,7 +7163,7 @@ void on_click(float x, float y) {
     case S_ABOUT: {
         if (spot_hit(SP_ABOUT_LINK + 0, x, y)) {
             std::wstring srv = Api::base_url();
-            if (srv.empty()) srv = L"https://setting-ixib.onrender.com";
+            if (srv.empty()) srv = L"https://thewall-server-5hmm.onrender.com";
             open_url(srv);
             return;
         }
