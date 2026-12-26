@@ -1094,7 +1094,12 @@ std::vector<R> badge_grant_rects(bool granted) {
 }
 
 void reload_admin_users() {
+    // список: локальные аккаунты + все пользователи с сервера (без дублей)
     g_admin_users = Auth::list_users();
+    for (const auto& su : Api::server_users())
+        if (std::find(g_admin_users.begin(), g_admin_users.end(), su) == g_admin_users.end())
+            g_admin_users.push_back(su);
+    std::sort(g_admin_users.begin(), g_admin_users.end());
     if (g_admin_user.empty() && !g_admin_users.empty()) g_admin_user = W(g_admin_users[0]);
     bool found = false;
     for (const auto& u : g_admin_users) if (W(u) == g_admin_user) found = true;
@@ -1370,6 +1375,12 @@ void update_animations() {
     };
     if (ready(s_cs2_f)) g_cs2 = s_cs2_f.get();
     if (ready(s_peers_f)) g_peers = s_peers_f.get();
+    static size_t s_users_seen = 0;
+    if (g_screen == S_ADMIN || g_screen == S_USER) {
+        Api::request_users();
+        size_t n = Api::server_users().size();
+        if (n != s_users_seen) { s_users_seen = n; reload_admin_users(); }
+    }
     if (g_logged) {
         g_cs2_timer += g_dt;
         if (g_cs2_timer > 5.f && !s_cs2_f.valid()) {

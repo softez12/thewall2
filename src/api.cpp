@@ -476,6 +476,46 @@ void request_presence() {
     }).detach();
 }
 
+std::mutex g_users_mx;
+std::vector<std::string> g_users_names;
+long long g_users_last = 0;
+
+void request_users() {
+    if (!has_server()) return;
+    {
+        std::lock_guard<std::mutex> lk(g_users_mx);
+        long long now = (long long)time(nullptr);
+        if (now - g_users_last < 10) return;   // не чаще раза в 10 секунд
+        g_users_last = now;
+    }
+    std::thread([]() {
+        try {
+            DWORD code = 0;
+            std::wstring err;
+            std::string body = http_call(L"GET", L"/api/users", "", code, err);
+            if (code != 200) return;
+            // в ответе "users":[{"username":"..."...}, ...] — достаём имена
+            std::vector<std::string> names;
+            const std::string key = "\"username\":\"";
+            size_t pos = 0;
+            while ((pos = body.find(key, pos)) != std::string::npos) {
+                pos += key.size();
+                size_t end = body.find('"', pos);
+                if (end == std::string::npos) break;
+                names.push_back(body.substr(pos, end - pos));
+                pos = end;
+            }
+            std::lock_guard<std::mutex> lk(g_users_mx);
+            g_users_names = names;
+        } catch (...) { dbg::mark("users fetch failed"); }
+    }).detach();
+}
+
+std::vector<std::string> server_users() {
+    std::lock_guard<std::mutex> lk(g_users_mx);
+    return g_users_names;
+}
+
 std::string presence_text() {
     std::lock_guard<std::mutex> lk(g_pres_mx);
     return g_pres_text;

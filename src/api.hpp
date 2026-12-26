@@ -41,7 +41,9 @@ void upload_cheats(const std::vector<CheatItem>& items);
 void presence_push(const std::string& user, const std::string& fav, long long epoch,
                    const std::string& style = std::string());   // style: "цвет.рамка.форма.свечение"
 void request_presence();          // асинхронно обновляет кэш
-std::string presence_text();      // последний ответ: строки "user|online|favorite|epoch|style"
+std::string presence_text();
+void request_users();                // асинхронно: список всех пользователей сервера
+std::vector<std::string> server_users(); // последний ответ /api/users (имена)      // последний ответ: строки "user|online|favorite|epoch|style"
 
 // UI-поток: забирает готовые результаты. Возвращает событие:
 // 0 — ничего, 1 — список скачан, 2 — успешно отправлено, 3 — ошибка
