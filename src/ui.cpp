@@ -849,12 +849,25 @@ void do_login() {
         if (Api::server_register(u8, p8, e8, serr)) {
             Auth::register_user(g_user, g_email, g_pass);
             g_reg = false;
+            if (Auth::current().valid) {
+                // сразу входим: новый пользователь появляется в онлайн-списке, не дожидаясь отдельного входа
+                g_pass.clear();
+                toast(L"аккаунт создан на сервере проекта");
+                finish_login();
+                return;
+            }
             g_pass.clear();
             toast(L"аккаунт создан на сервере проекта — войдите");
             return;
         }
         if (net_fail(serr) && Auth::register_user(g_user, g_email, g_pass)) {
             g_reg = false;
+            if (Auth::current().valid) {
+                g_pass.clear();
+                toast(L"сервер недоступен — аккаунт создан локально");
+                finish_login();
+                return;
+            }
             g_pass.clear();
             toast(L"сервер недоступен — аккаунт создан локально");
             return;

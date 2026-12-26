@@ -494,16 +494,16 @@ void request_users() {
             std::wstring err;
             std::string body = http_call(L"GET", L"/api/users", "", code, err);
             if (code != 200) return;
-            // в ответе "users":[{"username":"..."...}, ...] — достаём имена
+            // ответ: {"users":[{"username":"...", ...}, ...]} — сервер пишет json с пробелами,
+            // поэтому разбираем настоящим парсером, а не поиском подстроки
             std::vector<std::string> names;
-            const std::string key = "\"username\":\"";
-            size_t pos = 0;
-            while ((pos = body.find(key, pos)) != std::string::npos) {
-                pos += key.size();
-                size_t end = body.find('"', pos);
-                if (end == std::string::npos) break;
-                names.push_back(body.substr(pos, end - pos));
-                pos = end;
+            Json root = Json::parse(body);
+            if (root.type == Json::OBJ && root.o.count("users") && root.o["users"].type == Json::ARR) {
+                for (const Json& u : root.o["users"].a) {
+                    if (u.type != Json::OBJ || !u.o.count("username")) continue;
+                    const std::string& nm = u.o.at("username").s;
+                    if (!nm.empty()) names.push_back(nm);
+                }
             }
             std::lock_guard<std::mutex> lk(g_users_mx);
             g_users_names = names;
