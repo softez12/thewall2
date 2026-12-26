@@ -2883,20 +2883,20 @@ void build_blur(int cw, int ch) {
     if (!g_bg || g_safe_mode || cw < 8 || ch < 8) return;
     const int div = 4;
     const int bw = std::max(8, cw / div), bh = std::max(8, ch / div);
-    Bitmap* small = new Bitmap(bw, bh, PixelFormat32bppPARGB);
-    if (!small || small->GetLastStatus() != Ok) { delete small; return; }
+    Bitmap* blurSrc = new Bitmap(bw, bh, PixelFormat32bppPARGB);
+    if (!blurSrc || blurSrc->GetLastStatus() != Ok) { delete blurSrc; return; }
     {
-        Graphics sg(small);
+        Graphics sg(blurSrc);
         sg.SetInterpolationMode(InterpolationModeHighQualityBilinear);
         sg.DrawImage(g_bg, Rect(0, 0, bw, bh), BD_PAD, BD_PAD, cw, ch, UnitPixel);
     }
     Rect all(0, 0, bw, bh);
     BitmapData bd;
     std::vector<uint32_t> a((size_t)bw * bh), b((size_t)bw * bh);
-    if (small->LockBits(&all, ImageLockModeRead, PixelFormat32bppPARGB, &bd) != Ok) { delete small; return; }
+    if (blurSrc->LockBits(&all, ImageLockModeRead, PixelFormat32bppPARGB, &bd) != Ok) { delete blurSrc; return; }
     for (int y = 0; y < bh; ++y)
         std::memcpy(&a[(size_t)y * bw], (const uint8_t*)bd.Scan0 + (size_t)y * bd.Stride, (size_t)bw * 4);
-    small->UnlockBits(&bd);
+    blurSrc->UnlockBits(&bd);
 
     auto pass = [bw, bh](const std::vector<uint32_t>& src, std::vector<uint32_t>& dst, bool horiz, int r) {
         for (int y = 0; y < bh; ++y)
@@ -2923,13 +2923,13 @@ void build_blur(int cw, int ch) {
     pass(a, b, true, 3);
     pass(b, a, false, 3);
 
-    if (small->LockBits(&all, ImageLockModeWrite, PixelFormat32bppPARGB, &bd) == Ok) {
+    if (blurSrc->LockBits(&all, ImageLockModeWrite, PixelFormat32bppPARGB, &bd) == Ok) {
         for (int y = 0; y < bh; ++y)
             std::memcpy((uint8_t*)bd.Scan0 + (size_t)y * bd.Stride, &b[(size_t)y * bw], (size_t)bw * 4);
-        small->UnlockBits(&bd);
+        blurSrc->UnlockBits(&bd);
     }
     delete g_blur;
-    g_blur = small;
+    g_blur = blurSrc;
     g_blur_cw = cw;
     g_blur_ch = ch;
 }
