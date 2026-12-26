@@ -7349,7 +7349,43 @@ void on_escape() {
 
 // ============================== отрисовка кадра ==============================
 
+// ---- замер производительности: сводка раз в 5 секунд в startup.log ----
+namespace {
+struct PerfStat {
+    LARGE_INTEGER freq{}, last{};
+    double sum = 0.0, mx = 0.0, sec_acc = 0.0;
+    int frames = 0, bg_rebuilds = 0, slow = 0;
+    bool started = false;
+};
+PerfStat g_perf;
+LARGE_INTEGER perf_now() { LARGE_INTEGER t{}; QueryPerformanceCounter(&t); return t; }
+double perf_ms(LARGE_INTEGER a, LARGE_INTEGER b) {
+    return (double)(b.QuadPart - a.QuadPart) * 1000.0 / (double)g_perf.freq.QuadPart;
+}
+void perf_frame(LARGE_INTEGER t0, LARGE_INTEGER t1) {
+    if (!g_perf.started) { QueryPerformanceFrequency(&g_perf.freq); g_perf.started = true; }
+    double ms = perf_ms(t0, t1);
+    g_perf.sum += ms;
+    if (ms > g_perf.mx) g_perf.mx = ms;
+    if (ms > 16.7) ++g_perf.slow;
+    ++g_perf.frames;
+    g_perf.sec_acc += ms;
+    if (g_perf.sec_acc >= 5000.0) {
+        char buf[256];
+        double avg = g_perf.sum / std::max(1, g_perf.frames);
+        snprintf(buf, sizeof(buf),
+                 "perf: fps=%.1f avg=%.2fms max=%.2fms slow(>16.7ms)=%d bgRebuilds=%d pattern=%d fx=%d",
+                 1000.0 * g_perf.frames / g_perf.sec_acc, avg, g_perf.mx, g_perf.slow,
+                 g_perf.bg_rebuilds, g_T.pattern, scene_fx_enabled() ? 1 : 0);
+        dbg::mark(buf);
+        g_perf.sum = 0.0; g_perf.mx = 0.0; g_perf.sec_acc = 0.0;
+        g_perf.frames = 0; g_perf.slow = 0; g_perf.bg_rebuilds = 0;
+    }
+}
+} // namespace
+
 void UI::render(HDC hdc) {
+    const LARGE_INTEGER perf_t0 = perf_now();
     static ULONGLONG last = 0;
     ULONGLONG now = GetTickCount64();
     float dt = (last == 0) ? 0.016f : (float)(now - last) / 1000.f;
@@ -7409,6 +7445,7 @@ void UI::render(HDC hdc) {
         apply_custom_bg();
         build_blur(cw, ch);
         g_bg_gui_built = g_gui_ver;
+        ++g_perf.bg_rebuilds;
     }
     // заставка полностью закрывает экран — под ней ни фон, ни интерфейс не рисуем:
     // затемнение заставки почти непрозрачное, поэтому хватает сплошной заливки
@@ -7538,6 +7575,8 @@ void UI::render(HDC hdc) {
         screen.SetInterpolationMode(InterpolationModeNearestNeighbor);
         screen.DrawImage(g_frame, 0, 0, cw, ch);
     }
+
+    perf_frame(perf_t0, perf_now());
 
     int want_ms = desired_frame_ms();
     if (want_ms != g_timer_ms && g_hwnd) {
