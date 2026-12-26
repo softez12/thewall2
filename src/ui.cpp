@@ -40,6 +40,7 @@
 #include <algorithm>
 #include <map>
 #include <memory>
+#include <random>
 #include <functional>
 #include <cwchar>
 #include <cwctype>
@@ -121,11 +122,14 @@ enum SpotId {
     SP_ONLINE_N = 5,
     // редактор «Своей» темы
     SP_THEME_EDIT = 504,   // кнопка «Настроить» (настройки и попап)
-    SP_ED_COLOR = 430,     // 430..489 — 5 слотов × 12 цветов
-    SP_ED_PATTERN = 490,   // 490..495 — узор
-    SP_ED_GLOW = 496,      // 496..498 — свечение
-    SP_ED_LIGHT = 499,     // 499..500 — светлая / тёмная
-    SP_ED_RESET = 501, SP_ED_CANCEL, SP_ED_DONE,   // 501..503
+    SP_FE_ROLE = 740,      // 740..754 — роли (15 строк)
+    SP_FE_SV = 760, SP_FE_HUE = 761, SP_FE_RGB = 762,   // 762..764 — квадрат, полоса тона, R G B
+    SP_FE_PAL = 770,       // 770..781 — 12 готовых цветов
+    SP_FE_LIGHT = 790,     // 790..791 — светлая / тёмная
+    SP_FE_PAT = 792,       // 792..797 — узор
+    SP_FE_GLOW = 798,      // 798..800 — свечение
+    SP_FE_PRESET = 801,    // 801..803 — пресеты
+    SP_FE_RESETROLE = 804, SP_FE_RESETALL, SP_FE_CANCEL, SP_FE_DONE,   // 804..807
     SP_LOADER_INTRO = 530, // 530..532 — заставка: полная / короткая / выкл.
     SP_PROF_GLOW = 535,    // 535..537 — свечение аватара
     SP_GUI_OPEN = 505,     // кнопка «Кастомизация GUI» в настройках
@@ -138,7 +142,7 @@ enum SpotId {
     SP_GUI_GLASS = 627,    // 627..629
     SP_GUI_GLOW = 630,     // 630..632
     SP_GUI_RESET = 633, SP_GUI_DONE = 634,
-    SP_COUNT = 700
+    SP_COUNT = 900
 };
 
 R     g_spot[SP_COUNT];
@@ -422,32 +426,37 @@ Color color_of(const std::string& hex, Color fallback) {
 }
 
 void load_custom() {
-    th::CustomCfg& c = th::custom_cfg();
+    std::map<std::string, std::string> kv;
     for (const std::string& line : io::lines(io::read_text(custom_path()))) {
         size_t eq = line.find('=');
         if (eq == std::string::npos) continue;
-        std::string k = io::trim(line.substr(0, eq));
-        std::string v = io::trim(line.substr(eq + 1));
-        if (k == "accent") c.accent = color_of(v, c.accent);
-        else if (k == "accent2") c.accent2 = color_of(v, c.accent2);
-        else if (k == "bgTop") c.bgTop = color_of(v, c.bgTop);
-        else if (k == "bgBottom") c.bgBottom = color_of(v, c.bgBottom);
-        else if (k == "panel") c.panel = color_of(v, c.panel);
-        else if (k == "light") c.light = (v == "1");
-        else if (k == "pattern") c.pattern = std::min(5, std::max(0, atoi(v.c_str())));
-        else if (k == "glow") c.glow = std::min(150, std::max(30, atoi(v.c_str())));
+        kv[io::trim(line.substr(0, eq))] = io::trim(line.substr(eq + 1));
     }
+    const th::CustomCfg& cur = th::custom_cfg();
+    auto col = [&](const char* k, Color fb) {
+        auto it = kv.find(k);
+        return it == kv.end() ? fb : color_of(it->second, fb);
+    };
+    // старые файлы (5 базовых цветов) разворачиваются в полный набор, новые ключи перекрывают
+    const bool light = kv.count("light") ? (kv["light"] == "1") : cur.light;
+    th::CustomCfg c = th::from_basics(col("accent", cur.accent), col("accent2", cur.accent2),
+                                      col("bgTop", cur.bgTop), col("bgBottom", cur.bgBottom),
+                                      col("panel", cur.panel), light);
+    for (const auto& r : th::roles()) {
+        auto it = kv.find(r.key);
+        if (it != kv.end()) c.*(r.field) = color_of(it->second, c.*(r.field));
+    }
+    c.light = light;
+    if (kv.count("pattern")) c.pattern = std::min(5, std::max(0, atoi(kv["pattern"].c_str())));
+    if (kv.count("glow")) c.glow = std::min(150, std::max(30, atoi(kv["glow"].c_str())));
+    th::custom_cfg() = c;
     th::refresh_custom();
 }
 
 void save_custom() {
     const th::CustomCfg& c = th::custom_cfg();
     std::string body;
-    body += "accent=" + hex_of(c.accent) + "\n";
-    body += "accent2=" + hex_of(c.accent2) + "\n";
-    body += "bgTop=" + hex_of(c.bgTop) + "\n";
-    body += "bgBottom=" + hex_of(c.bgBottom) + "\n";
-    body += "panel=" + hex_of(c.panel) + "\n";
+    for (const auto& r : th::roles()) body += std::string(r.key) + "=" + hex_of(c.*(r.field)) + "\n";
     body += std::string("light=") + (c.light ? "1" : "0") + "\n";
     body += "pattern=" + std::to_string(c.pattern) + "\n";
     body += "glow=" + std::to_string(c.glow) + "\n";
@@ -3116,17 +3125,17 @@ void primary_button(Graphics& g, R r, const std::wstring& label, float hov, bool
 
     if (ic != icons::Id::None) {
         float s = 17.f;
-        icons::draw(g, ic, R(rr.x + 16.f, rr.cy() - s * 0.5f, s, s), Color(255, 255, 255, 255), 1.9f, true);
+        icons::draw(g, ic, R(rr.x + 16.f, rr.cy() - s * 0.5f, s, s), g_T.btnText, 1.9f, true);
         draw::text(g, label, draw::font(12, true),
-                   R(rr.x + 38.f, rr.y, rr.w - 48.f, rr.h), Color(255, 255, 255, 255), AX::Near, AY::Center);
+                   R(rr.x + 38.f, rr.y, rr.w - 48.f, rr.h), g_T.btnText, AX::Near, AY::Center);
     } else {
-        draw::text(g, label, draw::font(12, true), rr, Color(255, 255, 255, 255), AX::Center, AY::Center);
+        draw::text(g, label, draw::font(12, true), rr, g_T.btnText, AX::Center, AY::Center);
     }
 }
 
 void ghost_button(Graphics& g, R r, const std::wstring& label, float hov, icons::Id ic = icons::Id::None,
                   Color* fgOverride = nullptr) {
-    Color fg = fgOverride ? *fgOverride : th::mix(g_T.textMain, g_T.overlay, 0.22f);
+    Color fg = fgOverride ? *fgOverride : th::ghost_of(g_T);
     R body = r.inset(g_press * 0.6f);
     glass_backdrop(g, body, 10.f);
     Color bg = th::with_alpha(g_T.overlay, (int)(10 + 26 * hov));
@@ -5462,56 +5471,147 @@ void draw_intro(Graphics& g) {
 }
 
 // ============================== редактор «Своей» темы ==============================
+// Полная настройка всех 15 ролей: фон, панели, границы, текст, текст на кнопках,
+// кнопки-призраки, статусы. Роль выбирается слева, цвет крутится в квадрате насыщенности,
+// на полосе тона, RGB-ползунками или берётся из 12 готовых. Всё применяется сразу.
 
 const Color kEdPalette[12] = {
     th::rgb(255, 255, 255), th::rgb(10, 10, 14),   th::rgb(246, 132, 62), th::rgb(238, 140, 22),
     th::rgb(226, 42, 54),   th::rgb(240, 96, 160), th::rgb(186, 82, 255), th::rgb(126, 174, 255),
     th::rgb(0, 178, 196),   th::rgb(72, 216, 128), th::rgb(255, 208, 96), th::rgb(26, 42, 68),
 };
-const wchar_t* kEdSlots[5] = { L"Акцент", L"Акцент 2", L"Фон сверху", L"Фон снизу", L"Панели" };
 const wchar_t* kEdPatterns[6] = { L"Точки", L"Лучи", L"Мороз", L"Листья", L"Неон", L"Искры" };
 const wchar_t* kEdGlowNames[3] = { L"Тихо", L"Норма", L"Ярко" };
 const int kEdGlowVal[3] = { 40, 90, 140 };
-
-Color& ed_color(int s) {
-    th::CustomCfg& c = g_ed_cfg;
-    switch (s) {
-        case 0: return c.accent;
-        case 1: return c.accent2;
-        case 2: return c.bgTop;
-        case 3: return c.bgBottom;
-        default: return c.panel;
-    }
-}
+const wchar_t* kFeGroups[5] = { L"АКЦЕНТЫ", L"ФОН", L"ПАНЕЛИ", L"ТЕКСТ", L"СТАТУСЫ" };
 
 bool same_rgb(Color a, Color b) {
     return a.GetR() == b.GetR() && a.GetG() == b.GetG() && a.GetB() == b.GetB();
 }
 
-R ed_card() { return R(170.f, 96.f, 760.f, 508.f); }
+int   g_fe_role = 0;                              // выбранная роль (индекс в th::roles())
+float g_fe_h = 0.f, g_fe_s = 0.f, g_fe_v = 0.f;   // HSV выбранного цвета (оттенок не прыгает)
+int   g_fe_drag = 0;                              // 0 нет, 1 квадрат, 2 полоса тона, 3..5 RGB
 
-// применяем правку сразу: вся программа перекрашивается, фон пересобирается
-void ed_apply() {
+Color fe_al(Color c, float k) { return th::with_alpha(c, (int)(255.f * k)); }
+float fe_clamp01(float v) { return v < 0.f ? 0.f : (v > 1.f ? 1.f : v); }
+
+R fe_card() { return R(24.f, 58.f, 1052.f, 630.f); }
+R fe_sv() { R c = fe_card(); return R(c.x + 290.f, c.y + 100.f, 260.f, 200.f); }
+R fe_hue() { R c = fe_card(); return R(c.x + 562.f, c.y + 100.f, 18.f, 200.f); }
+R fe_rgb(int i) { R c = fe_card(); return R(c.x + 316.f, c.y + 318.f + i * 26.f, 226.f, 18.f); }
+
+// y строки роли в левом списке: учитываются заголовки групп (по 20 px) и строки (по 24 px)
+float fe_row_y(int i) {
+    const auto& roles = th::roles();
+    float y = fe_card().y + 76.f;
+    for (int k = 0; k <= i; ++k) {
+        if (k == 0 || roles[k].grp != roles[k - 1].grp) y += 20.f;
+        if (k < i) y += 24.f;
+    }
+    return y;
+}
+
+Color& fe_cur() { return g_ed_cfg.*(th::roles()[g_fe_role].field); }
+
+std::wstring fe_hex(Color c) {
+    static const wchar_t* hx = L"0123456789ABCDEF";
+    std::wstring s = L"#";
+    int v[3] = { c.GetR(), c.GetG(), c.GetB() };
+    for (int i = 0; i < 3; ++i) {
+        s += hx[(v[i] >> 4) & 15];
+        s += hx[v[i] & 15];
+    }
+    return s;
+}
+
+void fe_sync_hsv() { th::to_hsv(fe_cur(), g_fe_h, g_fe_s, g_fe_v); }
+
+// правка применяется сразу; rebuild — пересобрать фон (дорого, поэтому не на каждом движении мыши)
+void fe_apply(bool rebuild) {
     th::custom_cfg() = g_ed_cfg;
     th::refresh_custom();
     g_theme = th::THEME_CUSTOM;
     g_prev_theme = g_theme;
     g_theme_blend = 1.f;
     g_T = th::base(g_theme);
-    g_bg_theme_built = -1;
+    if (rebuild) g_bg_theme_built = -1;
 }
 
-void ed_reset_defaults() {
-    const th::Theme& d = th::base(4);   // за основу — «Тёмная»
-    g_ed_cfg.accent = d.accent;
-    g_ed_cfg.accent2 = d.accent2;
-    g_ed_cfg.bgTop = d.bgTop;
-    g_ed_cfg.bgBottom = d.bgBottom;
-    g_ed_cfg.panel = d.panel;
-    g_ed_cfg.light = d.light;
-    g_ed_cfg.pattern = d.pattern;
-    g_ed_cfg.glow = d.glow;
-    ed_apply();
+void fe_commit(Color c, bool rebuild) {
+    fe_cur() = c;
+    fe_apply(rebuild);
+}
+
+void fe_pick_sv(float x, float y) {
+    R sv = fe_sv();
+    g_fe_s = fe_clamp01((x - sv.x) / sv.w);
+    g_fe_v = fe_clamp01(1.f - (y - sv.y) / sv.h);
+    fe_commit(th::hsv(g_fe_h, g_fe_s, g_fe_v), false);
+}
+
+void fe_pick_hue(float y) {
+    R hb = fe_hue();
+    g_fe_h = fe_clamp01((y - hb.y) / hb.h) * 0.9999f;
+    fe_commit(th::hsv(g_fe_h, g_fe_s, g_fe_v), false);
+}
+
+void fe_pick_rgb(int i, float x) {
+    R b = fe_rgb(i);
+    int v = (int)(fe_clamp01((x - b.x) / b.w) * 255.f + 0.5f);
+    Color c = fe_cur();
+    int r = c.GetR(), gg = c.GetG(), bb = c.GetB();
+    if (i == 0) r = v;
+    else if (i == 1) gg = v;
+    else bb = v;
+    Color nc = th::rgb(r, gg, bb);
+    float h2 = 0.f, s2 = 0.f, v2 = 0.f;
+    th::to_hsv(nc, h2, s2, v2);
+    if (s2 > 0.001f) g_fe_h = h2;
+    g_fe_s = s2;
+    g_fe_v = v2;
+    fe_commit(nc, false);
+}
+
+void fe_drag_move(float x, float y) {
+    if (g_fe_drag == 1) fe_pick_sv(x, y);
+    else if (g_fe_drag == 2) fe_pick_hue(y);
+    else if (g_fe_drag >= 3) fe_pick_rgb(g_fe_drag - 3, x);
+}
+
+// конец перетаскивания: теперь можно пересобрать фон
+void fe_drag_end() {
+    g_fe_drag = 0;
+    fe_apply(true);
+}
+
+// переключатель светлая/тёмная: меняет подложку, цвет текста и производные
+void fe_set_light(bool l) {
+    g_ed_cfg.light = l;
+    g_ed_cfg.overlay = l ? th::rgb(0, 0, 0) : th::rgb(255, 255, 255);
+    g_ed_cfg.textMain = l ? th::rgb(28, 22, 22) : th::rgb(240, 242, 246);
+    g_ed_cfg.textDim = th::mix(g_ed_cfg.textMain, g_ed_cfg.panel, 0.45f);
+    g_ed_cfg.ghostText = th::mix(g_ed_cfg.textMain, g_ed_cfg.overlay, 0.22f);
+    g_ed_cfg.panelHi = th::tone(g_ed_cfg.panel, l ? -0.03f : 0.06f);
+    g_ed_cfg.success = l ? th::rgb(28, 158, 84) : th::rgb(74, 222, 128);
+    g_ed_cfg.danger = l ? th::rgb(214, 68, 60) : th::rgb(255, 96, 96);
+}
+
+th::CustomCfg fe_random_cfg() {
+    static std::mt19937 rng((unsigned)GetTickCount());
+    std::uniform_real_distribution<float> U(0.f, 1.f);
+    const float hue = U(rng);
+    const bool light = U(rng) < 0.3f;
+    th::CustomCfg c = th::from_basics(
+        th::hsv(hue, 0.70f, 1.f),
+        th::hsv(std::fmod(hue + 0.30f, 1.f), 0.55f, 0.95f),
+        th::hsv(hue, 0.45f, light ? 0.98f : 0.07f),
+        th::hsv(hue, 0.45f, light ? 0.92f : 0.13f),
+        th::hsv(hue, 0.35f, light ? 0.96f : 0.16f),
+        light);
+    c.pattern = (int)(U(rng) * 6.f) % 6;
+    c.glow = 90;
+    return c;
 }
 
 void open_editor() {
@@ -5519,6 +5619,9 @@ void open_editor() {
     g_ed_prev_theme = g_theme;
     g_ed_orig = th::custom_cfg();
     g_ed_cfg = th::custom_cfg();
+    g_fe_drag = 0;
+    g_fe_role = 0;
+    fe_sync_hsv();
     g_editor = true;
     sfx::click();
 }
@@ -5527,6 +5630,7 @@ void open_editor() {
 void close_editor(bool keep) {
     if (!g_editor) return;
     g_editor = false;
+    g_fe_drag = 0;
     if (keep) {
         th::custom_cfg() = g_ed_cfg;
         th::refresh_custom();
@@ -5570,23 +5674,125 @@ void ed_chip(Graphics& g, R b, const wchar_t* text, bool sel, float h, float a) 
     draw::stroke_round(g, b, b.h * 0.5f, sel ? th::with_alpha(g_T.accent, (int)(200 * a))
                                              : th::with_alpha(g_T.border, (int)((70 + 50 * h) * a)), 1.f);
     draw::text_px(g, text, 8, true, b,
-                  sel ? th::with_alpha(Color(255, 255, 255, 255), (int)(255 * a))
+                  sel ? th::with_alpha(g_T.textMain, (int)(255 * a))
                       : th::with_alpha(th::mix(g_T.textDim, g_T.textMain, h), (int)(255 * a)),
                   AX::Center);
 }
 
 void layout_editor() {
-    R c = ed_card();
-    float sx = c.x + 286.f, y0 = c.y + 74.f;
-    for (int s = 0; s < 5; ++s)
-        for (int k = 0; k < 12; ++k)
-            set_spot(SP_ED_COLOR + s * 12 + k, R(sx + 96.f + k * 28.f, y0 + s * 46.f, 24.f, 24.f));
-    for (int i = 0; i < 2; ++i) set_spot(SP_ED_LIGHT + i, R(sx + 96.f + i * 118.f, 420.f, 110.f, 26.f));
-    for (int i = 0; i < 6; ++i) set_spot(SP_ED_PATTERN + i, R(sx + 96.f + i * 56.f, 472.f, 52.f, 26.f));
-    for (int i = 0; i < 3; ++i) set_spot(SP_ED_GLOW + i, R(sx + 96.f + i * 108.f, 524.f, 100.f, 26.f));
-    set_spot(SP_ED_RESET, R(c.x + 26.f, c.bottom() - 48.f, 130.f, 34.f));
-    set_spot(SP_ED_CANCEL, R(c.right() - 26.f - 226.f, c.bottom() - 48.f, 110.f, 34.f));
-    set_spot(SP_ED_DONE, R(c.right() - 26.f - 106.f, c.bottom() - 48.f, 106.f, 34.f));
+    const R c = fe_card();
+    const int n = (int)th::roles().size();
+    for (int i = 0; i < n; ++i) set_spot(SP_FE_ROLE + i, R(c.x + 20.f, fe_row_y(i), 250.f, 22.f));
+    set_spot(SP_FE_SV, fe_sv());
+    set_spot(SP_FE_HUE, fe_hue());
+    for (int i = 0; i < 3; ++i) set_spot(SP_FE_RGB + i, fe_rgb(i));
+    for (int k = 0; k < 12; ++k)
+        set_spot(SP_FE_PAL + k, R(c.x + 290.f + (k % 6) * 50.f, c.y + 436.f + (k / 6) * 30.f, 44.f, 24.f));
+    for (int i = 0; i < 2; ++i) set_spot(SP_FE_LIGHT + i, R(c.x + 640.f + i * 196.f, c.y + 346.f, 190.f, 26.f));
+    for (int i = 0; i < 6; ++i) set_spot(SP_FE_PAT + i, R(c.x + 640.f + i * 65.f, c.y + 384.f, 62.f, 24.f));
+    for (int i = 0; i < 3; ++i) set_spot(SP_FE_GLOW + i, R(c.x + 640.f + i * 130.f, c.y + 436.f, 124.f, 26.f));
+    for (int i = 0; i < 3; ++i) set_spot(SP_FE_PRESET + i, R(c.x + 640.f + i * 130.f, c.y + 488.f, 124.f, 26.f));
+    set_spot(SP_FE_RESETROLE, R(c.x + 640.f, c.y + 530.f, 200.f, 30.f));
+    set_spot(SP_FE_RESETALL, R(c.x + 20.f, c.bottom() - 50.f, 170.f, 34.f));
+    set_spot(SP_FE_CANCEL, R(c.right() - 236.f, c.bottom() - 50.f, 110.f, 34.f));
+    set_spot(SP_FE_DONE, R(c.right() - 116.f, c.bottom() - 50.f, 96.f, 34.f));
+}
+
+void fe_draw_sv(Graphics& g, float a) {
+    R sv = fe_sv();
+    LinearGradientBrush bh(PointF(sv.x, sv.y), PointF(sv.x + sv.w, sv.y),
+                           Color(255, 255, 255, 255), th::hsv(g_fe_h, 1.f, 1.f));
+    g.FillRectangle(&bh, RectF(sv.x, sv.y, sv.w, sv.h));
+    LinearGradientBrush bv(PointF(sv.x, sv.y), PointF(sv.x, sv.y + sv.h),
+                           Color(0, 0, 0, 0), Color(255, 0, 0, 0));
+    g.FillRectangle(&bv, RectF(sv.x, sv.y, sv.w, sv.h));
+    draw::stroke_round(g, sv, 8.f, fe_al(g_T.overlay, 0.35f * a), 1.f);
+    const float mx = sv.x + g_fe_s * sv.w, my = sv.y + (1.f - g_fe_v) * sv.h;
+    Pen dark(Color(170, 0, 0, 0), 1.f);
+    g.DrawEllipse(&dark, mx - 7.5f, my - 7.5f, 15.f, 15.f);
+    Pen ring(Color(255, 255, 255, 255), 2.f);
+    g.DrawEllipse(&ring, mx - 6.f, my - 6.f, 12.f, 12.f);
+}
+
+void fe_draw_hue(Graphics& g, float a) {
+    R hb = fe_hue();
+    const int N = 36;
+    for (int k = 0; k < N; ++k) {
+        SolidBrush br(fe_al(th::hsv((float)k / N, 1.f, 1.f), a));
+        g.FillRectangle(&br, hb.x, hb.y + hb.h * k / N, hb.w, hb.h / N + 1.f);
+    }
+    draw::stroke_round(g, hb, 6.f, fe_al(g_T.overlay, 0.35f * a), 1.f);
+    const float my = hb.y + g_fe_h * hb.h;
+    draw::fill_round(g, R(hb.x - 3.f, my - 3.f, hb.w + 6.f, 6.f), 3.f, fe_al(th::rgb(255, 255, 255), a));
+    draw::stroke_round(g, R(hb.x - 3.f, my - 3.f, hb.w + 6.f, 6.f), 3.f, fe_al(th::rgb(0, 0, 0), 0.5f * a), 1.f);
+}
+
+void fe_draw_rgb(Graphics& g, float a) {
+    const Color cur = fe_cur();
+    const int vals[3] = { cur.GetR(), cur.GetG(), cur.GetB() };
+    const wchar_t* names[3] = { L"R", L"G", L"B" };
+    for (int i = 0; i < 3; ++i) {
+        R b = fe_rgb(i);
+        Color lo = th::rgb(i == 0 ? 0 : vals[0], i == 1 ? 0 : vals[1], i == 2 ? 0 : vals[2]);
+        Color hi = th::rgb(i == 0 ? 255 : vals[0], i == 1 ? 255 : vals[1], i == 2 ? 255 : vals[2]);
+        LinearGradientBrush br(PointF(b.x, b.y), PointF(b.x + b.w, b.y), lo, hi);
+        g.FillRectangle(&br, RectF(b.x, b.y, b.w, b.h));
+        draw::stroke_round(g, b, 5.f, fe_al(g_T.overlay, 0.3f * a), 1.f);
+        const float mx = b.x + b.w * vals[i] / 255.f;
+        draw::fill_round(g, R(mx - 3.f, b.y - 3.f, 6.f, b.h + 6.f), 3.f, fe_al(th::rgb(255, 255, 255), a));
+        draw::stroke_round(g, R(mx - 3.f, b.y - 3.f, 6.f, b.h + 6.f), 3.f, fe_al(th::rgb(0, 0, 0), 0.5f * a), 1.f);
+        draw::text_px(g, names[i], 9, true, R(b.x - 22.f, b.y, 18.f, b.h), fe_al(g_T.textDim, a));
+        draw::text_px(g, std::to_wstring(vals[i]), 9, true, R(b.right() + 8.f, b.y, 50.f, b.h), fe_al(g_T.textMain, a));
+    }
+}
+
+// мини-приложение: живой пример, как выглядят роли вместе
+void fe_draw_preview(Graphics& g, float a) {
+    const R c = fe_card();
+    const th::Theme pt = th::derive_custom(g_ed_cfg);
+    const R pv(c.x + 640.f, c.y + 74.f, 390.f, 220.f);
+    draw::vgrad(g, pv, 14.f, fe_al(pt.bgTop, a), fe_al(pt.bgBottom, a));
+    draw::glow(g, R(pv.right() - 120.f, pv.y + 60.f, 110.f, 110.f), 50.f, pt.accent, 0.6f * a, 2);
+    draw::stroke_round(g, pv, 14.f, fe_al(pt.overlay, 0.12f * a), 1.f);
+
+    const R hb(pv.x + 10.f, pv.y + 10.f, pv.w - 20.f, 26.f);
+    draw::fill_round(g, hb, 8.f, fe_al(pt.panel, 0.9f * a));
+    draw::fill_round(g, R(hb.x + 10.f, hb.cy() - 4.f, 8.f, 8.f), 4.f, fe_al(pt.accent, a));
+    draw::text_px(g, L"THE WALL", 9, true, R(hb.x + 24.f, hb.y, 120.f, hb.h), fe_al(pt.textMain, a));
+
+    const R sb(pv.x + 10.f, pv.y + 44.f, 84.f, pv.h - 54.f);
+    draw::fill_round(g, sb, 10.f, fe_al(pt.panel, 0.8f * a));
+    const wchar_t* items[4] = { L"Главная", L"Библиотека", L"Профиль", L"Настройки" };
+    for (int i = 0; i < 4; ++i) {
+        R it(sb.x + 8.f, sb.y + 10.f + i * 32.f, sb.w - 16.f, 24.f);
+        draw::fill_round(g, it, 8.f, i == 0 ? fe_al(pt.accent, 0.45f * a) : fe_al(pt.overlay, 0.07f * a));
+        draw::text_px(g, items[i], 8, true, R(it.x + 8.f, it.y, it.w - 10.f, it.h),
+                      i == 0 ? fe_al(pt.btnText, a) : fe_al(pt.textDim, a));
+    }
+
+    const R pc(pv.x + 104.f, pv.y + 44.f, pv.w - 114.f, 118.f);
+    draw::fill_round(g, pc, 12.f, fe_al(pt.panel, 0.95f * a));
+    draw::stroke_round(g, pc, 12.f, fe_al(pt.border, 0.6f * a), 1.f);
+    draw::text_px(g, L"Пример панели", 10, true, R(pc.x + 12.f, pc.y + 10.f, pc.w - 24.f, 18.f), fe_al(pt.textMain, a));
+    draw::text_px(g, L"так выглядят карточки", 8, false, R(pc.x + 12.f, pc.y + 30.f, pc.w - 24.f, 14.f), fe_al(pt.textDim, a));
+    const R btn(pc.x + 12.f, pc.y + 56.f, 96.f, 26.f);
+    draw::diag_grad(g, btn, 10.f, fe_al(pt.accent, a), fe_al(pt.accent2, a));
+    draw::text_px(g, L"КНОПКА", 8, true, btn, fe_al(pt.btnText, a), AX::Center);
+    const R ghost(pc.x + 116.f, pc.y + 56.f, 84.f, 26.f);
+    draw::fill_round(g, ghost, 10.f, fe_al(pt.overlay, 0.08f * a));
+    draw::stroke_round(g, ghost, 10.f, fe_al(pt.border, 0.8f * a), 1.f);
+    draw::text_px(g, L"ОТМЕНА", 8, true, ghost, fe_al(ghost_of(pt), a), AX::Center);
+    const R tag(pc.x + 12.f, pc.y + 90.f, 56.f, 18.f);
+    draw::fill_round(g, tag, 9.f, fe_al(pt.accent2, a));
+    draw::text_px(g, L"тег", 8, true, tag, fe_al(pt.btnText, a), AX::Center);
+
+    const R pc2(pv.x + 104.f, pv.y + 170.f, pv.w - 114.f, 40.f);
+    draw::fill_round(g, pc2, 10.f, fe_al(pt.panel, 0.8f * a));
+    draw::fill_round(g, R(pc2.x + 12.f, pc2.cy() - 5.f, 10.f, 10.f), 5.f, fe_al(pt.success, a));
+    draw::text_px(g, L"успех", 8, true, R(pc2.x + 28.f, pc2.y, 60.f, pc2.h), fe_al(pt.success, a));
+    draw::fill_round(g, R(pc2.x + 88.f, pc2.cy() - 5.f, 10.f, 10.f), 5.f, fe_al(pt.danger, a));
+    draw::text_px(g, L"ошибка", 8, true, R(pc2.x + 104.f, pc2.y, 70.f, pc2.h), fe_al(pt.danger, a));
+    draw::text_px(g, L"текст", 8, false, R(pc2.x + 180.f, pc2.y, 60.f, pc2.h), fe_al(pt.textMain, a));
 }
 
 void draw_editor(Graphics& g) {
@@ -5595,103 +5801,83 @@ void draw_editor(Graphics& g) {
     SolidBrush dim(Color((BYTE)(160 * a), 0, 0, 0));
     g.FillRectangle(&dim, 0, 0, VW, VH);
 
-    const R c = ed_card();
+    const R c = fe_card();
     draw::shadow(g, c, 20.f, 8.f, 20.f, (int)(170 * a));
     glass_backdrop(g, c, 20.f);
-    draw::vgrad(g, c, 20.f, th::with_alpha(th::tone(g_T.panelHi, 0.04f), (int)(235 * a)),
-                th::with_alpha(th::tone(g_T.panel, -0.1f), (int)(235 * a)));
-    draw::stroke_round(g, c, 20.f, th::with_alpha(g_T.accent, (int)(120 * a)), 1.f);
+    draw::vgrad(g, c, 20.f, fe_al(th::tone(g_T.panelHi, 0.04f), 0.92f * a), fe_al(th::tone(g_T.panel, -0.1f), 0.92f * a));
+    draw::stroke_round(g, c, 20.f, fe_al(g_T.accent, 0.5f * a), 1.f);
 
-    draw::text_px(g, L"Своя тема", 16, true, R(c.x + 26.f, c.y + 22.f, 300.f, 24.f),
-                  th::with_alpha(g_T.textMain, (int)(255 * a)));
-    draw::text_px(g, L"меняйте цвета — всё применяется сразу · Esc — отмена", 9, false,
-                  R(c.x + 26.f, c.y + 48.f, 600.f, 16.f), th::with_alpha(g_T.textDim, (int)(210 * a)));
+    draw::text_px(g, L"Своя тема — полная настройка", 16, true, R(c.x + 24.f, c.y + 16.f, 600.f, 24.f), fe_al(g_T.textMain, a));
+    draw::text_px(g, L"выбери элемент слева и меняй его цвет · всё применяется сразу · Esc — отмена", 9, false,
+                  R(c.x + 24.f, c.y + 40.f, 760.f, 16.f), fe_al(g_T.textDim, 0.85f * a));
 
-    // ---- живое превью ----
-    const th::Theme pt = th::derive_custom(g_ed_cfg);
-    const R pv(c.x + 26.f, c.y + 74.f, 226.f, 370.f);
-    draw::vgrad(g, pv, 14.f, th::with_alpha(pt.bgTop, (int)(255 * a)), th::with_alpha(pt.bgBottom, (int)(255 * a)));
-    draw::glow(g, R(pv.right() - 90.f, pv.y + 150.f, 80.f, 80.f), 40.f, pt.accent, 0.7f * a, 2);
-    draw::stroke_round(g, pv, 14.f, th::with_alpha(pt.overlay, (int)(30 * a)), 1.f);
-    const R hb(pv.x + 10.f, pv.y + 10.f, pv.w - 20.f, 26.f);
-    draw::fill_round(g, hb, 8.f, th::with_alpha(pt.panel, (int)(230 * a)));
-    draw::fill_round(g, R(hb.x + 10.f, hb.cy() - 4.f, 8.f, 8.f), 4.f, th::with_alpha(pt.accent, (int)(255 * a)));
-    draw::text_px(g, L"THE WALL", 8, true, R(hb.x + 24.f, hb.y, 120.f, hb.h),
-                  th::with_alpha(pt.textMain, (int)(255 * a)));
-    const R sb(pv.x + 10.f, pv.y + 46.f, 58.f, pv.h - 56.f);
-    draw::fill_round(g, sb, 10.f, th::with_alpha(pt.panel, (int)(200 * a)));
-    for (int i = 0; i < 4; ++i) {
-        R it(sb.x + 8.f, sb.y + 10.f + i * 30.f, sb.w - 16.f, 22.f);
-        draw::fill_round(g, it, 8.f, i == 0 ? th::with_alpha(pt.accent, (int)(110 * a))
-                                            : th::with_alpha(pt.overlay, (int)(16 * a)));
-    }
-    const R pc(pv.x + 76.f, pv.y + 46.f, pv.w - 86.f, 150.f);
-    draw::fill_round(g, pc, 12.f, th::with_alpha(pt.panel, (int)(235 * a)));
-    draw::stroke_round(g, pc, 12.f, th::with_alpha(pt.border, (int)(150 * a)), 1.f);
-    draw::text_px(g, L"Пример панели", 11, true, R(pc.x + 12.f, pc.y + 12.f, pc.w - 24.f, 18.f),
-                  th::with_alpha(pt.textMain, (int)(255 * a)));
-    draw::text_px(g, L"так выглядят карточки", 8, false, R(pc.x + 12.f, pc.y + 32.f, pc.w - 24.f, 14.f),
-                  th::with_alpha(pt.textDim, (int)(230 * a)));
-    const R btn(pc.x + 12.f, pc.y + 60.f, 100.f, 26.f);
-    draw::fill_round(g, btn, 13.f, th::with_alpha(pt.accent, (int)(255 * a)));
-    draw::text_px(g, L"КНОПКА", 8, true, btn, th::with_alpha(Color(255, 255, 255, 255), (int)(255 * a)), AX::Center);
-    const R tag(pc.x + 120.f, pc.y + 60.f, 56.f, 26.f);
-    draw::fill_round(g, tag, 13.f, th::with_alpha(pt.accent2, (int)(255 * a)));
-    draw::text_px(g, L"тег", 8, true, tag, th::with_alpha(Color(255, 255, 255, 255), (int)(255 * a)), AX::Center);
-    const R bar(pc.x + 12.f, pc.y + 104.f, pc.w - 24.f, 6.f);
-    draw::fill_round(g, bar, 3.f, th::with_alpha(pt.overlay, (int)(30 * a)));
-    draw::fill_round(g, R(bar.x, bar.y, bar.w * 0.64f, bar.h), 3.f, th::with_alpha(pt.accent, (int)(255 * a)));
-    const R pc2(pv.x + 76.f, pv.y + 206.f, pv.w - 86.f, 120.f);
-    draw::fill_round(g, pc2, 12.f, th::with_alpha(pt.panel, (int)(200 * a)));
-    draw::stroke_round(g, pc2, 12.f, th::with_alpha(pt.border, (int)(120 * a)), 1.f);
-    draw::text_px(g, L"Палитра", 8, true, R(pc2.x + 12.f, pc2.y + 10.f, pc2.w - 24.f, 14.f),
-                  th::with_alpha(pt.textDim, (int)(230 * a)));
-    const Color dots[5] = { pt.accent, pt.accent2, pt.bgTop, pt.bgBottom, pt.panel };
-    for (int i = 0; i < 5; ++i)
-        draw::fill_round(g, R(pc2.x + 12.f + i * 32.f, pc2.y + 34.f, 22.f, 22.f), 11.f,
-                         th::with_alpha(dots[i], (int)(255 * a)));
-    draw::text_px(g, pt.light ? L"светлая" : L"тёмная", 8, false,
-                  R(pc2.x + 12.f, pc2.y + 72.f, pc2.w - 24.f, 14.f), th::with_alpha(pt.textDim, (int)(220 * a)));
+    // подложки колонок
+    draw::fill_round(g, R(c.x + 14.f, c.y + 70.f, 262.f, c.h - 130.f), 14.f, fe_al(g_T.overlay, 0.025f * a));
+    draw::fill_round(g, R(c.x + 282.f, c.y + 70.f, 346.f, c.h - 130.f), 14.f, fe_al(g_T.overlay, 0.025f * a));
+    draw::fill_round(g, R(c.x + 632.f, c.y + 70.f, 404.f, c.h - 130.f), 14.f, fe_al(g_T.overlay, 0.025f * a));
+    draw::hairline(g, c.x + 20.f, c.bottom() - 58.f, c.right() - 20.f, c.bottom() - 58.f, fe_al(g_T.overlay, 0.08f * a));
 
-    // ---- управление ----
-    const float sx = c.x + 286.f, y0 = c.y + 74.f;
-    for (int s = 0; s < 5; ++s) {
-        const float ry = y0 + s * 46.f;
-        draw::text_px(g, kEdSlots[s], 9, true, R(sx, ry, 92.f, 24.f), th::with_alpha(g_T.textMain, (int)(255 * a)));
-        const Color cur = ed_color(s);
-        for (int k = 0; k < 12; ++k) {
-            const int id = SP_ED_COLOR + s * 12 + k;
-            const R sw = spot_rect(id);
-            const float h = hot(id);
-            const bool sel = same_rgb(cur, kEdPalette[k]);
-            if (sel || h > 0.05f) draw::glow(g, sw, 7.f, kEdPalette[k], (sel ? 0.5f : 0.25f * h) * a, 2);
-            draw::fill_round(g, sw.offset(0.f, -h * 1.5f), 7.f, th::with_alpha(kEdPalette[k], (int)(255 * a)));
-            draw::stroke_round(g, sw.offset(0.f, -h * 1.5f), 7.f,
-                               th::with_alpha(g_T.overlay, (int)((sel ? 230 : 50 + 70 * h) * a)),
-                               sel ? 2.f : 1.f);
-        }
+    // ---- левая колонка: роли по группам ----
+    const auto& roles = th::roles();
+    const int nr = (int)roles.size();
+    for (int i = 0; i < nr; ++i) {
+        const R r = spot_rect(SP_FE_ROLE + i);
+        const float h = hot(SP_FE_ROLE + i);
+        const bool sel = (i == g_fe_role);
+        if (i == 0 || roles[i].grp != roles[i - 1].grp)
+            draw::text_px(g, kFeGroups[roles[i].grp], 8, true, R(r.x + 2.f, r.y - 18.f, 200.f, 14.f), fe_al(g_T.textDim, 0.85f * a));
+        draw::fill_round(g, r, 7.f, sel ? fe_al(g_T.accent, 0.28f * a) : fe_al(g_T.overlay, (0.03f + 0.05f * h) * a));
+        if (sel) draw::stroke_round(g, r, 7.f, fe_al(g_T.accent, 0.8f * a), 1.f);
+        const Color col = g_ed_cfg.*(roles[i].field);
+        const R sw(r.x + 6.f, r.y + 3.f, 16.f, 16.f);
+        draw::fill_round(g, sw, 5.f, fe_al(col, a));
+        draw::stroke_round(g, sw, 5.f, fe_al(g_T.overlay, 0.3f * a), 1.f);
+        draw::text_px(g, roles[i].name, 9, sel, R(r.x + 30.f, r.y, r.w - 34.f, r.h),
+                      sel ? fe_al(g_T.textMain, a) : fe_al(g_T.textMain, (0.75f + 0.25f * h) * a));
     }
 
-    draw::hairline(g, c.x + 286.f, c.y + 392.f, c.right() - 26.f, c.y + 392.f,
-                   th::with_alpha(g_T.overlay, (int)(20 * a)));
-    draw::text_px(g, L"РЕЖИМ", 8, true, R(sx, 420.f, 92.f, 26.f), th::with_alpha(g_T.textDim, (int)(210 * a)));
+    // ---- средняя колонка: выбранный цвет ----
+    const R c2 = fe_card();
+    draw::text_px(g, roles[g_fe_role].name, 13, true, R(c2.x + 290.f, c2.y + 72.f, 330.f, 22.f), fe_al(g_T.textMain, a));
+    fe_draw_sv(g, a);
+    fe_draw_hue(g, a);
+    fe_draw_rgb(g, a);
+    draw::text_px(g, fe_hex(fe_cur()), 13, true, R(c2.x + 290.f, c2.y + 398.f, 330.f, 24.f), fe_al(g_T.textMain, a));
+    const Color cur = fe_cur();
+    for (int k = 0; k < 12; ++k) {
+        const int id = SP_FE_PAL + k;
+        const R sw = spot_rect(id);
+        const float h = hot(id);
+        const bool sel = same_rgb(cur, kEdPalette[k]);
+        if (sel || h > 0.05f) draw::glow(g, sw, 7.f, kEdPalette[k], (sel ? 0.5f : 0.25f * h) * a, 2);
+        draw::fill_round(g, sw.offset(0.f, -h * 1.5f), 7.f, fe_al(kEdPalette[k], a));
+        draw::stroke_round(g, sw.offset(0.f, -h * 1.5f), 7.f,
+                           fe_al(g_T.overlay, (sel ? 0.9f : 0.2f + 0.3f * h) * a), sel ? 2.f : 1.f);
+    }
+
+    // ---- правая колонка: превью и режимы ----
+    fe_draw_preview(g, a);
+    draw::text_px(g, L"РЕЖИМ", 8, true, R(c2.x + 640.f, c2.y + 326.f, 200.f, 14.f), fe_al(g_T.textDim, a));
     for (int i = 0; i < 2; ++i)
-        ed_chip(g, spot_rect(SP_ED_LIGHT + i), i == 0 ? L"Тёмная" : L"Светлая",
-                g_ed_cfg.light == (i == 1), hot(SP_ED_LIGHT + i), a);
-
-    draw::text_px(g, L"УЗОР", 8, true, R(sx, 472.f, 92.f, 26.f), th::with_alpha(g_T.textDim, (int)(210 * a)));
+        ed_chip(g, spot_rect(SP_FE_LIGHT + i), i == 0 ? L"Тёмная" : L"Светлая",
+                g_ed_cfg.light == (i == 1), hot(SP_FE_LIGHT + i), a);
+    draw::text_px(g, L"УЗОР", 8, true, R(c2.x + 640.f, c2.y + 364.f, 200.f, 14.f), fe_al(g_T.textDim, a));
     for (int i = 0; i < 6; ++i)
-        ed_chip(g, spot_rect(SP_ED_PATTERN + i), kEdPatterns[i], g_ed_cfg.pattern == i,
-                hot(SP_ED_PATTERN + i), a);
-
-    draw::text_px(g, L"СВЕЧЕНИЕ", 8, true, R(sx, 524.f, 92.f, 26.f), th::with_alpha(g_T.textDim, (int)(210 * a)));
+        ed_chip(g, spot_rect(SP_FE_PAT + i), kEdPatterns[i], g_ed_cfg.pattern == i, hot(SP_FE_PAT + i), a);
+    draw::text_px(g, L"СВЕЧЕНИЕ", 8, true, R(c2.x + 640.f, c2.y + 416.f, 200.f, 14.f), fe_al(g_T.textDim, a));
     const int glowIdx = g_ed_cfg.glow < 65 ? 0 : (g_ed_cfg.glow < 115 ? 1 : 2);
     for (int i = 0; i < 3; ++i)
-        ed_chip(g, spot_rect(SP_ED_GLOW + i), kEdGlowNames[i], glowIdx == i, hot(SP_ED_GLOW + i), a);
+        ed_chip(g, spot_rect(SP_FE_GLOW + i), kEdGlowNames[i], glowIdx == i, hot(SP_FE_GLOW + i), a);
+    draw::text_px(g, L"ПРЕСЕТЫ", 8, true, R(c2.x + 640.f, c2.y + 468.f, 200.f, 14.f), fe_al(g_T.textDim, a));
+    const wchar_t* presets[3] = { L"Тёмная", L"Светлая", L"Случайная" };
+    for (int i = 0; i < 3; ++i)
+        ed_chip(g, spot_rect(SP_FE_PRESET + i), presets[i], false, hot(SP_FE_PRESET + i), a);
+    ghost_button(g, spot_rect(SP_FE_RESETROLE), L"Вернуть роль", hot(SP_FE_RESETROLE), icons::Id::Refresh);
 
-    ghost_button(g, spot_rect(SP_ED_RESET), L"Сбросить", hot(SP_ED_RESET), icons::Id::Refresh);
-    ghost_button(g, spot_rect(SP_ED_CANCEL), L"Отмена", hot(SP_ED_CANCEL), icons::Id::Close);
-    primary_button(g, spot_rect(SP_ED_DONE), L"ГОТОВО", hot(SP_ED_DONE), true, icons::Id::Check);
+    // ---- низ ----
+    ghost_button(g, spot_rect(SP_FE_RESETALL), L"Сбросить всё", hot(SP_FE_RESETALL), icons::Id::Refresh);
+    ghost_button(g, spot_rect(SP_FE_CANCEL), L"Отмена", hot(SP_FE_CANCEL), icons::Id::Close);
+    primary_button(g, spot_rect(SP_FE_DONE), L"ГОТОВО", hot(SP_FE_DONE), true, icons::Id::Check);
 }
 
 // ============================== кастомизация GUI ==============================
@@ -6209,24 +6395,46 @@ void on_click(float x, float y) {
     if (g_gui_open) { gui_click(x, y); return; }
 
     if (g_editor) {
-        if (spot_hit(SP_ED_DONE, x, y)) { close_editor(true); return; }
-        if (spot_hit(SP_ED_CANCEL, x, y)) { close_editor(false); return; }
-        if (spot_hit(SP_ED_RESET, x, y)) { ed_reset_defaults(); return; }
-        for (int s = 0; s < 5; ++s)
-            for (int k = 0; k < 12; ++k)
-                if (spot_hit(SP_ED_COLOR + s * 12 + k, x, y)) {
-                    ed_color(s) = kEdPalette[k];
-                    ed_apply();
-                    return;
-                }
-        for (int i = 0; i < 2; ++i)
-            if (spot_hit(SP_ED_LIGHT + i, x, y)) { g_ed_cfg.light = (i == 1); ed_apply(); return; }
-        for (int i = 0; i < 6; ++i)
-            if (spot_hit(SP_ED_PATTERN + i, x, y)) { g_ed_cfg.pattern = i; ed_apply(); return; }
+        if (spot_hit(SP_FE_DONE, x, y)) { close_editor(true); return; }
+        if (spot_hit(SP_FE_CANCEL, x, y)) { close_editor(false); return; }
+        if (spot_hit(SP_FE_RESETALL, x, y)) {
+            g_ed_cfg = th::cfg_from_theme(th::base(4));
+            fe_sync_hsv();
+            fe_apply(true);
+            return;
+        }
+        if (spot_hit(SP_FE_RESETROLE, x, y)) {
+            fe_cur() = g_ed_orig.*(th::roles()[g_fe_role].field);
+            fe_sync_hsv();
+            fe_apply(true);
+            return;
+        }
+        const int nr = (int)th::roles().size();
+        for (int i = 0; i < nr; ++i)
+            if (spot_hit(SP_FE_ROLE + i, x, y)) { g_fe_role = i; fe_sync_hsv(); return; }
+        if (spot_hit(SP_FE_SV, x, y)) { g_fe_drag = 1; fe_pick_sv(x, y); return; }
+        if (spot_hit(SP_FE_HUE, x, y)) { g_fe_drag = 2; fe_pick_hue(y); return; }
         for (int i = 0; i < 3; ++i)
-            if (spot_hit(SP_ED_GLOW + i, x, y)) { g_ed_cfg.glow = kEdGlowVal[i]; ed_apply(); return; }
+            if (spot_hit(SP_FE_RGB + i, x, y)) { g_fe_drag = 3 + i; fe_pick_rgb(i, x); return; }
+        for (int k = 0; k < 12; ++k)
+            if (spot_hit(SP_FE_PAL + k, x, y)) { fe_commit(kEdPalette[k], true); fe_sync_hsv(); return; }
+        for (int i = 0; i < 2; ++i)
+            if (spot_hit(SP_FE_LIGHT + i, x, y)) { fe_set_light(i == 1); fe_apply(true); return; }
+        for (int i = 0; i < 6; ++i)
+            if (spot_hit(SP_FE_PAT + i, x, y)) { g_ed_cfg.pattern = i; fe_apply(true); return; }
+        for (int i = 0; i < 3; ++i)
+            if (spot_hit(SP_FE_GLOW + i, x, y)) { g_ed_cfg.glow = kEdGlowVal[i]; fe_apply(true); return; }
+        for (int i = 0; i < 3; ++i)
+            if (spot_hit(SP_FE_PRESET + i, x, y)) {
+                if (i == 0) g_ed_cfg = th::cfg_from_theme(th::base(4));
+                else if (i == 1) g_ed_cfg = th::cfg_from_theme(th::base(0));
+                else g_ed_cfg = fe_random_cfg();
+                fe_sync_hsv();
+                fe_apply(true);
+                return;
+            }
         // клик мимо окна — отмена, как у попапа
-        if (!ed_card().has(x, y)) close_editor(false);
+        if (!fe_card().has(x, y)) close_editor(false);
         return;
     }
 
@@ -7067,7 +7275,16 @@ static LRESULT wnd_proc_impl(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         to_logical(GET_X_LPARAM(lp), GET_Y_LPARAM(lp), lx, ly);
         g_mx = (int)lx;
         g_my = (int)ly;
+        if (g_fe_drag) fe_drag_move(lx, ly);
         InvalidateRect(hwnd, nullptr, FALSE);
+        return 0;
+    }
+    case WM_LBUTTONUP: {
+        if (g_fe_drag) {
+            fe_drag_end();
+            ReleaseCapture();
+            InvalidateRect(hwnd, nullptr, FALSE);
+        }
         return 0;
     }
     case WM_MOUSELEAVE:
@@ -7120,6 +7337,7 @@ static LRESULT wnd_proc_impl(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
         on_click(lx, ly);
+        if (g_fe_drag) SetCapture(hwnd);
         InvalidateRect(hwnd, nullptr, FALSE);
         return 0;
     }

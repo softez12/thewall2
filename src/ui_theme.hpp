@@ -4,6 +4,9 @@
 
 #include <windows.h>
 #include <gdiplus.h>
+#include <algorithm>
+#include <cmath>
+#include <vector>
 
 namespace th {
 
@@ -31,6 +34,9 @@ struct Theme {
     bool  light;       // светлая тема (текст тёмный, тени мягче)
     int   pattern;     // узор фона: 0 точки, 1 лучи, 2 мороз, 3 листья, 4 неон-сетка, 5 искры
     int   glow;        // сила свечения, %
+    // дополнительные роли (добавлены позже, с значениями по умолчанию)
+    Color btnText  = Color(0xFFFFFFFFu);  // текст на акцентных кнопках
+    Color ghostText = Color(0u);          // текст кнопок-призраков; alpha 0 = авто (ghost_of)
 };
 
 inline Color rgb(int r, int g, int b, int a = 255) {
@@ -82,22 +88,119 @@ inline Color tone(Color c, float k) {
     return k >= 0.f ? mix(c, white, k) : mix(c, black, -k);
 }
 
-// Своя тема: пользователь задаёт 5 цветов, режим и узор — остальное выводится.
+// Текст кнопок-призраков: явный цвет темы или авто (приглушённый основной).
+inline Color ghost_of(const Theme& t) {
+    return t.ghostText.GetA() ? t.ghostText : mix(t.textMain, t.overlay, 0.22f);
+}
+
+// RGB → HSV: h, s, v в диапазоне 0..1.
+inline void to_hsv(Color c, float& h, float& s, float& v) {
+    float r = c.GetR() / 255.f, g = c.GetG() / 255.f, b = c.GetB() / 255.f;
+    float mx = std::max(r, std::max(g, b));
+    float mn = std::min(r, std::min(g, b));
+    float d = mx - mn;
+    v = mx;
+    s = mx > 0.f ? d / mx : 0.f;
+    if (d < 1e-6f) h = 0.f;
+    else if (mx == r) h = std::fmod((g - b) / d, 6.f) / 6.f;
+    else if (mx == g) h = ((b - r) / d + 2.f) / 6.f;
+    else h = ((r - g) / d + 4.f) / 6.f;
+    if (h < 0.f) h += 1.f;
+}
+
+// Полная своя тема: каждая роль — отдельный цвет.
 struct CustomCfg {
-    Color accent;
-    Color accent2;
-    Color bgTop;
-    Color bgBottom;
-    Color panel;
+    Color accent, accent2, btnText;                 // акценты и текст на кнопках
+    Color bgTop, bgMid, bgBottom;                   // фон
+    Color panel, panelHi, border, overlay;          // панели, границы, плёнка
+    Color textMain, textDim, ghostText;             // текст
+    Color success, danger;                          // статусы
     bool  light;
     int   pattern;   // 0..5, как у встроенных тем
     int   glow;      // %, 40 / 90 / 140
 };
 
+// Описание роли для редактора и файла: ключ, подпись, группа, поле.
+struct RoleDef {
+    const char* key;
+    const wchar_t* name;
+    int grp;
+    Color CustomCfg::*field;
+};
+
+inline const std::vector<RoleDef>& roles() {
+    static const std::vector<RoleDef> v = {
+        { "accent",    L"Акцент",                 0, &CustomCfg::accent },
+        { "accent2",   L"Акцент 2",               0, &CustomCfg::accent2 },
+        { "btnText",   L"Текст на кнопках",       0, &CustomCfg::btnText },
+        { "bgTop",     L"Фон сверху",             1, &CustomCfg::bgTop },
+        { "bgMid",     L"Фон середина",           1, &CustomCfg::bgMid },
+        { "bgBottom",  L"Фон снизу",              1, &CustomCfg::bgBottom },
+        { "panel",     L"Панели",                 2, &CustomCfg::panel },
+        { "panelHi",   L"Панели (светлее)",       2, &CustomCfg::panelHi },
+        { "border",    L"Границы",                2, &CustomCfg::border },
+        { "overlay",   L"Плёнка (подложка)",      2, &CustomCfg::overlay },
+        { "textMain",  L"Текст основной",         3, &CustomCfg::textMain },
+        { "textDim",   L"Текст второстепенный",   3, &CustomCfg::textDim },
+        { "ghostText", L"Текст кнопок-призраков", 3, &CustomCfg::ghostText },
+        { "success",   L"Успех",                  4, &CustomCfg::success },
+        { "danger",    L"Ошибка",                 4, &CustomCfg::danger },
+    };
+    return v;
+}
+
+// Базовая сборка: по пяти главным цветам выводятся остальные роли.
+inline CustomCfg from_basics(Color accent, Color accent2, Color bgTop, Color bgBottom,
+                             Color panel, bool light) {
+    CustomCfg c{};
+    c.accent = accent;
+    c.accent2 = accent2;
+    c.btnText = rgb(255, 255, 255);
+    c.bgTop = bgTop;
+    c.bgBottom = bgBottom;
+    c.bgMid = mix(bgTop, bgBottom, 0.5f);
+    c.panel = panel;
+    c.panelHi = tone(panel, light ? -0.03f : 0.06f);
+    c.border = mix(panel, accent, 0.35f);
+    c.overlay = light ? rgb(0, 0, 0) : rgb(255, 255, 255);
+    c.textMain = light ? rgb(28, 22, 22) : rgb(240, 242, 246);
+    c.textDim = mix(c.textMain, panel, 0.45f);
+    c.ghostText = mix(c.textMain, c.overlay, 0.22f);
+    c.success = light ? rgb(28, 158, 84) : rgb(74, 222, 128);
+    c.danger = light ? rgb(214, 68, 60) : rgb(255, 96, 96);
+    c.light = light;
+    c.pattern = 0;
+    c.glow = 90;
+    return c;
+}
+
+// Снимок встроенной темы в виде редактируемой конфигурации.
+inline CustomCfg cfg_from_theme(const Theme& t) {
+    CustomCfg c{};
+    c.accent = t.accent;
+    c.accent2 = t.accent2;
+    c.btnText = t.btnText;
+    c.bgTop = t.bgTop;
+    c.bgMid = t.bgMid;
+    c.bgBottom = t.bgBottom;
+    c.panel = t.panel;
+    c.panelHi = t.panelHi;
+    c.border = t.border;
+    c.overlay = t.overlay;
+    c.textMain = t.textMain;
+    c.textDim = t.textDim;
+    c.ghostText = ghost_of(t);
+    c.success = t.success;
+    c.danger = t.danger;
+    c.light = t.light;
+    c.pattern = t.pattern;
+    c.glow = t.glow;
+    return c;
+}
+
 inline CustomCfg& custom_cfg() {
-    static CustomCfg c = { rgb(126, 174, 255), rgb(186, 196, 214),
-                           rgb(9, 9, 11), rgb(20, 20, 25), rgb(28, 28, 33),
-                           false, 0, 90 };
+    static CustomCfg c = from_basics(rgb(126, 174, 255), rgb(186, 196, 214),
+                                     rgb(9, 9, 11), rgb(20, 20, 25), rgb(28, 28, 33), false);
     return c;
 }
 
@@ -107,17 +210,19 @@ inline Theme derive_custom(const CustomCfg& c) {
     t.hint = L"твоя палитра";
     t.accent = c.accent;
     t.accent2 = c.accent2;
+    t.btnText = c.btnText;
     t.bgTop = c.bgTop;
+    t.bgMid = c.bgMid;
     t.bgBottom = c.bgBottom;
-    t.bgMid = mix(c.bgTop, c.bgBottom, 0.5f);
     t.panel = c.panel;
-    t.panelHi = tone(c.panel, c.light ? -0.03f : 0.06f);
-    t.border = mix(c.panel, c.accent, 0.35f);
-    t.textMain = c.light ? rgb(28, 22, 22) : rgb(240, 242, 246);
-    t.textDim = mix(t.textMain, c.panel, 0.45f);
-    t.success = c.light ? rgb(28, 158, 84) : rgb(74, 222, 128);
-    t.danger = c.light ? rgb(214, 68, 60) : rgb(255, 96, 96);
-    t.overlay = c.light ? rgb(0, 0, 0) : rgb(255, 255, 255);
+    t.panelHi = c.panelHi;
+    t.border = c.border;
+    t.overlay = c.overlay;
+    t.textMain = c.textMain;
+    t.textDim = c.textDim;
+    t.ghostText = c.ghostText;
+    t.success = c.success;
+    t.danger = c.danger;
     t.light = c.light;
     t.pattern = c.pattern;
     t.glow = c.glow;
@@ -213,6 +318,8 @@ inline Theme blend(int from, int to, float t) {
     r.success = mix(a.success, b.success, t);
     r.danger = mix(a.danger, b.danger, t);
     r.overlay = mix(a.overlay, b.overlay, t);
+    r.btnText = mix(a.btnText, b.btnText, t);
+    r.ghostText = mix(ghost_of(a), ghost_of(b), t);
     r.glow = (int)(a.glow + (b.glow - a.glow) * t);
     r.light = t < 0.5f ? a.light : b.light;
     return r;
