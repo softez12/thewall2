@@ -1104,39 +1104,8 @@ std::vector<R> tag_chips() {
 }
 
 void layout_profile() {
-    // --- левая карточка: личность, теги, визитка ---
-    set_spot(SP_PROF_BANNER, R(224.f, 294.f, 296.f, 36.f));      // статус
-    set_spot(SP_PROF_BIO, R(224.f, 350.f, 296.f, 40.f));
-    set_spot(SP_PROF_YT, R(224.f, 408.f, 296.f, 28.f));
-    set_spot(SP_PROF_LINK2, R(224.f, 442.f, 296.f, 28.f));
-    for (int i = 0; i < 3; ++i) set_spot(SP_PROF_BANNER_STYLE + i, R(224.f + i * 62.f, 488.f, 56.f, 26.f));
-    set_spot(SP_PROF_BANNER_IMG, R(406.f, 488.f, 114.f, 26.f));
-    set_spot(SP_PROF_TAG_FIELD, R(224.f, 562.f, 244.f, 26.f));
-    set_spot(SP_PROF_TAG_ADD, R(476.f, 562.f, 44.f, 26.f));
-    auto chips = tag_chips();
-    for (size_t i = 0; i < chips.size(); ++i) set_spot(SP_PROF_TAG + (int)i, chips[i]);
-
-    // --- правая карточка: настройки ---
-    for (int i = 0; i < 5; ++i) set_spot(SP_PROF_TOGGLE + i, R(1012.f, 100.f + i * 30.f, 44.f, 22.f));
-    // ряды выровнены по колонкам: левая 576..800, правая 848..1056
-    // кнопки 26 px, между рядами 8 px, между группами 14–16 px
-    for (int i = 0; i < 8; ++i) {
-        set_spot(SP_PROF_COLOR + i,     R(576.f + i * 28.f, 296.f, 26.f, 26.f));
-        set_spot(SP_PROF_COLOR + 8 + i, R(576.f + i * 28.f, 330.f, 26.f, 26.f));
-    }
-    for (int i = 0; i < 4; ++i) set_spot(SP_PROF_FRAME + i,     R(848.f + i * 53.f, 296.f, 49.f, 26.f));
-    for (int i = 0; i < 4; ++i) set_spot(SP_PROF_FRAME + 4 + i, R(848.f + i * 53.f, 330.f, 49.f, 26.f));
-    for (int i = 0; i < 4; ++i) set_spot(SP_PROF_NICK + i,     R(576.f + i * 57.f, 392.f, 53.f, 26.f));
-    for (int i = 0; i < 4; ++i) set_spot(SP_PROF_NICK + 4 + i, R(576.f + i * 57.f, 426.f, 53.f, 26.f));
-    for (int i = 0; i < 4; ++i) set_spot(SP_PROF_NICK + 8 + i, R(576.f + i * 57.f, 460.f, 53.f, 26.f));
-    for (int i = 0; i < 3; ++i) set_spot(SP_PROF_BG + i, R(576.f + i * 77.f, 520.f, 70.f, 26.f));
-    for (int i = 0; i < 3; ++i) set_spot(SP_PROF_SHAPE + i, R(848.f + i * 72.f, 392.f, 64.f, 24.f));
-    for (int i = 0; i < 3; ++i) set_spot(SP_PROF_GLOW + i, R(848.f + i * 72.f, 452.f, 64.f, 26.f));
-    set_spot(SP_PROF_AVATAR_IMG, R(848.f, 494.f, 208.f, 24.f));
-    // нижний ряд действий: общая линия 606..634
-    set_spot(SP_PROF_CUST, R(224.f, 606.f, 296.f, 28.f));
-    set_spot(SP_PROF_SAVE, R(576.f, 606.f, 232.f, 28.f));
-    set_spot(SP_PROF_LOGOUT, R(824.f, 606.f, 232.f, 28.f));
+    // профиль только для просмотра: настройки убраны, остаётся кнопка выхода
+    set_spot(SP_PROF_LOGOUT, R(CX + 32.f, 580.f, 260.f, 28.f));
 }
 
 // одинаковые прямоугольники для отрисовки и кликов
@@ -3852,13 +3821,10 @@ void draw_topbar(Graphics& g) {
         R user = spot_rect(SP_TOP_USER);
         float uh = hot(SP_TOP_USER);
         draw::fill_round(g, user, 15.f, th::with_alpha(g_T.overlay, (int)(10 + 16 * uh)));
-        avatar(g, R(user.x + 4.f, user.y + 4.f, 22.f, 22.f), W(g_acc.username),
-               g_profile.avatar_color, g_profile.avatar_frame, p,
-               g_profile.avatar_image, g_profile.avatar_shape, g_profile.avatar_glow);
         // имя слева (с обрезкой), роль — у правого края, с заметным зазором
         const float nameW = 96.f;
         draw::text_px(g, W(g_acc.username), 10, true,
-                      R(user.x + 34.f, user.y, nameW, user.h), g_T.textMain);
+                      R(user.x + 12.f, user.y, nameW, user.h), g_T.textMain);
         if (is_admin_user())
             pill(g, R(user.right() - 62.f, user.cy() - 6.f, 52.f, 12.f), L"ADMIN", g_T.accent,
                  th::with_alpha(g_T.accent, 40), 7, true);
@@ -4017,12 +3983,10 @@ void draw_home(Graphics& g) {
             } else {
                 parse_avatar_style(p.style, acol, afr, ash, agl);
             }
-            avatar(g, R(row.x + 6.f, row.cy() - 15.f, 30.f, 30.f), p.username,
-                   acol, afr, 0.f, aimg, ash, agl);
             draw::text_px(g, p.username + (self ? L" (вы)" : L""), 10, true,
-                          R(row.x + 44.f, row.y + 6.f, row.w - 90.f, 16.f), g_T.textMain);
+                          R(row.x + 12.f, row.y + 6.f, row.w - 60.f, 16.f), g_T.textMain);
             draw::text_px(g, p.favorite.empty() ? L"без любимого чита" : p.favorite, 8, false,
-                          R(row.x + 44.f, row.y + 22.f, row.w - 90.f, 14.f), g_T.textDim);
+                          R(row.x + 12.f, row.y + 22.f, row.w - 60.f, 14.f), g_T.textDim);
             SolidBrush dot(g_T.success);
             g.FillEllipse(&dot, row.right() - 34.f, row.cy() - 3.f, 6.f, 6.f);
             // стрелка — подсказка, что строка открывает профиль
@@ -4599,10 +4563,6 @@ void draw_user_profile(Graphics& g) {
     draw_banner(g, ban, d.banner % 4, g_T.accent, g_T.accent2, d.banner_image);
 
     // аватар поверх баннера
-    R av(cardR.x + 28.f, cardR.y + 96.f, 92.f, 92.f);
-    draw::fill_round(g, av.grow(4.f), 50.f, g_T.panel);
-    avatar(g, av, user, d.avatar_color, d.avatar_frame, anim::breathe(g_time_anim * 1.4f),
-           d.avatar_image, d.avatar_shape);
 
     draw_nick_p(g, user, R(cardR.x + 140.f, cardR.y + 152.f, 380.f, 30.f), d);
 
@@ -4735,289 +4695,68 @@ void draw_chip(Graphics& g, const R& b, const wchar_t* text, bool sel, float h, 
 }
 
 void draw_profile(Graphics& g) {
-    R left(CX, 64.f, 328.f, 572.f);
-    R right(552.f, 64.f, 528.f, 572.f);
+    // профиль только для просмотра: личность, статус, «о себе», ссылки, значки, теги
+    R card(CX, 64.f, 880.f, 572.f);
     BannerSpeedScope bss(prof_banner_k(g_profile.banner_speed));
-    profile_card(g, left, g_profile, 18.f);
-    profile_card_bg(g, left, g_profile.bg_style % 3);
-    profile_card(g, right, g_profile, 18.f);
+    profile_card(g, card, g_profile, 18.f);
+    profile_card_bg(g, card, g_profile.bg_style % 3);
 
-    // ---------------- личность ----------------
-    float avPulse = anim::breathe(g_time_anim * 1.5f);
-    const float avS = prof_ava_px(g_profile.avatar_size);
-    avatar(g, R(left.x + 24.f, left.y + 28.f, avS, avS), W(g_acc.username),
-           g_profile.avatar_color, g_profile.avatar_frame, avPulse,
-           g_profile.avatar_image, g_profile.avatar_shape, g_profile.avatar_glow);
-
-    draw_nick_p(g, W(g_acc.username), R(left.x + 132.f, left.y + 30.f, 172.f, 28.f), g_profile);
-
-    R role(left.x + 132.f, left.y + 64.f, 78.f, 18.f);
     bool adm = is_admin_user();
+    draw_nick_p(g, W(g_acc.username), R(card.x + 32.f, card.y + 30.f, 320.f, 28.f), g_profile);
+    R role(card.x + 32.f, card.y + 66.f, 78.f, 18.f);
     pill(g, role, adm ? L"ADMIN" : L"PLAYER", adm ? g_T.accent : g_T.textDim,
          th::with_alpha(adm ? g_T.accent : g_T.textDim, 34), 8, true);
     if (is_owner())
         pill(g, R(role.right() + 6.f, role.y, 74.f, 18.f), L"OWNER", g_T.success,
              th::with_alpha(g_T.success, 34), 8, true);
-
     draw::text_px(g, W(g_acc.email.empty() ? "email не указан" : g_acc.email), 8, false,
-                  R(left.x + 132.f, left.y + 92.f, 172.f, 14.f), th::with_alpha(g_T.textDim, 200));
-
-    draw::hairline(g, left.x + 24.f, left.y + 142.f, left.right() - 24.f, left.y + 142.f,
+                  R(card.x + 32.f, card.y + 94.f, 420.f, 14.f), th::with_alpha(g_T.textDim, 200));
+    draw::hairline(g, card.x + 32.f, card.y + 124.f, card.right() - 32.f, card.y + 124.f,
                    th::with_alpha(g_T.overlay, 24));
 
     // значки
-    draw::text_px(g, L"ЗНАЧКИ", 8, true, R(left.x + 24.f, left.y + 150.f, 120.f, 12.f),
+    draw::text_px(g, L"ЗНАЧКИ", 8, true, R(card.x + 32.f, card.y + 136.f, 120.f, 12.f),
                   th::with_alpha(g_T.textDim, 200));
     draw::text_px(g, std::to_wstring(g_my_badges.size()) + L" шт.", 7, false,
-                  R(left.right() - 124.f, left.y + 150.f, 100.f, 12.f),
+                  R(card.right() - 132.f, card.y + 136.f, 100.f, 12.f),
                   th::with_alpha(g_T.textDim, 150), AX::Far);
-    draw_badge_chips(g, left.x + 24.f, left.y + 162.f, left.right() - 24.f, 1, 28.f);
+    draw_badge_chips(g, card.x + 32.f, card.y + 152.f, card.right() - 32.f, 2, 28.f);
 
-    // статус
-    draw::text_px(g, L"СТАТУС", 8, true, R(left.x + 24.f, 282.f, 100.f, 12.f),
-                  th::with_alpha(g_T.textDim, 200));
-    R st = spot_rect(SP_PROF_BANNER);
-    float sh = hot(SP_PROF_BANNER);
-    draw::fill_round(g, st, 12.f, th::with_alpha(g_T.accent, g_status_focus ? 40 : (int)(18 + 12 * sh)));
-    draw::stroke_round(g, st, 12.f, g_status_focus ? g_T.accent
-                                                   : th::with_alpha(g_T.accent, (int)(70 + 70 * sh)), 1.f);
-    icons::draw(g, icons::Id::Sparkle, R(st.x + 12.f, st.cy() - 8.f, 16.f, 16.f),
-                th::with_alpha(g_T.accent, 220), 1.6f);
-    std::wstring status = W(g_profile.status_text);
-    draw::text_px(g, status.empty() ? L"нажмите, чтобы написать статус" : status.c_str(), 9, false,
-                  R(st.x + 36.f, st.y, st.w - 48.f, st.h),
-                  status.empty() ? th::with_alpha(g_T.textDim, 180) : g_T.textMain);
-
-    // о себе
-    draw::text_px(g, L"О СЕБЕ", 8, true, R(left.x + 24.f, 338.f, 120.f, 12.f),
-                  th::with_alpha(g_T.textDim, 200));
-    R bio = spot_rect(SP_PROF_BIO);
-    draw::fill_round(g, bio, 12.f, th::with_alpha(g_T.accent, g_bio_focus ? 34 : (int)(12 + 12 * hot(SP_PROF_BIO))));
-    draw::stroke_round(g, bio, 12.f, g_bio_focus ? g_T.accent
-                                                 : th::with_alpha(g_T.border, (int)(60 + 60 * hot(SP_PROF_BIO))), 1.f);
-    {
-        std::wstring bt = W(g_bio_text);
-        draw::text_px(g, bt.empty() ? L"пара слов о себе — увидят другие" : bt.c_str(), (int)prof_bio_px(g_profile.bio_size), false,
-                      R(bio.x + 12.f, bio.y, bio.w - 24.f, bio.h),
-                      bt.empty() ? th::with_alpha(g_T.textDim, 170) : g_T.textMain);
-    }
-
-    // ссылки
-    draw::text_px(g, L"ССЫЛКИ", 8, true, R(left.x + 24.f, 398.f, 120.f, 12.f),
-                  th::with_alpha(g_T.textDim, 200));
-    auto link_field = [&](int spot, const std::string& val, const wchar_t* ph, bool focus, icons::Id ic) {
-        R f = spot_rect(spot);
-        draw::fill_round(g, f, 10.f, th::with_alpha(g_T.accent, focus ? 34 : (int)(10 + 10 * hot(spot))));
-        draw::stroke_round(g, f, 10.f, focus ? g_T.accent
-                                             : th::with_alpha(g_T.border, (int)(60 + 50 * hot(spot))), 1.f);
-        icons::draw(g, ic, R(f.x + 10.f, f.cy() - 7.f, 14.f, 14.f),
-                    focus ? g_T.accent : th::with_alpha(g_T.textDim, 190), 1.6f);
-        std::wstring v = W(val);
-        draw::text_px(g, v.empty() ? ph : v.c_str(), 8, false, R(f.x + 30.f, f.y, f.w - 40.f, f.h),
-                      v.empty() ? th::with_alpha(g_T.textDim, 160) : g_T.textMain);
+    // две колонки: слева статус и «о себе», справа ссылки и теги (только просмотр)
+    const float colL = card.x + 32.f, colR = card.x + 468.f, colW = 380.f;
+    auto label = [&](float x, float y, const wchar_t* t) {
+        draw::text_px(g, t, 8, true, R(x, y, 200.f, 12.f), th::with_alpha(g_T.textDim, 200));
     };
-    link_field(SP_PROF_YT, g_yt_text, L"youtube.com/@ник", g_yt_focus, icons::Id::Play);
-    link_field(SP_PROF_LINK2, g_link2_text, L"telegram / discord / сайт", g_link2_focus, icons::Id::Info);
-
-    // стиль баннера
-    draw::text_px(g, L"БАННЕР ПРОФИЛЯ", 8, true, R(left.x + 24.f, 478.f, 180.f, 12.f),
-                  th::with_alpha(g_T.textDim, 200));
-    const wchar_t* bans[3] = { L"Круги", L"Полосы", L"Волны" };
-    for (int i = 0; i < 3; ++i) {
-        R b = spot_rect(SP_PROF_BANNER_STYLE + i);
-        bool sel = (g_banner_style % 4) == i;
-        float h = hot(SP_PROF_BANNER_STYLE + i);
-        draw::fill_round(g, b, 8.f, sel ? th::with_alpha(g_T.accent, 60)
-                                        : th::with_alpha(g_T.overlay, (int)(8 + 16 * h)));
-        draw::stroke_round(g, b, 8.f, sel ? th::with_alpha(g_T.accent, 180)
-                                          : th::with_alpha(g_T.border, (int)(70 + 50 * h)), 1.f);
-        R prevSw(b.cx() - 15.f, b.cy() - 9.f, 30.f, 18.f);
-        draw::diag_grad(g, prevSw, 5.f, th::fade(g_T.accent, 0.9f), th::fade(g_T.accent2, 0.5f));
-        if (i == 1) {
-            for (int k = 1; k < 4; ++k){
-                Pen pp(th::with_alpha(g_T.overlay, 60), 1.f);
-                g.DrawLine(&pp, prevSw.x + k * 5.f, prevSw.bottom(), prevSw.x + k * 5.f + 10.f, prevSw.y);
-            }
-        } else if (i == 2) {
-            Pen pp(th::with_alpha(g_T.overlay, 80), 1.f);
-            g.DrawLine(&pp, prevSw.x + 2.f, prevSw.cy() + 2.f, prevSw.right() - 2.f, prevSw.cy() - 2.f);
-        } else {
-            SolidBrush pb(th::with_alpha(g_T.overlay, 90));
-            g.FillEllipse(&pb, prevSw.right() - 9.f, prevSw.y - 2.f, 9.f, 9.f);
-        }
-        draw::stroke_round(g, prevSw, 5.f, th::with_alpha(g_T.overlay, 60), 1.f);
-        if (sel) draw::stroke_round(g, b, 8.f, Color(255, 255, 255, 210), 1.4f);
-        (void)bans;
-    }
-    // свой баннер из файла
-    {
-        R b = spot_rect(SP_PROF_BANNER_IMG);
-        float h = hot(SP_PROF_BANNER_IMG);
-        bool has = !g_profile.banner_image.empty();
-        draw::fill_round(g, b, 8.f, has ? th::with_alpha(g_T.accent, (int)(44 + 20 * h))
-                                        : th::with_alpha(g_T.overlay, (int)(8 + 16 * h)));
-        draw::stroke_round(g, b, 8.f, has ? th::with_alpha(g_T.accent, 170)
-                                          : th::with_alpha(g_T.border, (int)(70 + 50 * h)), 1.f);
-        icons::draw(g, icons::Id::Folder, R(b.x + 7.f, b.cy() - 7.f, 14.f, 14.f),
-                    has ? g_T.accent : th::with_alpha(g_T.textDim, 200), 1.6f);
-        draw::text_px(g, has ? L"Свой ✓" : L"Свой…", 8, true, R(b.x + 24.f, b.y, b.w - 28.f, b.h),
-                      has ? g_T.textMain : th::with_alpha(g_T.textDim, 210));
-    }
-
-    // теги
-    draw::text_px(g, L"ТЕГИ", 8, true, R(left.x + 24.f, 524.f, 100.f, 12.f),
-                  th::with_alpha(g_T.textDim, 200));
-    draw::text_px(g, L"клик по тегу — удалить", 7, false,
-                  R(left.right() - 200.f, 524.f, 176.f, 12.f),
-                  th::with_alpha(g_T.textDim, 130), AX::Far);
-    auto chips = tag_chips();
-    for (size_t i = 0; i < chips.size(); ++i) {
-        R c = chips[i];
-        float h = hot(SP_PROF_TAG + (int)i);
-        draw::fill_round(g, c, 6.f, th::with_alpha(g_T.accent, (int)(34 + 26 * h)));
-        draw::stroke_round(g, c, 6.f, th::with_alpha(g_T.accent, (int)(120 + 90 * h)), 1.f);
-        draw::text_px(g, W(g_profile.tags[i]), 8, true,
-                      R(c.x + 8.f, c.y, c.w - 22.f, c.h),
-                      g_T.light ? th::tone(g_T.accent, -0.5f) : th::tone(g_T.accent, 0.55f));
-        draw::text_px(g, L"×", 9, true, R(c.right() - 16.f, c.y, 12.f, c.h),
-                      th::with_alpha(g_T.danger, 200), AX::Center);
-    }
-    input_box(g, spot_rect(SP_PROF_TAG_FIELD), W(g_tag_text), L"новый тег", g_tag_focus,
-              hot(SP_PROF_TAG_FIELD));
-    R addTag = spot_rect(SP_PROF_TAG_ADD);
-    draw::fill_round(g, addTag, 8.f, th::with_alpha(g_T.accent, (int)(36 + 40 * hot(SP_PROF_TAG_ADD))));
-    draw::stroke_round(g, addTag, 8.f, th::with_alpha(g_T.accent, (int)(120 + 80 * hot(SP_PROF_TAG_ADD))), 1.f);
-    icons::draw(g, icons::Id::Plus, addTag.inset(12.f), g_T.accent, 1.8f);
-
-    draw::text_px(g, L"аккаунт активен · всё сохраняется автоматически", 8, false,
-                  R(left.x + 24.f, 604.f, 320.f, 14.f), th::with_alpha(g_T.success, 190));
-
-    // ---------------- настройки ----------------
-    draw::text_px(g, L"ИНТЕРФЕЙС", 8, true, R(576.f, 84.f, 200.f, 12.f),
-                  th::with_alpha(g_T.textDim, 200));
-
-    struct ToggleDef { const wchar_t* title; const wchar_t* desc; bool* value; };
-    ToggleDef toggles[5] = {
-        { L"Анимации интерфейса", L"переходы, свечение, живость", &g_profile.enable_animations },
-        { L"Онлайн-список",       L"показывать, кто в сети",      &g_profile.show_online_list },
-        { L"Значки",              L"значки у ника и в профиле",   &g_profile.show_badges },
-        { L"Статистика",          L"блок цифр в сайдбаре",        &g_profile.show_stats },
-        { L"Звуки интерфейса",    L"тихий отклик на действия",    &g_profile.enable_sound },
+    auto box = [&](R b, const std::wstring& txt, const wchar_t* ph, int px) {
+        draw::fill_round(g, b, 12.f, th::with_alpha(g_T.overlay, 14));
+        draw::stroke_round(g, b, 12.f, th::with_alpha(g_T.border, 70), 1.f);
+        draw::text_px(g, txt.empty() ? ph : txt.c_str(), px, false,
+                      R(b.x + 12.f, b.y + 6.f, b.w - 24.f, b.h - 12.f),
+                      txt.empty() ? th::with_alpha(g_T.textDim, 170) : g_T.textMain);
     };
-    for (int i = 0; i < 5; ++i) {
-        R sw = spot_rect(SP_PROF_TOGGLE + i);
-        R row(576.f, sw.y - 3.f, 456.f, 28.f);
-        setting_row(g, row, toggles[i].title, toggles[i].desc, sw, g_sw[i],
-                    *toggles[i].value, hot(SP_PROF_TOGGLE + i));
+
+    label(colL, card.y + 176.f, L"СТАТУС");
+    box(R(colL, card.y + 192.f, colW, 36.f), W(g_profile.status_text), L"статус не указан", 9);
+    label(colL, card.y + 240.f, L"О СЕБЕ");
+    box(R(colL, card.y + 256.f, colW, 120.f), W(g_profile.bio), L"о себе не указано", 9);
+
+    label(colR, card.y + 176.f, L"ССЫЛКИ");
+    box(R(colR, card.y + 192.f, colW, 28.f), W(g_profile.link_yt), L"YouTube не указан", 8);
+    box(R(colR, card.y + 228.f, colW, 28.f), W(g_profile.link_other), L"вторая ссылка не указана", 8);
+    label(colR, card.y + 272.f, L"ТЕГИ");
+    std::wstring tags;
+    for (const auto& t : g_profile.tags) {
+        if (!tags.empty()) tags += L"  ·  ";
+        tags += W(t);
     }
+    box(R(colR, card.y + 288.f, colW, 88.f), tags, L"теги не добавлены", 9);
 
-    draw::hairline(g, 576.f, 244.f, right.right() - 24.f, 244.f,
-                   th::with_alpha(g_T.overlay, 18));
-    draw::text_px(g, L"ОФОРМЛЕНИЕ", 8, true, R(576.f, 252.f, 200.f, 12.f),
-                  th::with_alpha(g_T.textDim, 200));
-
-    // цвет аватара (10)
-    draw::text_px(g, L"Цвет аватара", 10, true, R(576.f, 276.f, 220.f, 14.f), g_T.textMain);
-    for (int i = 0; i < AVATAR_COLOR_N; ++i) {
-        R c = spot_rect(SP_PROF_COLOR + i);
-        if (!c.valid()) continue;
-        float h = hot(SP_PROF_COLOR + i);
-        bool sel = g_profile.avatar_color == i;
-        if (sel || h > 0.05f)
-            draw::glow(g, c, c.w * 0.5f, kAvatarColors[i], sel ? 0.6f : 0.35f * h, 3);
-        draw::fill_round(g, c, c.w * 0.5f, kAvatarColors[i]);
-        if (sel) draw::stroke_round(g, c.grow(3.f), c.w * 0.5f + 3.f, Color(255, 255, 255, 255), 1.8f);
-        else draw::stroke_round(g, c, c.w * 0.5f,
-                                th::with_alpha(g_T.overlay, (int)(50 + 90 * h)), 1.f);
-    }
-
-    // эффект ника (8)
-    draw::text_px(g, L"Эффект ника", 10, true, R(576.f, 372.f, 220.f, 14.f), g_T.textMain);
-    const wchar_t* effects[12] = { L"Обыч.", L"Град.", L"Неон", L"Глитч",
-                                   L"Золото", L"Тень", L"Контур", L"Радуга",
-                                   L"Огонь", L"Лёд", L"Хром", L"Пиксель" };
-    for (int i = 0; i < 12; ++i) {
-        R b = spot_rect(SP_PROF_NICK + i);
-        bool sel = g_profile.nick_effect == i;
-        float h = hot(SP_PROF_NICK + i);
-        draw_chip(g, b, effects[i], sel, h, 8.f, 8.f);
-    }
-
-    // фон карточки
-    draw::text_px(g, L"Фон профиля", 10, true, R(576.f, 500.f, 220.f, 14.f), g_T.textMain);
-    const wchar_t* bgs[3] = { L"Градиент", L"Полосы", L"Точки" };
-    for (int i = 0; i < 3; ++i) {
-        R b = spot_rect(SP_PROF_BG + i);
-        bool sel = (g_profile.bg_style % 3) == i;
-        float h = hot(SP_PROF_BG + i);
-        draw_chip(g, b, bgs[i], sel, h, 8.f, 8.f);
-    }
-
-    // правая колонка
-    draw::text_px(g, L"Рамка аватара", 10, true, R(848.f, 276.f, 216.f, 14.f), g_T.textMain);
-    const wchar_t* frames[8] = { L"Тонкая", L"Двойная", L"Свечение", L"Градиент",
-                                 L"Пульс", L"Золото", L"Неон", L"Хром" };
-    for (int i = 0; i < 8; ++i) {
-        R b = spot_rect(SP_PROF_FRAME + i);
-        bool sel = g_profile.avatar_frame == i;
-        float h = hot(SP_PROF_FRAME + i);
-        draw_chip(g, b, frames[i], sel, h, 8.f, 7.f);
-    }
-
-    // форма аватара
-    draw::text_px(g, L"Форма аватара", 10, true, R(848.f, 372.f, 216.f, 14.f), g_T.textMain);
-    const wchar_t* shapes[3] = { L"Круг", L"Квадрат", L"Сквиртл" };
-    for (int i = 0; i < 3; ++i) {
-        R b = spot_rect(SP_PROF_SHAPE + i);
-        bool sel = g_profile.avatar_shape == i;
-        float h = hot(SP_PROF_SHAPE + i);
-        draw::fill_round(g, b, 8.f, sel ? th::with_alpha(g_T.accent, 60)
-                                        : th::with_alpha(g_T.overlay, (int)(8 + 16 * h)));
-        draw::stroke_round(g, b, 8.f, sel ? th::with_alpha(g_T.accent, 180)
-                                          : th::with_alpha(g_T.border, (int)(70 + 60 * h)), 1.f);
-        // мини-иконка формы
-        R mini(b.x + 5.f, b.cy() - 7.f, 14.f, 14.f);
-        draw::fill_round(g, mini, i == 0 ? 7.f : (i == 1 ? 3.f : 5.f),
-                         sel ? Color(255, 255, 255, 230) : th::with_alpha(g_T.textDim, 190));
-        draw::text_px(g, shapes[i], 7, true, R(b.x + 22.f, b.y, b.w - 26.f, b.h),
-                      sel ? g_T.textMain : th::with_alpha(g_T.textDim, 220));
-    }
-
-    // свечение аватара (3 варианта)
-    draw::text_px(g, L"Свечение аватара", 10, true, R(848.f, 432.f, 216.f, 14.f), g_T.textMain);
-    const wchar_t* glows[3] = { L"Нет", L"Мягкое", L"Сильное" };
-    for (int i = 0; i < 3; ++i) {
-        R b = spot_rect(SP_PROF_GLOW + i);
-        bool sel = g_profile.avatar_glow == i;
-        float h = hot(SP_PROF_GLOW + i);
-        draw_chip(g, b, glows[i], sel, h, 8.f, 8.f);
-    }
-
-    // своя аватарка из файла
-    {
-        R b = spot_rect(SP_PROF_AVATAR_IMG);
-        float h = hot(SP_PROF_AVATAR_IMG);
-        bool has = !g_profile.avatar_image.empty();
-        draw::fill_round(g, b, 7.f, has ? th::with_alpha(g_T.accent, (int)(44 + 20 * h))
-                                        : th::with_alpha(g_T.overlay, (int)(8 + 16 * h)));
-        draw::stroke_round(g, b, 7.f, has ? th::with_alpha(g_T.accent, 170)
-                                          : th::with_alpha(g_T.border, (int)(70 + 50 * h)), 1.f);
-        icons::draw(g, icons::Id::Folder, R(b.x + 6.f, b.cy() - 6.f, 13.f, 13.f),
-                    has ? g_T.accent : th::with_alpha(g_T.textDim, 200), 1.6f);
-        draw::text_px(g, has ? L"Фото ✓" : L"Своё фото", 7, true, R(b.x + 22.f, b.y, b.w - 24.f, b.h),
-                      has ? g_T.textMain : th::with_alpha(g_T.textDim, 210));
-    }
-
-    primary_button(g, spot_rect(SP_PROF_SAVE), L"СОХРАНИТЬ", hot(SP_PROF_SAVE), true, icons::Id::Check);
-    ghost_button(g, spot_rect(SP_PROF_CUST), L"Блюр и прозрачность профиля", hot(SP_PROF_CUST), icons::Id::Sparkle);
+    // выход
     R lo = spot_rect(SP_PROF_LOGOUT);
     draw::fill_round(g, lo, 10.f, th::with_alpha(g_T.danger, (int)(30 + 50 * hot(SP_PROF_LOGOUT))));
     draw::stroke_round(g, lo, 10.f, th::with_alpha(g_T.danger, (int)(110 + 100 * hot(SP_PROF_LOGOUT))), 1.f);
     icons::draw(g, icons::Id::Power, R(lo.x + 18.f, lo.cy() - 8.f, 16.f, 16.f), g_T.danger, 1.7f);
     draw::text_px(g, L"Выйти из аккаунта", 11, true, R(lo.x + 42.f, lo.y, lo.w - 52.f, lo.h), g_T.danger);
-
-    if (false) draw::text_px(g, L"изменения сохраняются сразу", 8, false, R(576.f, 580.f, 464.f, 14.f),
-                  th::with_alpha(g_T.textDim, 150), AX::Center);
 }
 
 // ============================== админка ==============================
@@ -7182,114 +6921,7 @@ void on_click(float x, float y) {
         return;
     }
     case S_PROFILE: {
-        const wchar_t* animMsg[5] = { L"анимации переключены", L"онлайн-список переключён",
-                                      L"значки переключены", L"статистика переключена",
-                                      L"звуки переключены" };
-        bool* flags[5] = { &g_profile.enable_animations, &g_profile.show_online_list,
-                           &g_profile.show_badges, &g_profile.show_stats, &g_profile.enable_sound };
-        for (int i = 0; i < 5; ++i)
-            if (spot_hit(SP_PROF_TOGGLE + i, x, y)) {
-                g_tag_focus = false;
-                g_status_focus = false;
-                toggle_anim_state(flags[i], animMsg[i]);
-                return;
-            }
-        for (int i = 0; i < AVATAR_COLOR_N; ++i)
-            if (spot_hit(SP_PROF_COLOR + i, x, y)) {
-                g_profile.avatar_color = i; save_profile_silent(); return;
-            }
-        for (int i = 0; i < 8; ++i)
-            if (spot_hit(SP_PROF_FRAME + i, x, y)) {
-                g_profile.avatar_frame = i; save_profile_silent(); return;
-            }
-        for (int i = 0; i < 3; ++i)
-            if (spot_hit(SP_PROF_GLOW + i, x, y)) {
-                g_profile.avatar_glow = i;
-                save_profile_silent();
-                toast(i == 0 ? L"свечение аватара выключено" : (i == 1 ? L"мягкое свечение" : L"сильное свечение"));
-                return;
-            }
-        for (int i = 0; i < 3; ++i)
-            if (spot_hit(SP_PROF_SHAPE + i, x, y)) {
-                g_profile.avatar_shape = i;
-                save_profile_silent();
-                toast(i == 0 ? L"форма аватара: круг" : (i == 1 ? L"форма аватара: квадрат" : L"форма аватара: сквиртл"));
-                return;
-            }
-        if (spot_hit(SP_PROF_AVATAR_IMG, x, y)) {
-            std::wstring f = browse_file(
-                L"Картинки (*.png;*.jpg;*.jpeg;*.bmp;*.gif)\0*.png;*.jpg;*.jpeg;*.bmp;*.gif\0Все файлы (*.*)\0*.*\0",
-                L"Выберите свою аватарку");
-            if (!f.empty()) {
-                g_profile.avatar_image = io::to_utf8(f);
-                save_profile_silent();
-                toast(L"аватарка обновлена: " + f.substr(f.find_last_of(L'\\') + 1));
-            }
-            return;
-        }
-        if (spot_hit(SP_PROF_BANNER_IMG, x, y)) {
-            std::wstring f = browse_file(
-                L"Картинки (*.png;*.jpg;*.jpeg;*.bmp;*.gif)\0*.png;*.jpg;*.jpeg;*.bmp;*.gif\0Все файлы (*.*)\0*.*\0",
-                L"Выберите свой баннер профиля");
-            if (!f.empty()) {
-                g_profile.banner_image = io::to_utf8(f);
-                save_profile_silent();
-                toast(L"баннер обновлён: " + f.substr(f.find_last_of(L'\\') + 1));
-            }
-            return;
-        }
-        for (int i = 0; i < 12; ++i)
-            if (spot_hit(SP_PROF_NICK + i, x, y)) {
-                g_profile.nick_effect = i; save_profile_silent(); return;
-            }
-        for (int i = 0; i < 3; ++i)
-            if (spot_hit(SP_PROF_BG + i, x, y)) {
-                g_profile.bg_style = i; save_profile_silent(); return;
-            }
-        // теги
-        for (int i = 0; i < 4; ++i)
-            if (spot_hit(SP_PROF_TAG + i, x, y)) {
-                if (i < (int)g_profile.tags.size()) {
-                    g_profile.tags.erase(g_profile.tags.begin() + i);
-                    save_profile_silent();
-                    toast(L"тег удалён");
-                }
-                return;
-            }
-        if (spot_hit(SP_PROF_TAG_FIELD, x, y)) {
-            g_tag_focus = true;
-            g_status_focus = false;
-            g_search_focus = false;
-            return;
-        }
-        if (spot_hit(SP_PROF_TAG_ADD, x, y)) { add_tag_from_input(); return; }
-        if (spot_hit(SP_PROF_BIO, x, y)) {
-            g_bio_focus = true; g_yt_focus = false; g_link2_focus = false;
-            g_tag_focus = false; g_status_focus = false; return;
-        }
-        if (spot_hit(SP_PROF_YT, x, y)) {
-            g_yt_focus = true; g_bio_focus = false; g_link2_focus = false;
-            g_tag_focus = false; g_status_focus = false; return;
-        }
-        if (spot_hit(SP_PROF_LINK2, x, y)) {
-            g_link2_focus = true; g_bio_focus = false; g_yt_focus = false;
-            g_tag_focus = false; g_status_focus = false; return;
-        }
-        for (int i = 0; i < 3; ++i)
-            if (spot_hit(SP_PROF_BANNER_STYLE + i, x, y)) {
-                g_banner_style = i; commit_card(); save_profile(); return;
-            }
-        if (spot_hit(SP_PROF_BANNER, x, y)) {
-            g_status_focus = true;
-            g_tag_focus = false;
-            g_search_focus = false;
-            return;
-        }
-        if (spot_hit(SP_PROF_SAVE, x, y)) { save_profile_silent(); toast(L"профиль сохранён"); return; }
-        if (spot_hit(SP_PROF_CUST, x, y)) { open_pc(); return; }
         if (spot_hit(SP_PROF_LOGOUT, x, y)) { logout(); return; }
-        g_status_focus = false;
-        g_tag_focus = false;
         return;
     }
     case S_ADMIN: {
