@@ -912,7 +912,7 @@ void open_url(const std::wstring& url) {
 
 void layout_chrome() {
     if (!g_logged) return;
-    for (int i = 0; i < NAV_COUNT; ++i) set_spot(SP_NAV + i, R(14.f, 112.f + i * 46.f, 148.f, 40.f));
+    for (int i = 0; i < NAV_COUNT; ++i) set_spot(SP_NAV + i, R(14.f, 100.f + i * 48.f, 148.f, 40.f));   // между пунктами 8 px, до статистики 16 px
 
     int cx = VW - 42;
     set_spot(SP_MIN, R((float)(cx - 76), 12.f, 32.f, 26.f));
@@ -942,7 +942,7 @@ void layout_home() {
         for (const auto& p : g_peers) {
             if (!Presence::is_online(p)) continue;
             if (onlineRows < (int)SP_ONLINE_N)
-                set_spot(SP_ONLINE + onlineRows, R(792.f, 128.f + onlineRows * 46.f, 272.f, 42.f));
+                set_spot(SP_ONLINE + onlineRows, R(792.f, 128.f + onlineRows * 50.f, 272.f, 44.f));
             ++onlineRows;
         }
     }
@@ -1107,7 +1107,7 @@ void layout_admin() {
     }
 
     for (int i = 0; i < 8 && i < (int)g_admin_users.size(); ++i)
-        set_spot(SP_ADMIN_USER + i, R(644.f, 180.f + i * 29.f, 412.f, 25.f));
+        set_spot(SP_ADMIN_USER + i, R(644.f, 180.f + i * 34.f, 412.f, 28.f));   // строки через 34 px
 
     auto granted = badge_grant_rects(true);
     for (size_t i = 0; i < granted.size(); ++i) set_spot(SP_ADMIN_GRANTED + (int)i, granted[i]);
@@ -1133,7 +1133,7 @@ void layout_settings() {
     set_spot(SP_SET_TEST, R(868.f, 456.f, 188.f, 34.f));
     for (int r = 0; r < 4; ++r)
         for (int i = 0; i < 3; ++i)
-            set_spot(ui_seg_spot(r, i), R(376.f + i * 62.f, 506.f + r * 24.f, 58.f, 21.f));
+            set_spot(ui_seg_spot(r, i), R(376.f + i * 62.f, 496.f + r * 28.f, 58.f, 22.f));   // строки через 28 px
     set_spot(SP_SET_LAUNCH, R(672.f, 536.f, 384.f, 44.f));
     set_spot(SP_SET_FOLDER, R(224.f, 606.f, 200.f, 28.f));
     set_spot(SP_SET_RESET, R(436.f, 606.f, 172.f, 28.f));
