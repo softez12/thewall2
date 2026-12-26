@@ -6982,6 +6982,19 @@ void on_click(float x, float y) {
     if (spot_hit(SP_CLOSE, x, y)) { PostMessageW(g_hwnd, WM_CLOSE, 0, 0); return; }
     if (spot_hit(SP_MIN, x, y)) { ShowWindow(g_hwnd, SW_MINIMIZE); return; }
     if (spot_hit(SP_THEME_BTN, x, y)) { g_theme_popup = true; return; }
+    // экран чужого профиля: «Назад» и ссылки (раньше клики по ним не обрабатывались)
+    if (g_screen == S_USER) {
+        if (spot_hit(SP_USER_BACK, x, y)) { g_screen = S_HOME; g_page = 0.f; g_last_screen = S_HOME; return; }
+        for (int li = 0; li < 2; ++li) {
+            if (!spot_hit(SP_USER_LINK + li, x, y)) continue;
+            std::string raw = li == 0 ? g_view_data.link_yt : g_view_data.link_other;
+            raw = io::trim(raw);
+            if (raw.empty()) return;
+            if (raw.rfind("http://", 0) != 0 && raw.rfind("https://", 0) != 0) raw = "https://" + raw;
+            open_url(W(raw));
+            return;
+        }
+    }
     if (g_logged && spot_hit(SP_TOP_USER, x, y)) {
         if (g_screen == S_PROFILE) return;
         if (g_screen == S_USER) g_view_user.clear();
