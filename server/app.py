@@ -40,6 +40,7 @@ DATA_FILE = os.environ.get("DATA_FILE", os.path.join(os.path.dirname(os.path.abs
 USERS_FILE = os.environ.get("USERS_FILE", os.path.join(os.path.dirname(os.path.abspath(DATA_FILE)), "users.json"))
 TOKEN = os.environ.get("API_TOKEN", "")  # опционально: тот же токен в лаунчере
 LOCK = threading.Lock()
+SERVER_VERSION = "3.0-json"   # версия из репозитория: по /api/health видно, что запущено на сервере
 
 
 def load():
@@ -189,7 +190,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path = self.path.split("?")[0].rstrip("/")
         if path in ("/api/health", "/health", ""):
-            self._json(200, {"ok": True, "count": len(load())})
+            self._json(200, {"ok": True, "version": SERVER_VERSION, "count": len(load()),
+                             "cheats": len(load()), "users": len(load_users()),
+                             "storage": "json", "profiles_file": PROFILES_FILE})
             return
         if path == "/api/cheats":
             with LOCK:
