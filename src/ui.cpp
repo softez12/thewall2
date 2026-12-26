@@ -1186,7 +1186,6 @@ void rebuild_layout() {
 // ============================== анимации ==============================
 
 bool scene_fx_enabled();   // живые частицы сцены (определено ниже)
-Bitmap* g_ray_layer = nullptr;   // кеш лучей заставки (см. draw_intro)
 
 int g_timer_ms = 16;
 float g_frame_ema = 16.f;   // средняя длительность кадра, мс
@@ -5408,161 +5407,126 @@ void draw_intro(Graphics& g) {
 
     const float cx = VW * 0.5f, cy = VH * 0.44f;
 
-    // затемнение сцены
-    SolidBrush dim(Color((BYTE)(236 * a), 4, 8, 14));
+    // затемнение сцены: одна заливка, без градиентов на каждом кадре
+    SolidBrush dim(Color((BYTE)(232 * a), 6, 9, 16));
     g.FillRectangle(&dim, 0.f, 0.f, (REAL)VW, (REAL)VH);
 
-    // вращающиеся лучи: рисуются в маленький слой (1/4 размера) и растягиваются —
-    // в 16 раз меньше пикселей на каждый кадр, картинка при этом мягкая и без лесенки
+    // мягкое пятно акцента за стеной — статичная форма, один вызов
     {
-        const int LW = VW / 4, LH = VH / 4;
-        if (!g_ray_layer) g_ray_layer = new Bitmap(LW, LH, PixelFormat32bppPARGB);
-        Graphics rg(g_ray_layer);
-        rg.Clear(Color(0, 0, 0, 0));
-        rg.SetSmoothingMode(SmoothingModeAntiAlias);
-        const float lcx = cx * 0.25f, lcy = cy * 0.25f, lr = 900.f * 0.25f;
-        const float rot = g_time * 16.f * 0.0174532925f;
-        SolidBrush rb(th::with_alpha(g_T.accent, (int)(9 * a)));
-        for (int i = 0; i < 26; ++i) {
-            float ang = (float)i * (6.2831853f / 26.f) + rot;
-            PointF c0(lcx, lcy);
-            PointF c1(lcx + std::cos(ang) * lr, lcy + std::sin(ang) * lr);
-            PointF c2(lcx + std::cos(ang + 0.055f) * lr, lcy + std::sin(ang + 0.055f) * lr);
-            GraphicsPath ray;
-            add_poly3(ray, c0, c1, c2);
-            rg.FillPath(&rb, &ray);
-        }
-        g.SetInterpolationMode(InterpolationModeBilinear);
-        g.DrawImage(g_ray_layer, RectF(0.f, 0.f, (REAL)VW, (REAL)VH));
-    }
-    {
-        GraphicsPath hp;
-        hp.AddEllipse(cx - 340.f, cy - 300.f, 680.f, 640.f);
-        PathGradientBrush hb(&hp);
-        hb.SetCenterPoint(PointF(cx, cy - 20.f));
-        hb.SetCenterColor(th::with_alpha(g_T.accent, (int)(54 * a)));
-        Color ring[1] = { th::with_alpha(g_T.accent, 0) };
-        int n = 1;
-        hb.SetSurroundColors(ring, &n);
-        g.FillPath(&hb, &hp);
+        SolidBrush halo(th::with_alpha(g_T.accent, (int)(26 * a)));
+        g.FillEllipse(&halo, cx - 300.f, cy - 230.f, 600.f, 460.f);
     }
 
-    // восходящие искры
-    for (int i = 0; i < 34; ++i) {
-        float ph = (float)i * 0.71f;
-        float t = std::fmod(T * 0.22f + ph, 1.f);
-        float x = cx + std::sin(ph * 5.3f + g_time * 0.4f) * (150.f + (float)(i % 5) * 60.f);
-        float y = VH * 0.9f - t * VH * 0.85f;
-        float s = 1.2f + (float)(i % 3);
-        SolidBrush b(th::with_alpha(th::mix(g_T.accent, g_T.accent2, (float)(i % 4) / 3.f),
-                                    (int)(150 * a * (1.f - t))));
-        g.FillEllipse(&b, x, y, s, s);
+    // ---------- стена из кирпичей: выстраивается по ходу загрузки ----------
+    // кирпичи падают снизу вверх и «садятся» с отскоком; заполнение = прогресс
+    const int COLS = 8, ROWS = 5;
+    const float BW = 56.f, BH = 22.f, GAP = 4.f;
+    const float WW = COLS * BW + (COLS - 1) * GAP;
+    const float WH = ROWS * BH + (ROWS - 1) * GAP;
+    const float wx = cx - WW * 0.5f, wy = cy - WH * 0.5f - 34.f;
+
+    // подсветка стены по контуру (один слой)
+    if (T > 0.3f) {
+        R wall(wx - 10.f, wy - 10.f, WW + 20.f, WH + 20.f);
+        draw::glow(g, wall, 14.f, g_T.accent, 0.5f * a, 2);
     }
 
-    // логотип: пружинное появление + свечение + кольца
-    {
-        float pop = anim::ease_out_cubic(std::min(1.f, T / 0.75f));
-        float scl = 0.72f + 0.28f * pop + 0.05f * out;
-        float side = 108.f * scl;
-        R box(cx - side * 0.5f, cy - side * 0.5f - 26.f, side, side);
-        draw::glow(g, box, 26.f, g_T.accent, (0.5f + 0.35f * anim::breathe(g_time * 1.6f)) * a, 3);
-        draw::diag_grad(g, box, 26.f, th::with_alpha(th::tone(g_T.accent, 0.10f), (int)(255 * a)),
-                        th::with_alpha(th::tone(g_T.accent2, -0.10f), (int)(255 * a)));
-        draw::stroke_round(g, box, 26.f, th::with_alpha(Color(255, 255, 255, 255), (int)(70 * a)), 1.4f);
-        icons::draw(g, icons::Id::Bolt, box.inset(side * 0.26f),
-                    th::with_alpha(Color(255, 255, 255, 255), (int)(250 * a)), 2.4f, true);
+    // момент, когда стена будет «заполнена»: блик пробегает слева направо
+    const float sweepT = T - 3.4f;
+    const float sweepX = wx - 80.f + std::max(0.f, sweepT) * 360.f;
 
-        // два кольца прогресса: одно по часовой, другое против
-        float r1 = side * 0.86f;
-        R ringR(cx - r1, box.cy() - r1, r1 * 2.f, r1 * 2.f);
-        float prog = std::min(1.f, T / 4.4f);
-        {
-            Pen track(th::with_alpha(g_T.accent, (int)(40 * a)), 2.f);
-            g.DrawEllipse(&track, ringR.x, ringR.y, ringR.w, ringR.h);
-            Pen arc(th::with_alpha(th::mix(g_T.accent, g_T.accent2, 0.5f), (int)(220 * a)), 2.6f);
-            g.DrawArc(&arc, ringR.x, ringR.y, ringR.w, ringR.h, -90.f, 360.f * prog);
-        }
-        {
-            float r2 = side * 1.06f;
-            R ringR2(cx - r2, box.cy() - r2, r2 * 2.f, r2 * 2.f);
-            Pen arc2(th::with_alpha(g_T.accent2, (int)(120 * a)), 1.4f);
-            g.DrawArc(&arc2, ringR2.x, ringR2.y, ringR2.w, ringR2.h,
-                      90.f + g_time * 46.f, 120.f);
-            // три точки на орбите
-            for (int i = 0; i < 3; ++i) {
-                float ang = g_time * (1.5f + 0.35f * (float)i) + (float)i * 2.094f;
-                float px = cx + std::cos(ang) * r2;
-                float py = box.cy() + std::sin(ang) * r2;
-                float rr = 2.6f - (float)i * 0.4f;
-                draw::glow(g, R(px - rr * 3.f, py - rr * 3.f, rr * 6.f, rr * 6.f), 6.f,
-                           g_T.accent, 0.5f * a, 2);
-                SolidBrush db(th::with_alpha(th::mix(g_T.accent, g_T.accent2, (float)i / 2.f),
-                                             (int)(220 * a)));
-                g.FillEllipse(&db, px - rr, py - rr, rr * 2.f, rr * 2.f);
+    for (int r = 0; r < ROWS; ++r) {
+        for (int c = 0; c < COLS; ++c) {
+            // порядок: снизу вверх, слева направо, с небольшим разбросом
+            const int order = (ROWS - 1 - r) * COLS + c;
+            const float jitter = 0.07f * (float)((r * 7 + c * 3) % 5) / 4.f;
+            const float st = 0.45f + order * 0.075f + jitter;
+            const float k = std::min(1.f, std::max(0.f, (T - st) / 0.55f));
+            if (k <= 0.f) continue;
+            const float e = anim::ease_out_cubic(k);
+            // отскок: падает сверху, садится с небольшим проседанием
+            const float drop = (1.f - e) * -120.f;          // падает сверху
+            const float bx = wx + c * (BW + GAP);
+            const float by = wy + r * (BH + GAP) + drop;
+            const R b(bx, by, BW, BH);
+            const float hue = (float)((r + c) % 3) / 2.f;
+            draw::fill_round(g, b, 4.f,
+                             th::with_alpha(th::mix(g_T.accent, g_T.accent2, hue), (int)(255 * a * e)));
+            // светлая кромка сверху — кирпич выглядит объёмным
+            draw::fill_round(g, R(bx + 4.f, by + 3.f, BW - 8.f, 3.f), 1.5f,
+                             th::with_alpha(Color(255, 255, 255, 255), (int)(70 * a * e)));
+            // блик, когда стена собрана
+            if (sweepT > 0.f) {
+                float d = std::fabs((bx + BW * 0.5f) - sweepX);
+                float s = std::max(0.f, 1.f - d / 90.f);
+                if (s > 0.f)
+                    draw::fill_round(g, b, 4.f, th::with_alpha(Color(255, 255, 255, 255), (int)(110 * s * a)));
             }
         }
     }
 
-    // название: буквы прилетают по очереди
+    // иконка над стеной: появляется первой
+    {
+        float pop = anim::ease_out_cubic(std::min(1.f, T / 0.6f));
+        float side = 46.f * (0.75f + 0.25f * pop);
+        R box(cx - side * 0.5f, wy - 56.f - (1.f - pop) * 10.f, side, side);
+        draw::diag_grad(g, box, 14.f, th::with_alpha(g_T.accent, (int)(255 * a * pop)),
+                        th::with_alpha(g_T.accent2, (int)(255 * a * pop)));
+        icons::draw(g, icons::Id::Bolt, box.inset(side * 0.28f),
+                    th::with_alpha(Color(255, 255, 255, 255), (int)(250 * a * pop)), 2.2f, true);
+    }
+
+    // искры: лёгкие, без свечения
+    for (int i = 0; i < 18; ++i) {
+        float ph = (float)i * 0.9f;
+        float t = std::fmod(T * 0.18f + ph, 1.f);
+        float x = cx + std::sin(ph * 5.3f + g_time * 0.4f) * (200.f + (float)(i % 4) * 50.f);
+        float y = VH * 0.92f - t * VH * 0.85f;
+        float s = 1.2f + (float)(i % 3);
+        SolidBrush b(th::with_alpha(th::mix(g_T.accent, g_T.accent2, (float)(i % 4) / 3.f),
+                                    (int)(120 * a * (1.f - t))));
+        g.FillEllipse(&b, x, y, s, s);
+    }
+
+    // название: буквы прилетают по очереди под стеной
     {
         const wchar_t* title = L"THE WALL";
-        float baseY = cy + 96.f;
+        float baseY = wy + WH + 34.f;
         float charW = 30.f;
         float totalW = (float)wcslen(title) * charW;
         float x0 = cx - totalW * 0.5f;
         for (size_t i = 0; i < wcslen(title); ++i) {
             if (title[i] == L' ') continue;
-            float st = 0.55f + (float)i * 0.085f;
-            float k = anim::ease_out_cubic(std::min(1.f, std::max(0.f, (T - st) / 0.55f)));
+            float st = 1.2f + (float)i * 0.08f;
+            float k = anim::ease_out_cubic(std::min(1.f, std::max(0.f, (T - st) / 0.5f)));
             if (k <= 0.f) continue;
             wchar_t one[2] = { title[i], 0 };
-            float y = baseY + (1.f - k) * 26.f;
+            float y = baseY + (1.f - k) * 20.f;
             draw::text_px(g, one, 30, true, R(x0 + (float)i * charW, y - 18.f, charW, 40.f),
                           th::with_alpha(g_T.textMain, (int)(255 * a * k)), AX::Center);
-            if (k > 0.98f) {
-                // вспышка за буквой в момент прилёта
-                float fl = std::max(0.f, 1.f - (T - st - 0.55f) / 0.5f);
-                if (fl > 0.f) {
-                    SolidBrush fb(th::with_alpha(g_T.accent, (int)(70 * fl * a)));
-                    g.FillEllipse(&fb, x0 + (float)i * charW + charW * 0.5f - 15.f, y - 16.f, 30.f, 30.f);
-                }
-            }
         }
-        // подзаголовок
-        float subK = anim::ease_out_cubic(std::min(1.f, std::max(0.f, (T - 1.5f) / 0.6f)));
+        float subK = anim::ease_out_cubic(std::min(1.f, std::max(0.f, (T - 2.0f) / 0.6f)));
         if (subK > 0.f) {
             draw::text_px(g, L"LOADER v4.1", 10, true, R(cx - 120.f, baseY + 24.f, 240.f, 18.f),
-                          th::with_alpha(th::with_alpha(g_T.textDim, 255), (int)(210 * a * subK)),
-                          AX::Center);
+                          th::with_alpha(g_T.textDim, (int)(210 * a * subK)), AX::Center);
         }
     }
 
-    // полоса прогресса с бегущим бликом
+    // полоса прогресса: тонкая, с бегущим бликом
     {
         float k = anim::ease_in_out_cubic(std::min(1.f, T / 4.6f));
         R bar(cx - 160.f, cy + 172.f, 320.f, 6.f);
         draw::fill_round(g, bar, 3.f, th::with_alpha(Color(255, 255, 255, 255), (int)(26 * a)));
         if (k > 0.002f) {
             R fill(bar.x, bar.y, bar.w * k, bar.h);
-            GraphicsState st = g.Save();
-            GraphicsPath clip;
-            draw::round_path(clip, fill, 3.f);
-            g.SetClip(&clip);
             LinearGradientBrush fb(PointF(fill.x, fill.y), PointF(fill.x + fill.w, fill.bottom()),
                                    th::with_alpha(g_T.accent, (int)(255 * a)),
                                    th::with_alpha(g_T.accent2, (int)(255 * a)));
             g.FillRectangle(&fb, fill.x, fill.y, fill.w, fill.h);
-            float sweep = fill.x + std::fmod(g_time * 220.f, fill.w + 120.f) - 60.f;
-            LinearGradientBrush sh(PointF(sweep, fill.y), PointF(sweep + 60.f, fill.bottom()),
-                                   Color(0, 255, 255, 255), Color((BYTE)(110 * a), 255, 255, 255));
-            g.FillRectangle(&sh, sweep, fill.y, 60.f, fill.h);
-            g.Restore(st);
         }
-        // процент
         int pct = (int)(k * 100.f + 0.5f);
         draw::text_px(g, std::to_wstring(pct) + L"%", 8, true, R(bar.right() + 12.f, bar.y - 7.f, 60.f, 20.f),
                       th::with_alpha(g_T.textMain, (int)(190 * a)));
-        // статусы
         const wchar_t* steps[9] = { L"проверяем окружение", L"загружаем темы",
                                     L"собираем летнюю сцену", L"собираем зимнюю сцену",
                                     L"собираем осеннюю сцену", L"собираем библиотеку",
@@ -5577,7 +5541,7 @@ void draw_intro(Graphics& g) {
                       th::with_alpha(g_T.textDim, (int)(200 * a * fadeIn)), AX::Near);
     }
 
-    // бегущая строка «технических» слов — как у настоящего загрузчика
+    // бегущая строка «технических» слов
     {
         const wchar_t* ticker = L"GDI+  ·  ТЕМЫ  ·  СЦЕНЫ  ·  БИБЛИОТЕКА  ·  ПРОФИЛЬ  ·  "
                                 L"СЕРВЕР  ·  АНИМАЦИИ  ·  ЗВУК  ·  THE WALL LOADER  ·  ";
@@ -7456,20 +7420,35 @@ void UI::render(HDC hdc) {
         g.DrawImage(g_layer, Rect(0, 0, VW, VH), 0, 0, VW, VH, UnitPixel, &ia);
     }
 
-    // ripple поверх контента
+    // отклик на клик: два кольца с задержкой, вспышка и частицы, разлетающиеся по кругу
     for (const Ripple& r : g_ripples) {
         float t = r.t / 0.78f;
         if (t >= 1.f) continue;
         float e = anim::ease_out_cubic(t);
-        float rad = 8.f + 54.f * e;
-        // две волны: тонкая внешняя и мягкая внутренняя
-        Pen p(th::with_alpha(g_T.accent, (int)(76 * (1.f - t))), 1.5f);
+        // внешнее кольцо
+        float rad = 6.f + 62.f * e;
+        Pen p(th::with_alpha(g_T.accent, (int)(90 * (1.f - t))), 1.6f);
         g.DrawEllipse(&p, r.x - rad, r.y - rad, rad * 2.f, rad * 2.f);
-        float rad_in = rad * 0.62f;
-        Pen p2(th::with_alpha(th::tone(g_T.accent, 0.3f), (int)(44 * (1.f - t))), 2.4f);
-        g.DrawEllipse(&p2, r.x - rad_in, r.y - rad_in, rad_in * 2.f, rad_in * 2.f);
-        SolidBrush fb(th::with_alpha(g_T.accent, (int)(34 * (1.f - t) * (1.f - e))));
-        g.FillEllipse(&fb, r.x - 12.f, r.y - 12.f, 24.f, 24.f);
+        // внутреннее кольцо, чуть позже
+        float t2 = std::max(0.f, (t - 0.18f) / 0.82f);
+        float rad_out = 4.f + 40.f * anim::ease_out_cubic(t2);
+        Pen p2(th::with_alpha(g_T.accent2, (int)(110 * (1.f - t2))), 2.f);
+        g.DrawEllipse(&p2, r.x - rad_out, r.y - rad_out, rad_out * 2.f, rad_out * 2.f);
+        // вспышка в центре
+        float fl = std::max(0.f, 1.f - t * 2.2f);
+        if (fl > 0.f) {
+            SolidBrush fb(th::with_alpha(Color(255, 255, 255, 255), (int)(120 * fl)));
+            g.FillEllipse(&fb, r.x - 6.f, r.y - 6.f, 12.f, 12.f);
+        }
+        // частицы: 10 штук, разлетаются с замедлением и гаснут
+        for (int i = 0; i < 10; ++i) {
+            float ang = (float)i * 0.6283f + std::sin((float)i * 7.1f) * 0.25f;
+            float spread = 0.55f + 0.45f * std::fmod((float)i * 0.37f, 1.f);
+            float d = (14.f + 58.f * e) * spread;
+            float sz = 3.6f * (1.f - t) + 0.8f;
+            SolidBrush pb(th::with_alpha(i % 2 ? g_T.accent : g_T.accent2, (int)(220 * (1.f - t))));
+            g.FillEllipse(&pb, r.x + std::cos(ang) * d - sz * 0.5f, r.y + std::sin(ang) * d - sz * 0.5f, sz, sz);
+        }
     }
 
     draw_theme_popup(g);
