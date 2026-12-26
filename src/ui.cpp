@@ -5411,12 +5411,6 @@ void draw_intro(Graphics& g) {
     SolidBrush dim(Color((BYTE)(232 * a), 6, 9, 16));
     g.FillRectangle(&dim, 0.f, 0.f, (REAL)VW, (REAL)VH);
 
-    // мягкое пятно акцента за стеной — статичная форма, один вызов
-    {
-        SolidBrush halo(th::with_alpha(g_T.accent, (int)(26 * a)));
-        g.FillEllipse(&halo, cx - 300.f, cy - 230.f, 600.f, 460.f);
-    }
-
     // ---------- стена из кирпичей: выстраивается по ходу загрузки ----------
     // кирпичи падают снизу вверх и «садятся» с отскоком; заполнение = прогресс
     const int COLS = 8, ROWS = 5;

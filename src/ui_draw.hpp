@@ -29,19 +29,37 @@ inline std::map<int, Font*>& font_cache() {
     return cache;
 }
 
-inline Font* font(int px, bool bold = false, bool italic = false) {
+// Точный размер без поправок (используется при растеризации текста в кэш).
+inline Font* font_raw(int px, bool bold = false, bool italic = false) {
     std::map<int, Font*>& cache = font_cache();
     if (px < 6) px = 6;
     int key = px * 4 + (bold ? 1 : 0) + (italic ? 2 : 0);
     auto it = cache.find(key);
     if (it != cache.end()) return it->second;
-    INT style = FontStyleRegular;
-    if (bold && italic) style = FontStyleBoldItalic;
-    else if (bold) style = FontStyleBold;
-    else if (italic) style = FontStyleItalic;
-    Font* f = new Font(L"Segoe UI", (REAL)px, style, UnitPixel);
+    // жирный — настоящее полужирное начертание Segoe UI Semibold, а не синтетическое Bold:
+    // оно чище и не «расплывается» на мелком размере
+    const wchar_t* family = (bold && !italic) ? L"Segoe UI Semibold" : L"Segoe UI";
+    INT style = italic ? FontStyleItalic : FontStyleRegular;
+    Font* f = new Font(family, (REAL)px, style, UnitPixel);
+    if (!f || f->GetLastStatus() != Ok) { delete f; f = new Font(L"Segoe UI", (REAL)px, style, UnitPixel); }
     cache[key] = f;
     return f;
+}
+
+// Шрифт для интерфейса: мелкий текст (≤11 px) на 1 px крупнее — на 8–9 px
+// Segoe UI выглядит рваным, на 9–10 px он читается ровно.
+inline Font* font(int px, bool bold = false, bool italic = false) {
+    if (px < 6) px = 6;
+    if (px <= 11) px += 1;
+    return font_raw(px, bold, italic);
+}
+
+inline bool font_is_semibold(Font* f) {
+    FontFamily fam;
+    f->GetFamily(&fam);
+    WCHAR name[LF_FACESIZE] = {};
+    fam.GetFamilyName(name, LANG_NEUTRAL);
+    return wcscmp(name, L"Segoe UI Semibold") == 0;
 }
 
 
@@ -230,12 +248,12 @@ inline void text(Graphics& g, const wchar_t* s, Font* f, R box, Color c,
 
     const int px = (int)std::lround(f->GetSize());
     const INT style = f->GetStyle();
-    const int bold = (style & FontStyleBold) ? 1 : 0;
+    const int bold = font_is_semibold(f) ? 1 : 0;
     const int italic = (style & FontStyleItalic) ? 1 : 0;
 
     // Цвет квантуем: анимированные цвета (hover, затухание) иначе создавали
     // новую растеризацию каждый кадр и раздували кэш.
-    auto qc = [](BYTE v) { int q = ((v + 4) / 8) * 8; return (BYTE)(q > 255 ? 252 : q); };
+    auto qc = [](BYTE v) { int q = ((v + 2) / 4) * 4; return (BYTE)(q > 255 ? 252 : q); };
     Color cq(qc(c.GetA()), qc(c.GetR()), qc(c.GetG()), qc(c.GetB()));
     c = cq;
 
@@ -255,12 +273,14 @@ inline void text(Graphics& g, const wchar_t* s, Font* f, R box, Color c,
         if (!bmp || bmp->GetLastStatus() != Ok) { delete bmp; text_direct(g, s, f, box, c, ax, ay, ellipsis); return; }
         {
             Graphics bg(bmp);
-            bg.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
+            // мелкий текст — с хинтингом (ровные вертикали), крупный — чистое сглаживание
+            bg.SetTextRenderingHint(px * ss <= 13.f ? TextRenderingHintAntiAliasGridFit
+                                                    : TextRenderingHintAntiAlias);
             bg.SetSmoothingMode(SmoothingModeNone);
             bg.SetPixelOffsetMode(PixelOffsetModeHalf);
             SolidBrush brush(c);
             const int bpx = (int)std::lround(px * ss);
-            bg.DrawString(s, -1, font(bpx, bold != 0, italic != 0),
+            bg.DrawString(s, -1, font_raw(bpx, bold != 0, italic != 0),
                           RectF((REAL)pad, (REAL)pad, (REAL)bw, (REAL)bh),
                           fmt(ax, ay, ellipsis), &brush);
         }
