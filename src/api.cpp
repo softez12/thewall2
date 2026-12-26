@@ -501,7 +501,7 @@ void request_presence() {
     {
         std::lock_guard<std::mutex> lk(g_pres_mx);
         long long now = (long long)time(nullptr);
-        if (now - g_pres_last < 8) return;   // не чаще раза в 8 секунд
+        if (now - g_pres_last < 5) return;   // не чаще раза в 5 секунд (опрос каждые 6 с)
         g_pres_last = now;
     }
     std::thread([]() {

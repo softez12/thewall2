@@ -14,6 +14,7 @@ struct Peer {
     std::wstring last_seen;
     long long last_seen_epoch = 0;
     bool online = false;
+    long long confirmed_at = 0;   // локальное время, когда сервер подтвердил «онлайн» (не зависит от часов чужого ПК)
     int badges_count = 0;
     std::string style;   // "цвет.рамка.форма.свечение", пусто — неизвестно
 };

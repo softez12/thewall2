@@ -51,6 +51,8 @@ long long file_write_epoch(const std::wstring& path) {
 
 bool is_online(const Peer& p) {
     if (!p.online) return false;
+    // подтверждено сервером: окно считаем по нашим часам от момента ответа — часы чужого ПК не влияют
+    if (p.confirmed_at > 0) return (now_epoch() - p.confirmed_at) < kOnlineWindowSec;
     if (p.last_seen_epoch <= 0) return true;
     return (now_epoch() - p.last_seen_epoch) < kOnlineWindowSec;
 }
@@ -146,14 +148,16 @@ std::vector<Peer> fetch() {
                 q.favorite = io::to_wide(parts[2]);
                 q.last_seen_epoch = ep;
                 q.online = online;
+                q.confirmed_at = online ? now_epoch() : 0;
                 q.style = srv_style;
                 out.push_back(q);
-            } else if (ep >= it->last_seen_epoch) {
+            } else if (online || ep >= it->last_seen_epoch) {   // «онлайн» с сервера принимаем всегда
                 it->last_seen_epoch = ep;
                 if (!parts[2].empty()) it->favorite = io::to_wide(parts[2]);
                 if (!srv_style.empty()) it->style = srv_style;
                 it->status = online ? L"online" : L"offline";
                 it->online = online;
+                it->confirmed_at = online ? now_epoch() : 0;
             }
         }
     }
