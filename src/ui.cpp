@@ -26,6 +26,8 @@
 #include <shellapi.h>
 #include <shlobj.h>
 #include <sstream>
+#include <future>
+#include <chrono>
 #include <cstring>
 #include <cstdint>
 #include <cstdio>
@@ -556,8 +558,15 @@ void gui_changed() {
 // свой фон-картинка: вписывается «cover» в фон и затемняется, чтобы UI читался
 void apply_custom_bg() {
     if (!g_bg || g_gui.bg_path.empty()) return;
-    std::unique_ptr<Bitmap> im(Bitmap::FromFile(W(g_gui.bg_path).c_str()));
-    if (!im || im->GetLastStatus() != Ok) return;
+    // картинка декодируется с диска один раз и переиспользуется при пересборке фона
+    static std::wstring s_path;
+    static std::unique_ptr<Bitmap> s_src;
+    if (!s_src || s_path != W(g_gui.bg_path)) {
+        s_path = W(g_gui.bg_path);
+        s_src.reset(Bitmap::FromFile(s_path.c_str()));
+        if (!s_src || s_src->GetLastStatus() != Ok) { s_src.reset(); s_path.clear(); return; }
+    }
+    Bitmap* im = s_src.get();
     const float bw = (float)g_bg->GetWidth(), bh = (float)g_bg->GetHeight();
     const float iw = (float)im->GetWidth(), ih = (float)im->GetHeight();
     if (iw < 1.f || ih < 1.f) return;
@@ -565,7 +574,7 @@ void apply_custom_bg() {
     gb.SetInterpolationMode(InterpolationModeHighQualityBicubic);
     const float k = std::max(bw / iw, bh / ih);
     const float dw = iw * k, dh = ih * k;
-    gb.DrawImage(im.get(), RectF((bw - dw) * 0.5f, (bh - dh) * 0.5f, dw, dh));
+    gb.DrawImage(im, RectF((bw - dw) * 0.5f, (bh - dh) * 0.5f, dw, dh));
     SolidBrush shade(Color((BYTE)(g_T.light ? 60 : 110), 0, 0, 0));
     gb.FillRectangle(&shade, 0.f, 0.f, bw, bh);
 }
@@ -1244,7 +1253,7 @@ int desired_frame_ms() {
             float want = (g_spot_ok[i] && g_spot[i].has((float)g_mx, (float)g_my)) ? 1.f : 0.f;
             if (std::fabs(g_hot[i] - want) > 0.004f) { busy = true; break; }
         }
-    if (busy) return g_frame_ema > 21.f ? 20 : 16;
+    if (busy) return g_frame_ema > 16.f ? 33 : 16;   // тяжёлый кадр — честные 30 fps, без пересчёта таймера
     if (scene_fx_enabled()) return 33;   // живая сцена: 30 fps, но кэш фона не трогаем
     return g_profile.enable_animations ? 110 : 250;
 }
@@ -1352,16 +1361,25 @@ void update_animations() {
                                    [](const Ripple& r) { return r.t > 0.78f; }), g_ripples.end());
 
     // CS2 / presence
+    // тяжёлые опросы (снимок процессов, чтение файлов присутствия) идут в фоне:
+    // UI-поток только забирает готовый результат, поэтому не подвисает
+    static std::future<bool> s_cs2_f;
+    static std::future<std::vector<Presence::Peer>> s_peers_f;
+    auto ready = [](auto& f) {
+        return f.valid() && f.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
+    };
+    if (ready(s_cs2_f)) g_cs2 = s_cs2_f.get();
+    if (ready(s_peers_f)) g_peers = s_peers_f.get();
     if (g_logged) {
         g_cs2_timer += g_dt;
-        if (g_cs2_timer > 5.f) {
+        if (g_cs2_timer > 5.f && !s_cs2_f.valid()) {
             g_cs2_timer = 0.f;
-            g_cs2 = Injector::is_process_running(L"cs2.exe");
+            s_cs2_f = std::async(std::launch::async, []() { return Injector::is_process_running(L"cs2.exe"); });
         }
         g_presence_timer += g_dt;
-        if (g_presence_timer > 6.f) {
+        if (g_presence_timer > 6.f && !s_peers_f.valid()) {
             g_presence_timer = 0.f;
-            g_peers = Presence::fetch();
+            s_peers_f = std::async(std::launch::async, []() { return Presence::fetch(); });
         }
         g_heartbeat_timer += g_dt;
         if (g_heartbeat_timer > 20.f) {
@@ -3019,9 +3037,14 @@ void draw_scene_fx(Graphics& g, float w, float h) {
         } else if (kind == 6) {
             // капля: короткий штрих по направлению падения
             const float len = p.size * 4.2f;
-            const int a = (p.layer == 0.f) ? 70 : (p.layer == 1.f ? 110 : 150);
-            Pen pn(th::with_alpha(th::rgb(196, 218, 255), a), p.layer == 2.f ? 1.6f : 1.1f);
-            g.DrawLine(&pn, p.x, p.y, p.x + len * 0.3f, p.y - len);
+            // три пера на слой — создаются один раз, а не для каждой капли в каждом кадре
+            static Pen* rain_pen[3] = { nullptr, nullptr, nullptr };
+            const int li = (p.layer == 0.f) ? 0 : (p.layer == 1.f ? 1 : 2);
+            if (!rain_pen[li]) {
+                const int a = (li == 0) ? 70 : (li == 1 ? 110 : 150);
+                rain_pen[li] = new Pen(th::with_alpha(th::rgb(196, 218, 255), a), li == 2 ? 1.6f : 1.1f);
+            }
+            g.DrawLine(rain_pen[li], p.x, p.y, p.x + len * 0.3f, p.y - len);
         } else if (kind == 1) {
             if (p.layer == 3.f) {
                 // блик на воде: короткий штрих, вспыхивает
