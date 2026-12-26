@@ -7444,6 +7444,9 @@ void UI::render(HDC hdc) {
     g_time += dt;
     g_dt = dt;
     g_frame_ema = g_frame_ema * 0.9f + dt * 1000.f * 0.1f;
+    // облегчённый режим с гистерезисом: включается при медленных кадрах, выключается, когда кадры быстрые
+    if (!draw::lite_mode() && g_frame_ema > 24.f) draw::lite_mode() = true;
+    else if (draw::lite_mode() && g_frame_ema < 15.f) draw::lite_mode() = false;
     bool animations = g_logged ? g_profile.enable_animations : true;
     g_dt_anim = animations ? dt : 0.f;
     g_time_anim = animations ? g_time : 0.f;

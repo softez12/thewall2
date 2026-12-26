@@ -181,8 +181,12 @@ inline void bg_gradient(Graphics& g, R r, Color top, Color bottom) {
 }
 
 // Мягкое свечение вокруг прямоугольника (несколько расширяющихся контуров).
+// облегчённый режим: на медленных кадрах свечения и тени упрощаются (включается из кадра)
+inline bool& lite_mode() { static bool v = false; return v; }
+
 inline void glow(Graphics& g, R r, float rad, Color c, float strength = 1.f, int layers = 3) {
     if (strength <= 0.01f) return;
+    if (lite_mode()) { layers = 1; strength *= 0.6f; }
     for (int i = layers; i >= 1; --i) {
         float spread = (float)i * 1.8f + 1.f;
         int a = (int)((float)(layers - i + 1) * (2.2f * strength) * 255.f / (layers * 8.f));
@@ -194,6 +198,7 @@ inline void glow(Graphics& g, R r, float rad, Color c, float strength = 1.f, int
 
 // Мягкая тень «под» элементом.
 inline void shadow(Graphics& g, R r, float rad, float offsetY = 4.f, float spread = 8.f, int alpha = 60) {
+    if (lite_mode()) return;
     for (int i = 2; i >= 1; --i) {
         float s = spread * (float)i / 3.f;
         R rr = r.grow(s).offset(0.f, offsetY);
