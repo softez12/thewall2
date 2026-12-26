@@ -997,18 +997,19 @@ void layout_profile() {
 
     // --- правая карточка: настройки ---
     for (int i = 0; i < 5; ++i) set_spot(SP_PROF_TOGGLE + i, R(1012.f, 100.f + i * 30.f, 44.f, 22.f));
+    // ряды выровнены по колонкам: левая 576..800 (224 px), правая 848..1056 (208 px)
     for (int i = 0; i < 8; ++i) {
-        set_spot(SP_PROF_COLOR + i,     R(576.f + i * 34.f, 292.f, 26.f, 26.f));
-        set_spot(SP_PROF_COLOR + 8 + i, R(576.f + i * 34.f, 322.f, 26.f, 26.f));
+        set_spot(SP_PROF_COLOR + i,     R(576.f + i * 28.f, 292.f, 26.f, 26.f));
+        set_spot(SP_PROF_COLOR + 8 + i, R(576.f + i * 28.f, 322.f, 26.f, 26.f));
     }
-    for (int i = 0; i < 4; ++i) set_spot(SP_PROF_FRAME + i,     R(848.f + i * 52.f, 292.f, 48.f, 24.f));
-    for (int i = 0; i < 4; ++i) set_spot(SP_PROF_FRAME + 4 + i, R(848.f + i * 52.f, 320.f, 48.f, 24.f));
-    for (int i = 0; i < 4; ++i) set_spot(SP_PROF_NICK + i,     R(576.f + i * 58.f, 372.f, 54.f, 24.f));
-    for (int i = 0; i < 4; ++i) set_spot(SP_PROF_NICK + 4 + i, R(576.f + i * 58.f, 400.f, 54.f, 24.f));
-    for (int i = 0; i < 4; ++i) set_spot(SP_PROF_NICK + 8 + i, R(576.f + i * 58.f, 428.f, 54.f, 24.f));
-    for (int i = 0; i < 3; ++i) set_spot(SP_PROF_BG + i, R(576.f + i * 78.f, 480.f, 74.f, 24.f));
-    for (int i = 0; i < 3; ++i) set_spot(SP_PROF_SHAPE + i, R(848.f + i * 70.f, 372.f, 66.f, 22.f));
-    for (int i = 0; i < 3; ++i) set_spot(SP_PROF_GLOW + i, R(848.f + i * 72.f, 422.f, 66.f, 24.f));
+    for (int i = 0; i < 4; ++i) set_spot(SP_PROF_FRAME + i,     R(848.f + i * 53.f, 292.f, 49.f, 24.f));
+    for (int i = 0; i < 4; ++i) set_spot(SP_PROF_FRAME + 4 + i, R(848.f + i * 53.f, 320.f, 49.f, 24.f));
+    for (int i = 0; i < 4; ++i) set_spot(SP_PROF_NICK + i,     R(576.f + i * 57.f, 372.f, 53.f, 24.f));
+    for (int i = 0; i < 4; ++i) set_spot(SP_PROF_NICK + 4 + i, R(576.f + i * 57.f, 400.f, 53.f, 24.f));
+    for (int i = 0; i < 4; ++i) set_spot(SP_PROF_NICK + 8 + i, R(576.f + i * 57.f, 428.f, 53.f, 24.f));
+    for (int i = 0; i < 3; ++i) set_spot(SP_PROF_BG + i, R(576.f + i * 77.f, 480.f, 70.f, 24.f));
+    for (int i = 0; i < 3; ++i) set_spot(SP_PROF_SHAPE + i, R(848.f + i * 72.f, 372.f, 64.f, 22.f));
+    for (int i = 0; i < 3; ++i) set_spot(SP_PROF_GLOW + i, R(848.f + i * 72.f, 422.f, 64.f, 24.f));
     set_spot(SP_PROF_AVATAR_IMG, R(848.f, 474.f, 208.f, 22.f));
     // нижний ряд действий: общая линия 602..634
     set_spot(SP_PROF_SAVE, R(576.f, 602.f, 232.f, 32.f));
@@ -1193,6 +1194,8 @@ float g_frame_ema = 16.f;   // средняя длительность кадр�
 // 60 fps нужны только пока что-то реально движется; в покое хватает 8–10 fps,
 // при выключенных анимациях — 4 fps (только для служебных таймеров).
 int desired_frame_ms() {
+    // заставка идёт на 30 кадров в секунду: для загрузчика этого достаточно, нагрузка вдвое ниже
+    if (!g_intro_off) return 33;
     float nav_target = 112.f + (g_logged ? (float)g_screen * 46.f : 0.f);
     bool busy = !g_intro_off ||
                 std::fabs(g_page - 1.f) > 0.002f ||
@@ -7339,11 +7342,17 @@ void UI::render(HDC hdc) {
         build_blur(cw, ch);
         g_bg_gui_built = g_gui_ver;
     }
-    if (g_bg) draw_background(g, cw, ch);
-    else { SolidBrush lb(g_T.bgTop); g.FillRectangle(&lb, 0, 0, cw, ch); }
-    // заставка полностью закрывает экран — интерфейс под ней не рисуем (это и тормозило)
+    // заставка полностью закрывает экран — под ней ни фон, ни интерфейс не рисуем:
+    // затемнение заставки почти непрозрачное, поэтому хватает сплошной заливки
     const bool cover = !g_intro_off && intro_alpha_now() > 0.97f;
-    if (!cover) draw_scene_fx(g, (float)cw, (float)ch);
+    if (cover) {
+        SolidBrush dark(Color(255, 6, 9, 16));
+        g.FillRectangle(&dark, 0, 0, cw, ch);
+    } else {
+        if (g_bg) draw_background(g, cw, ch);
+        else { SolidBrush lb(g_T.bgTop); g.FillRectangle(&lb, 0, 0, cw, ch); }
+        draw_scene_fx(g, (float)cw, (float)ch);
+    }
 
     g.TranslateTransform(ox, oy);
     g.ScaleTransform(scale, scale);

@@ -29,6 +29,12 @@ inline std::map<int, Font*>& font_cache() {
     return cache;
 }
 
+// Какие шрифты созданы как полужирные (запрашивать у GDI+ это дорого — храним флаг)
+inline std::map<Font*, bool>& semibold_map() {
+    static std::map<Font*, bool> m;
+    return m;
+}
+
 // Точный размер без поправок (используется при растеризации текста в кэш).
 inline Font* font_raw(int px, bool bold = false, bool italic = false) {
     std::map<int, Font*>& cache = font_cache();
@@ -43,6 +49,7 @@ inline Font* font_raw(int px, bool bold = false, bool italic = false) {
     Font* f = new Font(family, (REAL)px, style, UnitPixel);
     if (!f || f->GetLastStatus() != Ok) { delete f; f = new Font(L"Segoe UI", (REAL)px, style, UnitPixel); }
     cache[key] = f;
+    semibold_map()[f] = (!italic && bold);
     return f;
 }
 
@@ -55,11 +62,8 @@ inline Font* font(int px, bool bold = false, bool italic = false) {
 }
 
 inline bool font_is_semibold(Font* f) {
-    FontFamily fam;
-    f->GetFamily(&fam);
-    WCHAR name[LF_FACESIZE] = {};
-    fam.GetFamilyName(name, LANG_NEUTRAL);
-    return wcscmp(name, L"Segoe UI Semibold") == 0;
+    auto it = semibold_map().find(f);
+    return it != semibold_map().end() && it->second;
 }
 
 
