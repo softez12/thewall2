@@ -3215,14 +3215,19 @@ void glass_backdrop(Graphics& g, R r, float rad) {
     float prad = rad * std::fabs((float)el[0]);
     float kx = (float)g_blur->GetWidth() / (float)g_blur_cw;
     float ky = (float)g_blur->GetHeight() / (float)g_blur_ch;
+    // Заливка скруглённого контура текстурой размытого фона. Раньше делалось через SetClip:
+    // обрезка по пути в GDI+ программная и дорогая, на главной странице это десятки вызовов за кадр.
     GraphicsState st = g.Save();
     g.ResetTransform();
-    GraphicsPath clip;
-    draw::round_path(clip, R(x0, y0, x1 - x0, y1 - y0), prad);
-    g.SetClip(&clip, CombineModeIntersect);
+    GraphicsPath shape;
+    draw::round_path(shape, R(x0, y0, x1 - x0, y1 - y0), prad);
+    const float sx0 = x0 * kx, sy0 = y0 * ky;
+    const float sw = (x1 - x0) * kx, sh = (y1 - y0) * ky;
+    TextureBrush tb(g_blur, WrapModeClamp);
+    Matrix bm((x1 - x0) / sw, 0.f, 0.f, (y1 - y0) / sh, x0 - sx0 * (x1 - x0) / sw, y0 - sy0 * (y1 - y0) / sh);
+    tb.SetTransform(&bm);
     g.SetInterpolationMode(InterpolationModeBilinear);
-    g.DrawImage(g_blur, RectF(x0, y0, x1 - x0, y1 - y0),
-                x0 * kx, y0 * ky, (x1 - x0) * kx, (y1 - y0) * ky, UnitPixel);
+    g.FillPath(&tb, &shape);
     g.Restore(st);
 }
 
