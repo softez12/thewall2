@@ -123,6 +123,7 @@ enum SpotId {
     SP_ED_LIGHT = 499,     // 499..500 — светлая / тёмная
     SP_ED_RESET = 501, SP_ED_CANCEL, SP_ED_DONE,   // 501..503
     SP_LOADER_INTRO = 530, // 530..532 — заставка: полная / короткая / выкл.
+    SP_PROF_GLOW = 535,    // 535..537 — свечение аватара
     SP_COUNT = 540
 };
 
@@ -878,6 +879,7 @@ void layout_profile() {
     for (int i = 0; i < 4; ++i) set_spot(SP_PROF_NICK + 8 + i, R(576.f + i * 58.f, 428.f, 54.f, 24.f));
     for (int i = 0; i < 3; ++i) set_spot(SP_PROF_BG + i, R(576.f + i * 78.f, 480.f, 74.f, 24.f));
     for (int i = 0; i < 3; ++i) set_spot(SP_PROF_SHAPE + i, R(848.f + i * 70.f, 372.f, 66.f, 22.f));
+    for (int i = 0; i < 3; ++i) set_spot(SP_PROF_GLOW + i, R(848.f + i * 72.f, 518.f, 66.f, 24.f));
     set_spot(SP_PROF_AVATAR_IMG, R(848.f, 492.f, 102.f, 22.f));
     set_spot(SP_PROF_SAVE, R(576.f, 524.f, 232.f, 44.f));
     set_spot(SP_PROF_LOGOUT, R(824.f, 524.f, 232.f, 44.f));
@@ -3120,9 +3122,15 @@ float avatar_radius(R r, int shape) {
 }
 
 void avatar(Graphics& g, R r, const std::wstring& name, int colorIdx, int frame, float pulse,
-            const std::string& imgPath = std::string(), int shape = 0) {
+            const std::string& imgPath = std::string(), int shape = 0, int glow = 0) {
     Color base = kAvatarColors[((colorIdx % AVATAR_COLOR_N) + AVATAR_COLOR_N) % AVATAR_COLOR_N];
     float rad = avatar_radius(r, shape);
+
+    // свечение аватара — настраивается в профиле (0 нет, 1 мягкое, 2 сильное)
+    if (glow > 0 && !g_safe_mode) {
+        float k = (glow == 2 ? 0.85f : 0.42f) * (0.7f + 0.3f * pulse);
+        draw::glow(g, r, rad, th::mix(base, g_T.accent, 0.4f), k, glow == 2 ? 3 : 2);
+    }
 
     if (frame == 2 || frame == 4) {
         draw::glow(g, r, rad, th::mix(base, g_T.accent, 0.5f), (0.5f + 0.5f * pulse) * g_T.glow / 100.f, 3);
@@ -4216,7 +4224,7 @@ void draw_profile(Graphics& g) {
     float avPulse = anim::breathe(g_time_anim * 1.5f);
     avatar(g, R(left.x + 24.f, left.y + 28.f, 92.f, 92.f), W(g_acc.username),
            g_profile.avatar_color, g_profile.avatar_frame, avPulse,
-           g_profile.avatar_image, g_profile.avatar_shape);
+           g_profile.avatar_image, g_profile.avatar_shape, g_profile.avatar_glow);
 
     draw_nick(g, W(g_acc.username), R(left.x + 132.f, left.y + 30.f, 172.f, 28.f), g_profile.nick_effect);
 
@@ -4467,6 +4475,21 @@ void draw_profile(Graphics& g) {
                       sel ? g_T.textMain : th::with_alpha(g_T.textDim, 220));
     }
 
+    // свечение аватара (3 варианта)
+    draw::text_px(g, L"Свечение аватара", 10, true, R(848.f, 500.f, 216.f, 14.f), g_T.textMain);
+    const wchar_t* glows[3] = { L"Нет", L"Мягкое", L"Сильное" };
+    for (int i = 0; i < 3; ++i) {
+        R b = spot_rect(SP_PROF_GLOW + i);
+        bool sel = g_profile.avatar_glow == i;
+        float h = hot(SP_PROF_GLOW + i);
+        draw::fill_round(g, b, 8.f, sel ? th::with_alpha(g_T.accent, 60)
+                                        : th::with_alpha(g_T.overlay, (int)(8 + 16 * h)));
+        draw::stroke_round(g, b, 8.f, sel ? th::with_alpha(g_T.accent, 180)
+                                          : th::with_alpha(g_T.border, (int)(70 + 60 * h)), 1.f);
+        draw::text_px(g, glows[i], 8, true, b,
+                      sel ? Color(255, 255, 255, 255) : th::mix(g_T.textDim, g_T.textMain, h), AX::Center);
+    }
+
     // живой предпросмотр визитки: так её видят другие
     draw::text_px(g, L"Предпросмотр визитки", 10, true, R(848.f, 400.f, 216.f, 14.f), g_T.textMain);
     {
@@ -4494,7 +4517,7 @@ void draw_profile(Graphics& g) {
         float pulse = anim::breathe(g_time_anim * 1.6f);
         avatar(g, R(pv.x + 10.f, pb.bottom() - 15.f, 38.f, 38.f), W(g_acc.username),
                g_profile.avatar_color, g_profile.avatar_frame, pulse,
-               g_profile.avatar_image, g_profile.avatar_shape);
+               g_profile.avatar_image, g_profile.avatar_shape, g_profile.avatar_glow);
 
         draw_nick(g, W(g_acc.username), R(pv.x + 54.f, pb.bottom() - 3.f, 130.f, 20.f),
                   g_profile.nick_effect);
@@ -5917,6 +5940,13 @@ void on_click(float x, float y) {
         for (int i = 0; i < 8; ++i)
             if (spot_hit(SP_PROF_FRAME + i, x, y)) {
                 g_profile.avatar_frame = i; save_profile_silent(); return;
+            }
+        for (int i = 0; i < 3; ++i)
+            if (spot_hit(SP_PROF_GLOW + i, x, y)) {
+                g_profile.avatar_glow = i;
+                save_profile_silent();
+                toast(i == 0 ? L"свечение аватара выключено" : (i == 1 ? L"мягкое свечение" : L"сильное свечение"));
+                return;
             }
         for (int i = 0; i < 3; ++i)
             if (spot_hit(SP_PROF_SHAPE + i, x, y)) {

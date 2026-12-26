@@ -52,6 +52,7 @@ Profile::Data Profile::load(const std::wstring& user) {
         else if (k == "avatar_image") d.avatar_image = v;
         else if (k == "banner_image") d.banner_image = v;
         else if (k == "avatar_shape") d.avatar_shape = to_int(v, 0);
+        else if (k == "avatar_glow") d.avatar_glow = to_int(v, 1);
         else if (k == "ui_radius") d.ui_radius = to_int(v, 1);
         else if (k == "ui_glass") d.ui_glass = to_int(v, 1);
         else if (k == "ui_glow") d.ui_glow = to_int(v, 1);
@@ -90,6 +91,7 @@ bool Profile::save(const std::wstring& user, const Data& d) {
     body += "avatar_image=" + d.avatar_image + "\n";
     body += "banner_image=" + d.banner_image + "\n";
     body += "avatar_shape=" + std::to_string(d.avatar_shape) + "\n";
+    body += "avatar_glow=" + std::to_string(d.avatar_glow) + "\n";
     body += "ui_radius=" + std::to_string(d.ui_radius) + "\n";
     body += "ui_glass=" + std::to_string(d.ui_glass) + "\n";
     body += "ui_glow=" + std::to_string(d.ui_glow) + "\n";
