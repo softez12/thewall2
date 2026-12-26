@@ -16,7 +16,11 @@ jobs:
         run: cmake -S . -B build -A x64
 
       - name: Build (Release)
-        run: cmake --build build --config Release --verbose
+        shell: pwsh
+        run: |
+          echo "::add-matcher::.github/msvc-matcher.json"
+          cmake --build build --config Release 2>&1 | Tee-Object -FilePath build-log.txt
+          if ($LASTEXITCODE -ne 0) { throw "Сборка упала, см. аннотации и build-log" }
 
       - name: Check output
         shell: pwsh
@@ -31,3 +35,11 @@ jobs:
           name: TheWall2-msvc
           path: build/Release/TheWall2.exe
           if-no-files-found: error
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build-log.txt
+          if-no-files-found: ignore

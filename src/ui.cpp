@@ -27,6 +27,9 @@
 #include <shlobj.h>
 #include <sstream>
 #include <cstring>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <ctime>
 #include <vector>
 #include <string>
