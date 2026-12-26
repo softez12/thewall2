@@ -441,11 +441,11 @@ std::string g_pres_text;
 long long g_pres_last = 0;
 } // namespace
 
-void presence_push(const std::string& user, const std::string& fav, long long epoch) {
+void presence_push(const std::string& user, const std::string& fav, long long epoch, const std::string& style) {
     if (user.empty() || !has_server()) return;
     std::string body = "{\"username\":\"" + json_escape(user) + "\",\"favorite\":\"" +
                        json_escape(fav) + "\",\"epoch\":" + std::to_string(epoch) +
-                       ",\"online\":true}";
+                       ",\"style\":\"" + json_escape(style) + "\",\"online\":true}";
     std::thread([body]() {
         try {
             DWORD code = 0;

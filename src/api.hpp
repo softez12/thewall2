@@ -38,9 +38,10 @@ void remove_cheat(const std::string& id);       // POST /api/cheats/remove
 void upload_cheats(const std::vector<CheatItem>& items);
 
 // --- присутствие (кто онлайн) на сервере ---
-void presence_push(const std::string& user, const std::string& fav, long long epoch);
+void presence_push(const std::string& user, const std::string& fav, long long epoch,
+                   const std::string& style = std::string());   // style: "цвет.рамка.форма.свечение"
 void request_presence();          // асинхронно обновляет кэш
-std::string presence_text();      // последний ответ: строки "user|online|favorite|epoch"
+std::string presence_text();      // последний ответ: строки "user|online|favorite|epoch|style"
 
 // UI-поток: забирает готовые результаты. Возвращает событие:
 // 0 — ничего, 1 — список скачан, 2 — успешно отправлено, 3 — ошибка

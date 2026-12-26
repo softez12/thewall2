@@ -19,7 +19,7 @@ API:
   POST /api/login    <- {"username","password"}         -> {"ok":true,"email":".."} | {"ok":false,"error":".."}
   GET  /api/users    -> {"users":[{username,email,created}], "count":N}
   POST /api/presence <- {"username","favorite","epoch","online":true}
-  GET  /api/presence[?fmt=lines] -> {"peers":[...]} | строки "user|online|favorite|epoch"
+  GET  /api/presence[?fmt=lines] -> {"peers":[...]} | строки "user|online|favorite|epoch|style"
 
 Хранение: файл DATA_FILE (по умолчанию cheats.json рядом со скриптом).
 На бесплатном плане Render диск эфемерный — данные переживут сон сервиса,
@@ -103,12 +103,13 @@ PRESENCE = {}
 PRESENCE_WINDOW = 150
 
 
-def presence_add(username, favorite, epoch, online):
+def presence_add(username, favorite, epoch, online, style=""):
     PRESENCE[username] = {
         "username": username,
         "favorite": favorite[:64],
         "epoch": int(epoch or time.time()),
         "online": bool(online),
+        "style": str(style)[:32],   # «цвет.рамка.форма.свечение» — стиль аватарки
     }
 
 
@@ -123,6 +124,7 @@ def presence_list():
             "favorite": rec["favorite"],
             "online": online,
             "epoch": rec["epoch"],
+            "style": rec.get("style", ""),
         })
     out.sort(key=lambda r: (not r["online"], r["username"].lower()))
     return out
@@ -193,7 +195,7 @@ class Handler(BaseHTTPRequestHandler):
             peers = presence_list()
             if "fmt=lines" in self.path:
                 lines = "\n".join(
-                    f'{p["username"]}|{"online" if p["online"] else "offline"}|{p["favorite"]}|{int(p["epoch"])}'
+                    f'{p["username"]}|{"online" if p["online"] else "offline"}|{p["favorite"]}|{int(p["epoch"])}|{p.get("style", "")}'
                     for p in peers
                 )
                 self._text(200, lines)
@@ -257,7 +259,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(400, {"ok": False, "error": "no username"})
                 return
             presence_add(username, str(data.get("favorite", "")),
-                         data.get("epoch") or time.time(), bool(data.get("online", True)))
+                         data.get("epoch") or time.time(), bool(data.get("online", True)),
+                         str(data.get("style", "")))
             self._json(200, {"ok": True})
             return
 

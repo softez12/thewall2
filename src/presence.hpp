@@ -15,9 +15,10 @@ struct Peer {
     long long last_seen_epoch = 0;
     bool online = false;
     int badges_count = 0;
+    std::string style;   // "цвет.рамка.форма.свечение", пусто — неизвестно
 };
 
-void heartbeat(const std::wstring& username, const std::wstring& favorite);
+void heartbeat(const std::wstring& username, const std::wstring& favorite, const std::string& style = std::string());
 void go_offline(const std::wstring& username);
 std::vector<Peer> fetch();
 bool is_online(const Peer& p);

@@ -55,16 +55,17 @@ bool is_online(const Peer& p) {
     return (now_epoch() - p.last_seen_epoch) < kOnlineWindowSec;
 }
 
-void heartbeat(const std::wstring& u, const std::wstring& fav) {
+void heartbeat(const std::wstring& u, const std::wstring& fav, const std::string& style) {
     if (io::sanitize_name(io::to_utf8(u)).empty()) return;
     std::string body;
     body += "status=online\n";
     body += "favorite=" + io::to_utf8(fav) + "\n";
+    body += "style=" + style + "\n";
     body += "last_seen=" + io::to_utf8(iso_now()) + "\n";
     body += "epoch=" + std::to_string(now_epoch()) + "\n";
     body += "pid=" + std::to_string((unsigned long)GetCurrentProcessId()) + "\n";
     io::write_all(file_for(u), body);
-    Api::presence_push(io::to_utf8(u), io::to_utf8(fav), now_epoch());
+    Api::presence_push(io::to_utf8(u), io::to_utf8(fav), now_epoch(), style);
 }
 
 void go_offline(const std::wstring& u) {
@@ -99,6 +100,7 @@ std::vector<Peer> fetch() {
             std::string v = line.substr(eq + 1);
             if (k == "status") p.status = io::to_wide(v);
             else if (k == "favorite") p.favorite = io::to_wide(v);
+            else if (k == "style") p.style = v;
             else if (k == "last_seen") p.last_seen = io::to_wide(v);
             else if (k == "epoch") p.last_seen_epoch = strtoll(v.c_str(), nullptr, 10);
         }
@@ -129,6 +131,7 @@ std::vector<Peer> fetch() {
                 p0 = bar + 1;
             }
             if (parts.size() < 4 || parts[0].empty()) continue;
+            const std::string srv_style = parts.size() >= 5 ? parts[4] : std::string();
             std::wstring name = io::to_wide(parts[0]);
             bool online = (parts[1] == "online");
             long long ep = strtoll(parts[3].c_str(), nullptr, 10);
@@ -141,10 +144,12 @@ std::vector<Peer> fetch() {
                 q.favorite = io::to_wide(parts[2]);
                 q.last_seen_epoch = ep;
                 q.online = online;
+                q.style = srv_style;
                 out.push_back(q);
             } else if (ep >= it->last_seen_epoch) {
                 it->last_seen_epoch = ep;
                 if (!parts[2].empty()) it->favorite = io::to_wide(parts[2]);
+                if (!srv_style.empty()) it->style = srv_style;
                 it->status = online ? L"online" : L"offline";
                 it->online = online;
             }

@@ -134,10 +134,10 @@ enum SpotId {
     SP_FE_SV = 760, SP_FE_HUE = 761, SP_FE_RGB = 762,   // 762..764 — квадрат, полоса тона, R G B
     SP_FE_PAL = 770,       // 770..781 — 12 готовых цветов
     SP_FE_LIGHT = 790,     // 790..791 — светлая / тёмная
-    SP_FE_PAT = 792,       // 792..797 — узор
-    SP_FE_GLOW = 798,      // 798..800 — свечение
-    SP_FE_PRESET = 801,    // 801..803 — пресеты
-    SP_FE_RESETROLE = 804, SP_FE_RESETALL, SP_FE_CANCEL, SP_FE_DONE,   // 804..807
+    SP_FE_PAT = 792,       // 792..798 — узор (7 шт.)
+    SP_FE_GLOW = 799,      // 799..801 — свечение
+    SP_FE_PRESET = 802,    // 802..804 — пресеты
+    SP_FE_RESETROLE = 805, SP_FE_RESETALL, SP_FE_CANCEL, SP_FE_DONE,   // 805..808
     SP_LOADER_INTRO = 530, // 530..532 — заставка: полная / короткая / выкл.
     SP_PROF_GLOW = 535,    // 535..537 — свечение аватара
     SP_GUI_OPEN = 505,     // кнопка «Кастомизация GUI» в настройках
@@ -478,7 +478,7 @@ void load_custom() {
         if (it != kv.end()) c.*(r.field) = color_of(it->second, c.*(r.field));
     }
     c.light = light;
-    if (kv.count("pattern")) c.pattern = std::min(5, std::max(0, atoi(kv["pattern"].c_str())));
+    if (kv.count("pattern")) c.pattern = std::min(6, std::max(0, atoi(kv["pattern"].c_str())));
     if (kv.count("glow")) c.glow = std::min(150, std::max(30, atoi(kv["glow"].c_str())));
     th::custom_cfg() = c;
     th::refresh_custom();
@@ -708,6 +708,29 @@ void start_injection(bool launch_if_missing) {
 
 // ============================== профиль ==============================
 
+// стиль аватарки для присутствия: «цвет.рамка.форма.свечение» (только числа)
+std::string avatar_style_string() {
+    return std::to_string(g_profile.avatar_color) + "." + std::to_string(g_profile.avatar_frame) + "." +
+           std::to_string(g_profile.avatar_shape) + "." + std::to_string(g_profile.avatar_glow);
+}
+
+// разбор чужого стиля; при ошибке остаются значения по умолчанию
+void parse_avatar_style(const std::string& style, int& col, int& frame, int& shape, int& glow) {
+    int v[4] = { col, frame, shape, glow };
+    int k = 0;
+    size_t pos = 0;
+    while (k < 4 && pos <= style.size()) {
+        size_t dot = style.find('.', pos);
+        std::string part = style.substr(pos, dot == std::string::npos ? std::string::npos : dot - pos);
+        if (part.empty() || part.size() > 3 || part.find_first_not_of("0123456789") != std::string::npos) return;
+        v[k++] = std::atoi(part.c_str());
+        if (dot == std::string::npos) break;
+        pos = dot + 1;
+    }
+    if (k < 4) return;
+    col = v[0]; frame = v[1]; shape = v[2]; glow = v[3];
+}
+
 void reload_profile() {
     g_profile = Profile::load(W(g_acc.username));
     g_my_badges = Badges::for_user(W(g_acc.username));
@@ -792,7 +815,7 @@ void finish_login() {
     reload_profile();
     Api::load_config();
     if (Api::has_server() && Api::auto_sync()) Api::request_pull();
-    Presence::heartbeat(W(g_acc.username), W(g_profile.favorite_cheat));
+    Presence::heartbeat(W(g_acc.username), W(g_profile.favorite_cheat), avatar_style_string());
     g_peers = Presence::fetch();
     g_page = 0.f;
     g_last_screen = g_screen;
@@ -1197,6 +1220,7 @@ float g_frame_ema = 16.f;   // средняя длительность кадр�
 
 // 60 fps нужны только пока что-то реально движется; в покое хватает 8–10 fps,
 // при выключенных анимациях — 4 fps (только для служебных таймеров).
+bool scene_fx_enabled();
 int desired_frame_ms() {
     // заставка идёт на 30 кадров в секунду: для загрузчика этого достаточно, нагрузка вдвое ниже
     if (!g_intro_off) return 33;
@@ -1342,7 +1366,7 @@ void update_animations() {
         g_heartbeat_timer += g_dt;
         if (g_heartbeat_timer > 20.f) {
             g_heartbeat_timer = 0.f;
-            if (g_acc.valid) Presence::heartbeat(W(g_acc.username), W(g_profile.favorite_cheat));
+            if (g_acc.valid) Presence::heartbeat(W(g_acc.username), W(g_profile.favorite_cheat), avatar_style_string());
         }
     }
 
@@ -2902,7 +2926,7 @@ float g_fx_t = 0.f;
 bool scene_fx_enabled() {
     if (g_safe_mode || !g_profile.enable_animations) return false;
     int k = g_T.pattern;
-    return k == 1 || k == 2 || k == 3 || k == 5;
+    return k == 1 || k == 2 || k == 3 || k == 5 || k == 6;
 }
 
 void fx_build(int kind) {
@@ -2945,6 +2969,11 @@ void fx_build(int kind) {
     } else if (kind == 5) {   // праздничная: искры вверх
         add(34, -8.f, 8.f, -30.f, -12.f, 1.4f, 2.8f, 0.f);
         g_fx_kind = 5;
+    } else if (kind == 6) {   // дождь: три слоя по глубине, падают наискось
+        add(44, -48.f, -36.f, 380.f, 470.f, 2.4f, 3.2f, 0.f);
+        add(30, -58.f, -44.f, 520.f, 640.f, 2.8f, 3.8f, 1.f);
+        add(16, -70.f, -54.f, 700.f, 820.f, 3.2f, 4.4f, 2.f);
+        g_fx_kind = 6;
     }
     // разброс по экрану для искр: пусть начинаются снизу
     if (kind == 5)
@@ -2987,6 +3016,12 @@ void draw_scene_fx(Graphics& g, float w, float h) {
                 SolidBrush b(th::with_alpha(Color(255, 255, 255, 255), a));
                 g.FillEllipse(&b, p.x, p.y, p.size, p.size);
             }
+        } else if (kind == 6) {
+            // капля: короткий штрих по направлению падения
+            const float len = p.size * 4.2f;
+            const int a = (p.layer == 0.f) ? 70 : (p.layer == 1.f ? 110 : 150);
+            Pen pn(th::with_alpha(th::rgb(196, 218, 255), a), p.layer == 2.f ? 1.6f : 1.1f);
+            g.DrawLine(&pn, p.x, p.y, p.x + len * 0.3f, p.y - len);
         } else if (kind == 1) {
             if (p.layer == 3.f) {
                 // блик на воде: короткий штрих, вспыхивает
@@ -3557,16 +3592,8 @@ void draw_sidebar(Graphics& g) {
     draw::fill_round(g, tb, 12.f, th::with_alpha(g_T.overlay, (int)(10 + 18 * th_h)));
     draw::stroke_round(g, tb, 12.f, th::with_alpha(g_T.border, (int)(80 + 70 * th_h)), 1.f);
     icons::draw(g, icons::Id::Palette, R(tb.x + 12.f, tb.y + 10.f, 18.f, 18.f), g_T.accent, 1.7f);
-    draw::text_px(g, L"Тема", 8, false, R(tb.x + 38.f, tb.y + 8.f, 100.f, 14.f), g_T.textDim);
-    draw::text_px(g, th::base(g_theme).name, 11, true, R(tb.x + 38.f, tb.y + 22.f, 100.f, 20.f), g_T.textMain);
-
-    // мини-палитра
-    for (int i = 0; i < th::THEME_COUNT; ++i) {
-        float x = tb.right() - 16.f - (float)(th::THEME_COUNT - i) * 9.f;
-        if (tb.x + 38.f > x) break;
-        SolidBrush b(i == g_theme ? Color(255, 255, 255, 255) : th::with_alpha(th::base(i).accent, 170));
-        g.FillEllipse(&b, x, tb.bottom() - 18.f, 5.f, 5.f);
-    }
+    // одна надпись: название текущей темы, по центру кнопки
+    draw::text_px(g, th::base(g_theme).name, 11, true, R(tb.x + 38.f, tb.y, 100.f, tb.h), g_T.textMain);
 
     draw::text_px(g, L"v4.3", 9, false, R(20.f, (float)VH - 30.f, 100.f, 16.f),
                   th::with_alpha(g_T.textDim, 150));
@@ -3766,8 +3793,18 @@ void draw_home(Graphics& g) {
             float h = hot(SP_ONLINE + shown);
             draw::fill_round(g, row, 10.f, th::with_alpha(g_T.overlay, (int)(8 + 18 * h)));
             bool self = (g_acc.valid && p.username == W(g_acc.username));
+            // свой аватар — из профиля (сразу после смены); у других — из присутствия
+            int acol = (int)(i % 5), afr = 0, ash = 0, agl = 0;
+            std::string aimg;
+            if (self) {
+                acol = g_profile.avatar_color; afr = g_profile.avatar_frame;
+                ash = g_profile.avatar_shape;  agl = g_profile.avatar_glow;
+                aimg = g_profile.avatar_image;
+            } else {
+                parse_avatar_style(p.style, acol, afr, ash, agl);
+            }
             avatar(g, R(row.x + 6.f, row.cy() - 15.f, 30.f, 30.f), p.username,
-                   (int)(i % 5), 0, 0.f);
+                   acol, afr, 0.f, aimg, ash, agl);
             draw::text_px(g, p.username + (self ? L" (вы)" : L""), 10, true,
                           R(row.x + 44.f, row.y + 6.f, row.w - 90.f, 16.f), g_T.textMain);
             draw::text_px(g, p.favorite.empty() ? L"без любимого чита" : p.favorite, 8, false,
@@ -5549,7 +5586,7 @@ const Color kEdPalette[12] = {
     th::rgb(226, 42, 54),   th::rgb(240, 96, 160), th::rgb(186, 82, 255), th::rgb(126, 174, 255),
     th::rgb(0, 178, 196),   th::rgb(72, 216, 128), th::rgb(255, 208, 96), th::rgb(26, 42, 68),
 };
-const wchar_t* kEdPatterns[6] = { L"Точки", L"Лучи", L"Мороз", L"Листья", L"Неон", L"Искры" };
+const wchar_t* kEdPatterns[7] = { L"Точки", L"Лучи", L"Снег", L"Листья", L"Неон", L"Искры", L"Дождь" };
 const wchar_t* kEdGlowNames[3] = { L"Тихо", L"Норма", L"Ярко" };
 const int kEdGlowVal[3] = { 40, 90, 140 };
 const wchar_t* kFeGroups[5] = { L"АКЦЕНТЫ", L"ФОН", L"ПАНЕЛИ", L"ТЕКСТ", L"СТАТУСЫ" };
@@ -5678,7 +5715,7 @@ th::CustomCfg fe_random_cfg() {
         th::hsv(hue, 0.45f, light ? 0.92f : 0.13f),
         th::hsv(hue, 0.35f, light ? 0.96f : 0.16f),
         light);
-    c.pattern = (int)(U(rng) * 6.f) % 6;
+    c.pattern = (int)(U(rng) * 7.f) % 7;
     c.glow = 90;
     return c;
 }
@@ -5758,7 +5795,7 @@ void layout_editor() {
     for (int k = 0; k < 12; ++k)
         set_spot(SP_FE_PAL + k, R(c.x + 290.f + (k % 6) * 50.f, c.y + 436.f + (k / 6) * 36.f, 44.f, 28.f));
     for (int i = 0; i < 2; ++i) set_spot(SP_FE_LIGHT + i, R(c.x + 640.f + i * 196.f, c.y + 346.f, 190.f, 26.f));
-    for (int i = 0; i < 6; ++i) set_spot(SP_FE_PAT + i, R(c.x + 640.f + i * 65.f, c.y + 384.f, 62.f, 24.f));
+    for (int i = 0; i < 7; ++i) set_spot(SP_FE_PAT + i, R(c.x + 640.f + i * 56.f, c.y + 384.f, 52.f, 24.f));
     for (int i = 0; i < 3; ++i) set_spot(SP_FE_GLOW + i, R(c.x + 640.f + i * 130.f, c.y + 436.f, 124.f, 26.f));
     for (int i = 0; i < 3; ++i) set_spot(SP_FE_PRESET + i, R(c.x + 640.f + i * 130.f, c.y + 488.f, 124.f, 26.f));
     set_spot(SP_FE_RESETROLE, R(c.x + 640.f, c.y + 530.f, 200.f, 30.f));
@@ -5931,7 +5968,7 @@ void draw_editor(Graphics& g) {
         ed_chip(g, spot_rect(SP_FE_LIGHT + i), i == 0 ? L"Тёмная" : L"Светлая",
                 g_ed_cfg.light == (i == 1), hot(SP_FE_LIGHT + i), a);
     draw::text_px(g, L"УЗОР", 8, true, R(c2.x + 640.f, c2.y + 364.f, 200.f, 14.f), fe_al(g_T.textDim, a));
-    for (int i = 0; i < 6; ++i)
+    for (int i = 0; i < 7; ++i)
         ed_chip(g, spot_rect(SP_FE_PAT + i), kEdPatterns[i], g_ed_cfg.pattern == i, hot(SP_FE_PAT + i), a);
     draw::text_px(g, L"СВЕЧЕНИЕ", 8, true, R(c2.x + 640.f, c2.y + 416.f, 200.f, 14.f), fe_al(g_T.textDim, a));
     const int glowIdx = g_ed_cfg.glow < 65 ? 0 : (g_ed_cfg.glow < 115 ? 1 : 2);
@@ -6674,7 +6711,7 @@ void on_click(float x, float y) {
             if (spot_hit(SP_FE_PAL + k, x, y)) { fe_commit(kEdPalette[k], true); fe_sync_hsv(); return; }
         for (int i = 0; i < 2; ++i)
             if (spot_hit(SP_FE_LIGHT + i, x, y)) { fe_set_light(i == 1); fe_apply(true); return; }
-        for (int i = 0; i < 6; ++i)
+        for (int i = 0; i < 7; ++i)
             if (spot_hit(SP_FE_PAT + i, x, y)) { g_ed_cfg.pattern = i; fe_apply(true); return; }
         for (int i = 0; i < 3; ++i)
             if (spot_hit(SP_FE_GLOW + i, x, y)) { g_ed_cfg.glow = kEdGlowVal[i]; fe_apply(true); return; }
@@ -7108,7 +7145,8 @@ bool in_drag_zone(float x, float y) {
     if (g_theme_popup || g_editor) return false;
     if (!g_logged) return y < 70.f && !spot_hit(SP_THEME_BTN, x, y);
     if (y < TOPBAR - 6.f && x > SIDEBAR + 6.f &&
-        !spot_hit(SP_MIN, x, y) && !spot_hit(SP_CLOSE, x, y)) return true;
+        !spot_hit(SP_MIN, x, y) && !spot_hit(SP_CLOSE, x, y) &&
+        !spot_hit(SP_TOP_USER, x, y)) return true;   // аватарка в шапке — кнопка, не перетаскивание
     if (x < SIDEBAR && y < 70.f) return true;
     return false;
 }
