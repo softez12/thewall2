@@ -4,11 +4,61 @@
 #include <algorithm>
 #include <cstdlib>
 #include <map>
+#include <cstring>
 
 namespace {
 
 std::wstring prof_file(const std::wstring& user) {
     return io::appdata_dir() + L"\\profile_" + io::to_wide(io::sanitize_name(io::to_utf8(user))) + L".txt";
+}
+
+const char* kB64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+std::string b64_encode(const std::string& in) {
+    std::string out;
+    out.reserve((in.size() + 2) / 3 * 4);
+    size_t i = 0;
+    for (; i + 2 < in.size(); i += 3) {
+        unsigned v = ((unsigned char)in[i] << 16) | ((unsigned char)in[i + 1] << 8) | (unsigned char)in[i + 2];
+        out += kB64[(v >> 18) & 63]; out += kB64[(v >> 12) & 63];
+        out += kB64[(v >> 6) & 63];  out += kB64[v & 63];
+    }
+    if (i + 1 == in.size()) {
+        unsigned v = (unsigned char)in[i] << 16;
+        out += kB64[(v >> 18) & 63]; out += kB64[(v >> 12) & 63]; out += "==";
+    } else if (i + 2 == in.size()) {
+        unsigned v = ((unsigned char)in[i] << 16) | ((unsigned char)in[i + 1] << 8);
+        out += kB64[(v >> 18) & 63]; out += kB64[(v >> 12) & 63]; out += kB64[(v >> 6) & 63]; out += '=';
+    }
+    return out;
+}
+
+std::string b64_decode(const std::string& in) {
+    std::string out;
+    unsigned acc = 0;
+    int bits = 0;
+    for (char c : in) {
+        const char* p = strchr(kB64, c);
+        if (c == '=' || c == '\0') break;
+        if (!p) continue;
+        acc = (acc << 6) | (unsigned)(p - kB64);
+        bits += 6;
+        if (bits >= 8) {
+            bits -= 8;
+            out += (char)((acc >> bits) & 0xFF);
+        }
+    }
+    return out;
+}
+
+// расширение файла по сигнатуре (GDI+ читает по содержимому, но так понятнее)
+std::string img_ext(const std::string& b) {
+    if (b.size() >= 8 && (unsigned char)b[0] == 0x89 && b.compare(1, 3, "PNG") == 0) return ".png";
+    if (b.size() >= 3 && (unsigned char)b[0] == 0xFF && (unsigned char)b[1] == 0xD8) return ".jpg";
+    if (b.size() >= 3 && b.compare(0, 3, "GIF") == 0) return ".gif";
+    if (b.size() >= 2 && b.compare(0, 2, "BM") == 0) return ".bmp";
+    if (b.size() >= 12 && b.compare(0, 4, "RIFF") == 0 && b.compare(8, 4, "WEBP") == 0) return ".webp";
+    return ".img";
 }
 
 int to_int(const std::string& v, int fallback) {
@@ -21,9 +71,8 @@ int to_int(const std::string& v, int fallback) {
 
 } // namespace
 
-Profile::Data Profile::load(const std::wstring& user) {
+Profile::Data Profile::from_text(const std::string& text) {
     Data d;
-    std::string text = io::read_text(prof_file(user));
     if (text.empty()) return d;
 
     for (const std::string& line : io::lines(text)) {
@@ -78,7 +127,7 @@ Profile::Data Profile::load(const std::wstring& user) {
     return d;
 }
 
-bool Profile::save(const std::wstring& user, const Data& d) {
+std::string Profile::to_text(const Data& d) {
     std::string body;
     body += "favorite_cheat=" + d.favorite_cheat + "\n";
     body += std::string("show_online_list=") + (d.show_online_list ? "1" : "0") + "\n";
@@ -123,7 +172,56 @@ bool Profile::save(const std::wstring& user, const Data& d) {
     for (size_t i = 0; i < d.favorites.size(); ++i) {
         body += "fav" + std::to_string(i + 1) + "=" + d.favorites[i] + "\n";
     }
-    return io::write_all(prof_file(user), body);
+    return body;
+}
+
+Profile::Data Profile::load(const std::wstring& user) {
+    return from_text(io::read_text(prof_file(user)));
+}
+
+bool Profile::save(const std::wstring& user, const Data& d) {
+    return io::write_all(prof_file(user), to_text(d));
+}
+
+// ---- передача на сервер: картинки уходят в base64, локальные пути не передаются ----
+
+std::string Profile::to_remote(const Data& d) {
+    Data c = d;
+    c.avatar_image.clear();
+    c.banner_image.clear();
+    std::string t = to_text(c);
+    auto add_img = [&](const std::string& path, const char* key) {
+        if (path.empty()) return;
+        std::string bytes;
+        if (!io::read_all(io::to_wide(path), bytes) || bytes.empty()) return;
+        if (bytes.size() > 4u * 1024u * 1024u) return;   // слишком большую картинку не шлём
+        t += std::string(key) + "=" + b64_encode(bytes) + "\n";
+    };
+    add_img(d.avatar_image, "avatar_b64");
+    add_img(d.banner_image, "banner_b64");
+    return t;
+}
+
+Profile::Data Profile::from_remote(const std::string& text, const std::wstring& user) {
+    Data d = from_text(text);
+    d.avatar_image.clear();
+    d.banner_image.clear();
+    std::string safe = io::sanitize_name(io::to_utf8(user));
+    for (const std::string& line : io::lines(text)) {
+        size_t eq = line.find('=');
+        if (eq == std::string::npos) continue;
+        std::string k = line.substr(0, eq);
+        if (k != "avatar_b64" && k != "banner_b64") continue;
+        std::string bytes = b64_decode(line.substr(eq + 1));
+        if (bytes.empty()) continue;
+        std::string ext = img_ext(bytes);
+        std::wstring path = io::appdata_dir() + L"\\img_" + io::to_wide(safe) +
+                            (k == "avatar_b64" ? L"_avatar" : L"_banner") + io::to_wide(ext);
+        if (!io::write_all(path, bytes)) continue;
+        if (k == "avatar_b64") d.avatar_image = io::to_utf8(path);
+        else d.banner_image = io::to_utf8(path);
+    }
+    return d;
 }
 
 bool Profile::is_favorite(const Data& d, const std::string& id) {

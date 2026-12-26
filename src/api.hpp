@@ -47,6 +47,13 @@ struct ServerUser { std::string name, email; long long created = 0; };
 std::vector<ServerUser> server_user_list();   // все пользователи сервера с email и датой регистрации
 std::vector<std::string> server_users(); // последний ответ /api/users (имена)      // последний ответ: строки "user|online|favorite|epoch|style"
 
+// --- профиль на сервере (картинки внутри текста в base64) ---
+// POST {url}/api/profile {"username","text"}; GET {url}/api/profile?username=... -> текст | 404
+void profile_push(const std::string& user, const std::string& text);   // в фоне, последняя версия побеждает
+void request_profile(const std::string& user);                          // в фоне
+// true, если ответ пришёл: code = 200 (text — профиль) или 404 (профиля на сервере нет)
+bool take_profile(const std::string& user, int& code, std::string& text);
+
 // UI-поток: забирает готовые результаты. Возвращает событие:
 // 0 — ничего, 1 — список скачан, 2 — успешно отправлено, 3 — ошибка
 int tick();

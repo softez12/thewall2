@@ -14,6 +14,8 @@
 #include <mutex>
 #include <functional>
 #include <thread>
+#include <map>
+#include <cctype>
 
 namespace Api {
 
@@ -437,6 +439,43 @@ bool server_login(const std::string& user, const std::string& pass,
 }
 
 namespace {
+// ---- профиль на сервере ----
+// Текст профиля (с картинками в base64) уходит одной очередью: если сохраняли несколько раз,
+// уходит самая свежая версия, и старая не перетирает новую.
+std::string json_full_escape(const std::string& in) {
+    std::string o;
+    o.reserve(in.size() + 16);
+    for (unsigned char ch : in) {
+        if (ch == '"' || ch == '\\') { o += '\\'; o += (char)ch; }
+        else if (ch == '\n') o += "\\n";
+        else if (ch == '\r') o += "\\r";
+        else if (ch == '\t') o += "\\t";
+        else if (ch < 0x20) {
+            char buf[8];
+            snprintf(buf, sizeof(buf), "\\u%04x", ch);
+            o += buf;
+        } else o += (char)ch;
+    }
+    return o;
+}
+
+std::string pct_encode(const std::string& in) {
+    std::string o;
+    char buf[4];
+    for (unsigned char ch : in) {
+        if (isalnum(ch) || ch == '-' || ch == '_' || ch == '.' || ch == '~') o += (char)ch;
+        else { snprintf(buf, sizeof(buf), "%%%02X", ch); o += buf; }
+    }
+    return o;
+}
+
+std::mutex g_prof_mx;
+bool g_prof_pending = false;
+bool g_prof_worker = false;
+std::string g_prof_pend_user, g_prof_pend_text;
+struct FetchedProfile { int code = 0; std::string text; };
+std::map<std::string, FetchedProfile> g_prof_fetched;
+
 std::mutex g_pres_mx;
 std::string g_pres_text;
 long long g_pres_last = 0;
@@ -634,6 +673,67 @@ int state() { return g_state.load(); }
 
 void shutdown() {
     if (g_thr.joinable()) g_thr.join();
+}
+
+} // namespace Api
+
+namespace Api {
+
+void profile_push(const std::string& user, const std::string& text) {
+    if (user.empty() || !has_server()) return;
+    std::lock_guard<std::mutex> lk(g_prof_mx);
+    g_prof_pend_user = user;
+    g_prof_pend_text = text;
+    g_prof_pending = true;
+    if (g_prof_worker) return;
+    g_prof_worker = true;
+    std::thread([]() {
+        for (;;) {
+            std::string u, t;
+            {
+                std::lock_guard<std::mutex> lk2(g_prof_mx);
+                if (!g_prof_pending) { g_prof_worker = false; return; }
+                u = g_prof_pend_user;
+                t = g_prof_pend_text;
+                g_prof_pending = false;
+            }
+            try {
+                std::string body = "{\"username\":\"" + json_escape(u) + "\",\"text\":\"" + json_full_escape(t) + "\"}";
+                DWORD code = 0;
+                std::wstring err;
+                http_call(L"POST", L"/api/profile", body, code, err);
+                if (code == 0) dbg::mark("profile push: нет связи");
+            } catch (...) { dbg::mark("profile push failed"); }
+        }
+    }).detach();
+}
+
+void request_profile(const std::string& user) {
+    if (user.empty() || !has_server()) return;
+    std::thread([user]() {
+        try {
+            DWORD code = 0;
+            std::wstring err;
+            std::string body = http_call(L"GET", L"/api/profile?username=" + io::to_wide(pct_encode(user)), "", code, err);
+            std::lock_guard<std::mutex> lk(g_prof_mx);
+            if (code == 200 || code == 404) {
+                FetchedProfile fp;
+                fp.code = (int)code;
+                fp.text = (code == 200) ? body : std::string();
+                g_prof_fetched[user] = fp;
+            }
+        } catch (...) { dbg::mark("profile fetch failed"); }
+    }).detach();
+}
+
+bool take_profile(const std::string& user, int& code, std::string& text) {
+    std::lock_guard<std::mutex> lk(g_prof_mx);
+    auto it = g_prof_fetched.find(user);
+    if (it == g_prof_fetched.end()) return false;
+    code = it->second.code;
+    text = it->second.text;
+    g_prof_fetched.erase(it);
+    return true;
 }
 
 } // namespace Api

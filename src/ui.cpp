@@ -773,6 +773,7 @@ void open_user_profile(const std::wstring& user) {
     g_view_user = user;
     g_view_data = Profile::load(user);
     g_view_badges = Badges::for_user(user);
+    Api::request_profile(io::to_utf8(user));   // свежий профиль с сервера придёт в основном цикле
     g_screen = S_USER;
     g_page = 0.f;
     g_last_screen = S_USER;
@@ -782,6 +783,26 @@ void save_profile() {
     if (!g_acc.valid) return;
     commit_card();
     Profile::save(W(g_acc.username), g_profile);
+    Api::profile_push(g_acc.username, Profile::to_remote(g_profile));   // на сервер (с картинками)
+}
+
+// ответ сервера по профилю: свой — при входе, чужой — на открытом экране профиля
+void apply_remote_profile(const std::string& name, int code, const std::string& text) {
+    if (name.empty()) return;
+    bool own = g_acc.valid && name == g_acc.username;
+    if (own) {
+        if (code == 200) {
+            g_profile = Profile::from_remote(text, W(name));
+            Profile::save(W(name), g_profile);
+            reload_profile();
+        } else if (code == 404) {
+            // на сервере профиля ещё нет — отправляем локальный
+            Api::profile_push(name, Profile::to_remote(g_profile));
+        }
+    }
+    if (g_screen == S_USER && g_view_user == W(name) && code == 200) {
+        g_view_data = Profile::from_remote(text, W(name));
+    }
 }
 
 void logout() {
@@ -828,6 +849,7 @@ void finish_login() {
     g_logged = true;
     g_field = 0;
     reload_profile();
+    Api::request_profile(g_acc.username);   // свой профиль с сервера (картинки, визитка, настройки)
     Api::load_config();
     if (Api::has_server() && Api::auto_sync()) Api::request_pull();
     Presence::heartbeat(W(g_acc.username), W(g_profile.favorite_cheat), avatar_style_string());
@@ -1430,6 +1452,17 @@ void update_animations() {
     // сервер: результаты фоновых запросов
     int apiEvent = Api::tick();
     if (apiEvent) toast(Api::event_text(), apiEvent != 3);
+
+    // профиль с сервера (свой и открытый чужой)
+    {
+        int pcode = 0;
+        std::string ptext;
+        if (g_acc.valid && Api::take_profile(g_acc.username, pcode, ptext)) apply_remote_profile(g_acc.username, pcode, ptext);
+        if (g_screen == S_USER && !g_view_user.empty()) {
+            std::string vname = io::to_utf8(g_view_user);
+            if (Api::take_profile(vname, pcode, ptext)) apply_remote_profile(vname, pcode, ptext);
+        }
+    }
 
     // результат инжекта
     int ph = g_phase.load();

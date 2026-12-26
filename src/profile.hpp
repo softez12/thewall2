@@ -54,6 +54,14 @@ struct Data {
 Data load(const std::wstring& user);
 bool save(const std::wstring& user, const Data& d);
 
+// текстовый формат (построчно «ключ=значение»), он же идёт на сервер
+Data from_text(const std::string& text);
+std::string to_text(const Data& d);
+// для сервера: картинки внутри текста в base64 (avatar_b64 / banner_b64), пути не передаются
+std::string to_remote(const Data& d);
+// с сервера: картинки раскладываются в файлы в AppData, пути проставляются
+Data from_remote(const std::string& text, const std::wstring& user);
+
 bool is_favorite(const Data& d, const std::string& id);
 void toggle_favorite(Data& d, const std::string& id);
 

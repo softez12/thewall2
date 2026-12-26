@@ -19,6 +19,8 @@ API:
   POST /api/login    <- {"username","password"}         -> {"ok":true,"email":".."} | {"ok":false,"error":".."}
   GET  /api/users    -> {"users":[{username,email,created}], "count":N}
   POST /api/presence <- {"username","favorite","epoch","online":true}
+  GET  /api/profile?username=... -> текст профиля (строки «ключ=значение», картинки в base64) | 404
+  POST /api/profile <- {"username","text"}  (сохраняет текст профиля целиком)
   GET  /api/presence[?fmt=lines] -> {"peers":[...]} | строки "user|online|favorite|epoch|style"
 
 Хранение: файл DATA_FILE (по умолчанию cheats.json рядом со скриптом).
@@ -83,6 +85,19 @@ def load_users():
 
 def save_users(users):
     _write_json(USERS_FILE, users)
+
+
+PROFILES_FILE = os.environ.get("PROFILES_FILE", os.path.join(os.path.dirname(os.path.abspath(USERS_FILE)), "profiles.json"))
+PROFILE_MAX_BYTES = 8 * 1024 * 1024
+
+
+def load_profiles():
+    data = _read_json(PROFILES_FILE, {})
+    return data if isinstance(data, dict) else {}
+
+
+def save_profiles(profiles):
+    _write_json(PROFILES_FILE, profiles)
 
 
 def hash_pass(username, password):
@@ -191,6 +206,17 @@ class Handler(BaseHTTPRequestHandler):
                 ],
             })
             return
+        if path == "/api/profile":
+            from urllib.parse import parse_qs, urlparse
+            q = parse_qs(urlparse(self.path).query)
+            username = (q.get("username", [""])[0]).strip()
+            with LOCK:
+                text = load_profiles().get(username)
+            if text is None:
+                self._json(404, {"ok": False, "error": "профиль не найден"})
+            else:
+                self._text(200, text)
+            return
         if path == "/api/presence":
             peers = presence_list()
             if "fmt=lines" in self.path:
@@ -247,6 +273,26 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, {"ok": False, "error": err})
                 return
             self._json(200, {"ok": True, "username": username, "email": rec.get("email", "")})
+            return
+
+        if path == "/api/profile":
+            data = self._body()
+            if data is None:
+                self._json(400, {"ok": False, "error": "bad json"})
+                return
+            username = str(data.get("username", "")).strip()
+            text = data.get("text")
+            if not username or not isinstance(text, str):
+                self._json(200, {"ok": False, "error": "нет имени или профиля"})
+                return
+            if len(text.encode("utf-8")) > PROFILE_MAX_BYTES:
+                self._json(200, {"ok": False, "error": "профиль слишком большой"})
+                return
+            with LOCK:
+                profiles = load_profiles()
+                profiles[username] = text
+                save_profiles(profiles)
+            self._json(200, {"ok": True})
             return
 
         if path == "/api/presence":
