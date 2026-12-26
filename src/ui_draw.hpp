@@ -221,6 +221,7 @@ inline std::map<std::wstring, TextEntry>& text_cache() {
     return c;
 }
 inline size_t& text_cache_px() { static size_t v = 0; return v; }
+inline long long& text_miss_count() { static long long v = 0; return v; }   // для диагностики
 
 inline void text_cache_clear() {
     for (auto& kv : text_cache()) delete kv.second.bmp;
@@ -268,6 +269,7 @@ inline void text(Graphics& g, const wchar_t* s, Font* f, R box, Color c,
 
     auto it = text_cache().find(key);
     if (it == text_cache().end()) {
+        ++text_miss_count();
         const int full_w = bw + pad * 2, full_h = bh + pad * 2;
         if (text_cache_px() + (size_t)full_w * (size_t)full_h > 24000000u || text_cache().size() > 3000)
             text_cache_clear();

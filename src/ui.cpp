@@ -7381,10 +7381,18 @@ namespace {
 struct PerfStat {
     LARGE_INTEGER freq{}, last{};
     double sum = 0.0, mx = 0.0, sec_acc = 0.0;
-    int frames = 0, bg_rebuilds = 0, slow = 0;
+    int frames = 0, bg_rebuilds = 0, slow = 0, layered = 0;
+    double sec[5] = { 0, 0, 0, 0, 0 };   // фон+эффекты, шапка, страница, оверлеи, вывод
     bool started = false;
 };
 PerfStat g_perf;
+LARGE_INTEGER g_lap_t{};
+void perf_lap(int idx) {          // накапливает время между контрольными точками кадра
+    LARGE_INTEGER t{}; QueryPerformanceCounter(&t);
+    if (g_lap_t.QuadPart == 0) { g_lap_t = t; return; }
+    g_perf.sec[idx] += (double)(t.QuadPart - g_lap_t.QuadPart) * 1000.0 / (double)(g_perf.freq.QuadPart ? g_perf.freq.QuadPart : 1);
+    g_lap_t = t;
+}
 LARGE_INTEGER perf_now() { LARGE_INTEGER t{}; QueryPerformanceCounter(&t); return t; }
 double perf_ms(LARGE_INTEGER a, LARGE_INTEGER b) {
     return (double)(b.QuadPart - a.QuadPart) * 1000.0 / (double)g_perf.freq.QuadPart;
@@ -7400,19 +7408,27 @@ void perf_frame(LARGE_INTEGER t0, LARGE_INTEGER t1) {
     if (g_perf.sec_acc >= 5000.0) {
         char buf[256];
         double avg = g_perf.sum / std::max(1, g_perf.frames);
+        const double n = std::max(1, g_perf.frames);
         snprintf(buf, sizeof(buf),
-                 "perf: fps=%.1f avg=%.2fms max=%.2fms slow(>16.7ms)=%d bgRebuilds=%d pattern=%d fx=%d",
+                 "perf: fps=%.1f avg=%.2fms max=%.2fms slow(>16.7ms)=%d bgRebuilds=%d layered=%d textMiss=%lld pattern=%d fx=%d",
                  1000.0 * g_perf.frames / g_perf.sec_acc, avg, g_perf.mx, g_perf.slow,
-                 g_perf.bg_rebuilds, g_T.pattern, scene_fx_enabled() ? 1 : 0);
+                 g_perf.bg_rebuilds, g_perf.layered, draw::text_miss_count(), g_T.pattern, scene_fx_enabled() ? 1 : 0);
         dbg::mark(buf);
+        char buf2[256];
+        snprintf(buf2, sizeof(buf2), "perf-sections(ms/frame): bg=%.2f chrome=%.2f page=%.2f overlays=%.2f blit=%.2f",
+                 g_perf.sec[0] / n, g_perf.sec[1] / n, g_perf.sec[2] / n, g_perf.sec[3] / n, g_perf.sec[4] / n);
+        dbg::mark(buf2);
+        for (double& v : g_perf.sec) v = 0.0;
         g_perf.sum = 0.0; g_perf.mx = 0.0; g_perf.sec_acc = 0.0;
-        g_perf.frames = 0; g_perf.slow = 0; g_perf.bg_rebuilds = 0;
+        g_perf.frames = 0; g_perf.slow = 0; g_perf.bg_rebuilds = 0; g_perf.layered = 0;
+        draw::text_miss_count() = 0;
     }
 }
 } // namespace
 
 void UI::render(HDC hdc) {
     const LARGE_INTEGER perf_t0 = perf_now();
+    g_lap_t = perf_t0;
     static ULONGLONG last = 0;
     ULONGLONG now = GetTickCount64();
     float dt = (last == 0) ? 0.016f : (float)(now - last) / 1000.f;
@@ -7492,6 +7508,7 @@ void UI::render(HDC hdc) {
         draw_scene_fx(g, (float)cw, (float)ch);
     }
 
+    perf_lap(0);
     g.TranslateTransform(ox, oy);
     g.ScaleTransform(scale, scale);
 
@@ -7500,6 +7517,7 @@ void UI::render(HDC hdc) {
         draw_sidebar(g);
         draw_topbar(g);
     }
+    perf_lap(1);
 
     float ease = anim::ease_out_cubic(g_page);
     // лёгкий «довыброс» в конце — движение перестаёт быть линейным
@@ -7527,6 +7545,7 @@ void UI::render(HDC hdc) {
         }
         g.Restore(st);
     } else {
+        ++g_perf.layered;
         Graphics lg(g_layer);
         lg.Clear(Color(0, 0, 0, 0));
         lg.SetSmoothingMode(SmoothingModeAntiAlias);
@@ -7592,6 +7611,7 @@ void UI::render(HDC hdc) {
         }
     }
 
+    perf_lap(2);
     draw_theme_popup(g);
     draw_editor(g);
     draw_gui(g);
@@ -7601,6 +7621,7 @@ void UI::render(HDC hdc) {
     }
     if (!g_intro_off || g_intro_t < g_intro_len) draw_intro(g);
 
+    perf_lap(3);
     // вывод кадра в окно: 1:1 без фильтрации, а если кадр был уменьшен — растягиваем билинейно
     {
         Graphics screen(hdc);
@@ -7609,6 +7630,7 @@ void UI::render(HDC hdc) {
                                                            : InterpolationModeBilinear);
         screen.DrawImage(g_frame, 0, 0, wcw, wch);
     }
+    perf_lap(4);
 
     perf_frame(perf_t0, perf_now());
 
