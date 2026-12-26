@@ -998,23 +998,24 @@ void layout_profile() {
     // --- правая карточка: настройки ---
     for (int i = 0; i < 5; ++i) set_spot(SP_PROF_TOGGLE + i, R(1012.f, 100.f + i * 30.f, 44.f, 22.f));
     // ряды выровнены по колонкам: левая 576..800 (224 px), правая 848..1056 (208 px)
+    // между рядами 8 px, между группами не меньше 16 px
     for (int i = 0; i < 8; ++i) {
         set_spot(SP_PROF_COLOR + i,     R(576.f + i * 28.f, 292.f, 26.f, 26.f));
-        set_spot(SP_PROF_COLOR + 8 + i, R(576.f + i * 28.f, 322.f, 26.f, 26.f));
+        set_spot(SP_PROF_COLOR + 8 + i, R(576.f + i * 28.f, 326.f, 26.f, 26.f));
     }
     for (int i = 0; i < 4; ++i) set_spot(SP_PROF_FRAME + i,     R(848.f + i * 53.f, 292.f, 49.f, 24.f));
-    for (int i = 0; i < 4; ++i) set_spot(SP_PROF_FRAME + 4 + i, R(848.f + i * 53.f, 320.f, 49.f, 24.f));
-    for (int i = 0; i < 4; ++i) set_spot(SP_PROF_NICK + i,     R(576.f + i * 57.f, 372.f, 53.f, 24.f));
-    for (int i = 0; i < 4; ++i) set_spot(SP_PROF_NICK + 4 + i, R(576.f + i * 57.f, 400.f, 53.f, 24.f));
-    for (int i = 0; i < 4; ++i) set_spot(SP_PROF_NICK + 8 + i, R(576.f + i * 57.f, 428.f, 53.f, 24.f));
-    for (int i = 0; i < 3; ++i) set_spot(SP_PROF_BG + i, R(576.f + i * 77.f, 480.f, 70.f, 24.f));
-    for (int i = 0; i < 3; ++i) set_spot(SP_PROF_SHAPE + i, R(848.f + i * 72.f, 372.f, 64.f, 22.f));
-    for (int i = 0; i < 3; ++i) set_spot(SP_PROF_GLOW + i, R(848.f + i * 72.f, 422.f, 64.f, 24.f));
-    set_spot(SP_PROF_AVATAR_IMG, R(848.f, 474.f, 208.f, 22.f));
-    // нижний ряд действий: общая линия 602..634
-    set_spot(SP_PROF_SAVE, R(576.f, 602.f, 232.f, 32.f));
-    set_spot(SP_PROF_LOGOUT, R(824.f, 602.f, 232.f, 32.f));
-    set_spot(SP_PROF_CUST, R(224.f, 600.f, 296.f, 32.f));
+    for (int i = 0; i < 4; ++i) set_spot(SP_PROF_FRAME + 4 + i, R(848.f + i * 53.f, 324.f, 49.f, 24.f));
+    for (int i = 0; i < 4; ++i) set_spot(SP_PROF_NICK + i,     R(576.f + i * 57.f, 380.f, 53.f, 24.f));
+    for (int i = 0; i < 4; ++i) set_spot(SP_PROF_NICK + 4 + i, R(576.f + i * 57.f, 412.f, 53.f, 24.f));
+    for (int i = 0; i < 4; ++i) set_spot(SP_PROF_NICK + 8 + i, R(576.f + i * 57.f, 444.f, 53.f, 24.f));
+    for (int i = 0; i < 3; ++i) set_spot(SP_PROF_BG + i, R(576.f + i * 77.f, 504.f, 70.f, 24.f));
+    for (int i = 0; i < 3; ++i) set_spot(SP_PROF_SHAPE + i, R(848.f + i * 72.f, 382.f, 64.f, 22.f));
+    for (int i = 0; i < 3; ++i) set_spot(SP_PROF_GLOW + i, R(848.f + i * 72.f, 440.f, 64.f, 24.f));
+    set_spot(SP_PROF_AVATAR_IMG, R(848.f, 480.f, 208.f, 22.f));
+    // нижний ряд действий: общая линия 606..634
+    set_spot(SP_PROF_CUST, R(224.f, 606.f, 296.f, 28.f));
+    set_spot(SP_PROF_SAVE, R(576.f, 606.f, 232.f, 28.f));
+    set_spot(SP_PROF_LOGOUT, R(824.f, 606.f, 232.f, 28.f));
 }
 
 // одинаковые прямоугольники для отрисовки и кликов
@@ -4654,7 +4655,7 @@ void draw_profile(Graphics& g) {
     }
 
     // эффект ника (8)
-    draw::text_px(g, L"Эффект ника", 10, true, R(576.f, 354.f, 220.f, 14.f), g_T.textMain);
+    draw::text_px(g, L"Эффект ника", 10, true, R(576.f, 360.f, 220.f, 14.f), g_T.textMain);
     const wchar_t* effects[12] = { L"Обыч.", L"Град.", L"Неон", L"Глитч",
                                    L"Золото", L"Тень", L"Контур", L"Радуга",
                                    L"Огонь", L"Лёд", L"Хром", L"Пиксель" };
@@ -4671,7 +4672,7 @@ void draw_profile(Graphics& g) {
     }
 
     // фон карточки
-    draw::text_px(g, L"Фон профиля", 10, true, R(576.f, 460.f, 220.f, 14.f), g_T.textMain);
+    draw::text_px(g, L"Фон профиля", 10, true, R(576.f, 484.f, 220.f, 14.f), g_T.textMain);
     const wchar_t* bgs[3] = { L"Градиент", L"Полосы", L"Точки" };
     for (int i = 0; i < 3; ++i) {
         R b = spot_rect(SP_PROF_BG + i);
@@ -4702,7 +4703,7 @@ void draw_profile(Graphics& g) {
     }
 
     // форма аватара
-    draw::text_px(g, L"Форма аватара", 10, true, R(848.f, 348.f, 216.f, 14.f), g_T.textMain);
+    draw::text_px(g, L"Форма аватара", 10, true, R(848.f, 362.f, 216.f, 14.f), g_T.textMain);
     const wchar_t* shapes[3] = { L"Круг", L"Квадрат", L"Сквиртл" };
     for (int i = 0; i < 3; ++i) {
         R b = spot_rect(SP_PROF_SHAPE + i);
@@ -4721,7 +4722,7 @@ void draw_profile(Graphics& g) {
     }
 
     // свечение аватара (3 варианта)
-    draw::text_px(g, L"Свечение аватара", 10, true, R(848.f, 404.f, 216.f, 14.f), g_T.textMain);
+    draw::text_px(g, L"Свечение аватара", 10, true, R(848.f, 420.f, 216.f, 14.f), g_T.textMain);
     const wchar_t* glows[3] = { L"Нет", L"Мягкое", L"Сильное" };
     for (int i = 0; i < 3; ++i) {
         R b = spot_rect(SP_PROF_GLOW + i);
@@ -4736,9 +4737,9 @@ void draw_profile(Graphics& g) {
     }
 
     // живой предпросмотр визитки: так её видят другие
-    draw::text_px(g, L"Предпросмотр визитки", 10, true, R(848.f, 506.f, 216.f, 14.f), g_T.textMain);
+    draw::text_px(g, L"Предпросмотр визитки", 10, true, R(848.f, 514.f, 216.f, 14.f), g_T.textMain);
     {
-        R pv(848.f, 522.f, 208.f, 70.f);
+        R pv(848.f, 532.f, 208.f, 64.f);
         draw::fill_round(g, pv, 14.f, th::with_alpha(g_T.panel, 225));
         draw::stroke_round(g, pv, 14.f, th::with_alpha(g_T.accent, 70), 1.f);
 
