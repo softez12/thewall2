@@ -1,4 +1,4 @@
-# The Wall Loader v4.3
+# The Wall Loader v4.4
 
 Лаунчер с библиотекой читов, профилем, онлайн-списком и встроенным инжектором
 (`Auto` / `Manual map`). Интерфейс полностью отрисовывается через GDI+: без
@@ -6,7 +6,7 @@
 
 ## Сервер (обязательно для аккаунтов и общей библиотеки)
 
-Лаунчер по умолчанию смотрит на `https://setting-ixib.onrender.com/`.
+Лаунчер по умолчанию смотрит на `https://thewall-server-5hmm.onrender.com/`.
 Чтобы этот адрес отвечал, на нём должен быть запущен **`server/app.py`**
 из этого репозитория:
 
@@ -24,8 +24,8 @@
 ## Готовые сборки
 
 - `release/TheWall2-msvc.exe` — сборка MSVC (GitHub Actions). Рекомендуется.
-- `release/TheWall2-4.3.exe` — кросс-сборка zig/mingw.
-- `release/TheWall2-4.3.zip` — исходники + сборки.
+- `release/TheWall2-4.4.exe` — кросс-сборка zig/mingw.
+- `release/TheWall2-4.4.zip` — исходники + сборки.
 
 ## Что нового в 4.4
 

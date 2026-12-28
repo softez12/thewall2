@@ -19,7 +19,7 @@ namespace Api {
 
 namespace {
 
-const std::wstring kDefaultServer = L"https://setting-ixib.onrender.com";
+const std::wstring kDefaultServer = L"https://thewall-server-5hmm.onrender.com";
 std::atomic<bool> g_api_missing{false};   // на сервере нет /api/* — не долбим его каждым входом
 
 std::mutex g_mx;                  // защищает g_base/g_token/g_status/g_auto/g_pull
